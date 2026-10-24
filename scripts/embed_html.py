@@ -6,6 +6,20 @@ import hashlib
 import json
 from pathlib import Path
 
+# Optional zopfli: denser gzip-compatible streams (~3-4% smaller than gzip -9).
+# Falls back to stdlib gzip when the module is absent (e.g. CI without pip install zopfli).
+# EMBED_FORCE_GZIP=1 forces the stdlib gzip path regardless (A/B testing, debugging).
+if os.environ.get("EMBED_FORCE_GZIP") == "1":
+    zopfli_gzip = None
+    COMPRESSOR_TAG = b"gzip9"
+else:
+    try:
+        import zopfli.gzip as zopfli_gzip
+        COMPRESSOR_TAG = b"zopfli"
+    except ImportError:
+        zopfli_gzip = None
+        COMPRESSOR_TAG = b"gzip9"
+
 print("\n" + "="*60)
 print("EMBED_HTML.PY SCRIPT STARTED!")
 print("="*60 + "\n")
@@ -25,8 +39,12 @@ def gzip_compress(content, content_type, filename):
 
     processed_size = len(content.encode('utf-8'))
 
-    # Gzip compress
-    compressed_data = gzip.compress(content.encode('utf-8'), compresslevel=9)
+    # Compress: zopfli when available (same gzip bitstream, denser), stdlib gzip -9 otherwise
+    data = content.encode('utf-8')
+    if zopfli_gzip:
+        compressed_data = zopfli_gzip.compress(data)
+    else:
+        compressed_data = gzip.compress(data, compresslevel=9)
     compressed_size = len(compressed_data)
 
     # Calculate savings
@@ -56,6 +74,9 @@ def write_compressed_constant(f, const_name, compressed_data):
 def get_files_hash(web_src, js_files):
     """Calculate combined hash of all source files"""
     hasher = hashlib.sha256()
+
+    # Include compressor identity so switching gzip<->zopfli triggers regeneration
+    hasher.update(COMPRESSOR_TAG)
 
     # Hash HTML files
     for html_file in sorted(web_src.glob("*.html")):
@@ -130,6 +151,13 @@ def save_cache(generated, web_src, js_files):
 def process_html_files(source, target, env):
     """Embed HTML/CSS/JS files into C++ header"""
     print("Checking web files...")
+    if zopfli_gzip:
+        compressor_desc = "zopfli"
+    elif os.environ.get("EMBED_FORCE_GZIP") == "1":
+        compressor_desc = "gzip -9 (forced via EMBED_FORCE_GZIP)"
+    else:
+        compressor_desc = "gzip -9 (zopfli not installed, fallback)"
+    print(f"  Compressor: {compressor_desc}")
     
     web_src = Path("src/webui_src")
     generated = Path("src/webui_gen")
