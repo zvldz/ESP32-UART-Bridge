@@ -597,8 +597,8 @@ void handleSaveJson(AsyncWebServerRequest *request) {
     if (doc.containsKey("device4_target_ip")) {
         const char* ip = doc["device4_target_ip"];
         if (strcmp(ip, config.device4_config.target_ip) != 0) {
-            strncpy(config.device4_config.target_ip, ip, IP_ADDRESS_BUFFER_SIZE);
-            config.device4_config.target_ip[IP_ADDRESS_BUFFER_SIZE] = '\0';
+            strncpy(config.device4_config.target_ip, ip, IP_BUFFER_SIZE);
+            config.device4_config.target_ip[IP_BUFFER_SIZE] = '\0';
             configChanged = true;
             log_msg(LOG_INFO, "Device 4 target IP: %s", ip);
         }

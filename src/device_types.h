@@ -114,8 +114,12 @@ typedef struct {
 } DeviceConfig;
 
 // Device 4 Configuration
+// Max length of the target_ip string (multiple comma-separated IPs);
+// defined next to the array so every writer uses the same bound
+#define IP_BUFFER_SIZE 95
+
 struct Device4Config {
-    char target_ip[96];     // Multiple IPs comma-separated (ignored if auto_broadcast=true)
+    char target_ip[IP_BUFFER_SIZE + 1];  // Multiple IPs comma-separated (ignored if auto_broadcast=true)
     uint16_t port;
     uint8_t role;
     bool auto_broadcast;    // Use dynamic broadcast from DHCP subnet (Client mode only)

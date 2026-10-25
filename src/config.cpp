@@ -9,7 +9,7 @@
 #define DEFAULT_BAUDRATE        115200
 #define DEFAULT_UDP_PORT        14560
 #define JSON_PREVIEW_SIZE       200
-#define IP_BUFFER_SIZE          95  // Multiple IPs comma-separated
+// IP_BUFFER_SIZE is defined in device_types.h next to Device4Config::target_ip
 
 // Helper function to create JsonDocument for config operations
 // Uses the default allocator (internal heap): config JSON is small enough,
