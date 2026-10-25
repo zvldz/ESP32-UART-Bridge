@@ -8,7 +8,7 @@
 
 // Default values
 #define DEFAULT_WIFI_TX_POWER   52      // 13dBm (52 * 0.25dBm) - Medium power
-#define MAX_WIFI_NETWORKS       5       // Maximum WiFi networks for Client mode
+// MAX_WIFI_NETWORKS is defined in device_types.h next to the wifi_networks[] array
 
 // Configuration management interface
 void config_init(Config* config);

@@ -137,6 +137,10 @@ struct Device5Config {
 #endif
 
 // WiFi network credentials for Client mode
+// Defined here (not in config.h) so the array dimension below uses the same constant;
+// config.h cannot be included from this header (circular include via types.h)
+#define MAX_WIFI_NETWORKS 5
+
 struct WiFiNetwork {
     String ssid;
     String password;
@@ -162,7 +166,7 @@ typedef struct {
     
     // WiFi mode selection
     BridgeWiFiMode wifi_mode;
-    WiFiNetwork wifi_networks[5];  // Client mode networks (index 0 = primary/highest priority)
+    WiFiNetwork wifi_networks[MAX_WIFI_NETWORKS];  // Client mode networks (index 0 = primary/highest priority)
     uint8_t wifi_tx_power;  // WiFi TX power level (8-80, in 0.25dBm steps: 8=2dBm, 80=20dBm)
     uint8_t wifi_ap_channel;  // WiFi AP channel (1-13, 0 = auto/default to 1)
     String mdns_hostname;   // Custom mDNS hostname (empty = auto-generate on startup)
