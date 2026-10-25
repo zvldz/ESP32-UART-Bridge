@@ -649,9 +649,6 @@ void handleSaveJson(AsyncWebServerRequest *request) {
         }
     }
 
-    // Sync device4 role
-    config.device4_config.role = config.device4.role;
-
 #if defined(MINIKIT_BT_ENABLED) || defined(BLE_ENABLED)
     if (doc.containsKey("device5_role")) {
         int role = doc["device5_role"];

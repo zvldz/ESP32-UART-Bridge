@@ -118,10 +118,11 @@ typedef struct {
 // defined next to the array so every writer uses the same bound
 #define IP_BUFFER_SIZE 95
 
+// Note: the Device 4 role lives in Config.device4.role (DeviceConfig), like devices 1-3;
+// this struct carries only the network-specific settings
 struct Device4Config {
     char target_ip[IP_BUFFER_SIZE + 1];  // Multiple IPs comma-separated (ignored if auto_broadcast=true)
     uint16_t port;
-    uint8_t role;
     bool auto_broadcast;    // Use dynamic broadcast from DHCP subnet (Client mode only)
     uint8_t sbusOutputFormat;  // SbusOutputFormat: BINARY, TEXT, or MAVLINK (only for D4_SBUS_UDP_TX)
     uint16_t udpSourceTimeout; // UDP source timeout in ms (100-5000, default 1000) for D4_SBUS_UDP_RX
@@ -186,7 +187,7 @@ typedef struct {
     DeviceConfig device1;
     DeviceConfig device2;
     DeviceConfig device3;
-    DeviceConfig device4;
+    DeviceConfig device4;       // Only role is used for D4; sbusOutputFormat/outRate/crsfFilter live in device4_config
     Device4Config device4_config;
     
     // Log levels

@@ -118,7 +118,6 @@ void config_init(Config* config) {
     // Device 4 defaults
     strcpy(config->device4_config.target_ip, "");
     config->device4_config.port = DEFAULT_UDP_PORT;
-    config->device4_config.role = D4_NONE;
     config->device4_config.auto_broadcast = false;
     config->device4_config.sbusOutputFormat = SBUS_FMT_BINARY;
     config->device4_config.udpSourceTimeout = 1000;  // Default 1 second
@@ -401,7 +400,8 @@ bool config_load_from_json(Config* config, const String& jsonString, uint16_t* f
         strncpy(config->device4_config.target_ip, ip, IP_BUFFER_SIZE);
         config->device4_config.target_ip[IP_BUFFER_SIZE] = '\0';
         config->device4_config.port = doc["device4"]["port"] | DEFAULT_UDP_PORT;
-        config->device4_config.role = doc["device4"]["role"] | D4_NONE;
+        // device4.role JSON key is ignored on load: the authoritative role comes
+        // from devices.device4 (the key is still written on save for compatibility)
         config->device4_config.auto_broadcast = doc["device4"]["auto_broadcast"] | false;
         // Load new format, migrate from old bool format if exists
         if (doc["device4"]["sbus_format"].is<int>()) {
@@ -516,7 +516,7 @@ static void populateConfigExportJson(JsonDocument& doc, const Config* config) {
     // Save Device 4 configuration
     doc["device4"]["target_ip"] = config->device4_config.target_ip;
     doc["device4"]["port"] = config->device4_config.port;
-    doc["device4"]["role"] = config->device4_config.role;
+    doc["device4"]["role"] = config->device4.role;
     doc["device4"]["auto_broadcast"] = config->device4_config.auto_broadcast;
     doc["device4"]["sbus_format"] = config->device4_config.sbusOutputFormat;
     doc["device4"]["udp_timeout"] = config->device4_config.udpSourceTimeout;
