@@ -1039,9 +1039,12 @@ void handleImportConfig(AsyncWebServerRequest *request) {
     delete importData;
     request->_tempObject = nullptr;
 
-    // Apply imported configuration
-    config = tempConfig;
-    config_save(&config);
+    // Persist the imported configuration WITHOUT touching the live config:
+    // other tasks read the global Config concurrently (bridge core, logging,
+    // wifi), and a whole-struct assignment reassigns every String member,
+    // freeing heap buffers under their feet. The file is written straight
+    // from tempConfig; the device picks it up on the scheduled reboot.
+    config_save(&tempConfig);
 
     log_msg(LOG_INFO, "Configuration imported successfully, restarting...");
 
