@@ -183,9 +183,27 @@ void config_migrate(Config* config) {
     }
 }
 
+// Restore config.json from backup.json (last known-good copy made by config_save)
+// Returns true if the backup was moved into place
+static bool config_restore_backup() {
+    if (!LittleFS.exists("/backup.json")) {
+        return false;
+    }
+    if (LittleFS.exists("/config.json")) {
+        LittleFS.remove("/config.json");
+    }
+    if (!LittleFS.rename("/backup.json", "/config.json")) {
+        return false;
+    }
+    log_msg(LOG_WARNING, "Config restored from backup.json");
+    return true;
+}
+
 // Load configuration from LittleFS
 void config_load(Config* config) {
-    if (!LittleFS.exists("/config.json")) {
+    // Missing config.json (e.g. power loss between backup-rename and write):
+    // bring the backup into place before falling back to defaults
+    if (!LittleFS.exists("/config.json") && !config_restore_backup()) {
         config_save(config);  // Create default config file
         return;
     }
@@ -199,7 +217,20 @@ void config_load(Config* config) {
     file.close();
 
     uint16_t fileVersion = CURRENT_CONFIG_VERSION;
-    config_load_from_json(config, jsonString, &fileVersion);
+    bool loaded = config_load_from_json(config, jsonString, &fileVersion);
+
+    // Corrupt or empty config.json: retry once from the backup copy
+    if (!loaded && config_restore_backup()) {
+        file = LittleFS.open("/config.json", "r");
+        if (file) {
+            jsonString = file.readString();
+            file.close();
+            loaded = config_load_from_json(config, jsonString, &fileVersion);
+        }
+    }
+    if (!loaded) {
+        return;  // keep defaults in RAM; files left as-is
+    }
 
     if (fileVersion < CURRENT_CONFIG_VERSION) {
         // Persist the migrated config so migration runs once, not on every boot
@@ -544,16 +575,20 @@ void config_save(Config* config) {
     File file = LittleFS.open("/config.json", "w");
     if (!file) {
         log_msg(LOG_ERROR, "Failed to create config file");
+        // Roll back: keep the last known-good config on flash
+        config_restore_backup();
         return;
     }
 
     if (file.print(jsonString) == 0) {
         log_msg(LOG_ERROR, "Failed to write config file");
+        file.close();
+        // Roll back: drop the partial file, put the last known-good config back
+        config_restore_backup();
     } else {
         log_msg(LOG_INFO, "Configuration saved successfully");
+        file.close();
     }
-
-    file.close();
 
 #if defined(MINIKIT_BT_ENABLED) || defined(BLE_ENABLED)
     // Duplicate D5 config to Preferences for btInUse()/bleInUse() early access
