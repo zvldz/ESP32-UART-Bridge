@@ -4,7 +4,6 @@
 #include <LittleFS.h>
 #include <ArduinoJson.h>
 #include <Preferences.h>
-#include "esp_heap_caps.h"
 
 // Configuration constants
 #define DEFAULT_BAUDRATE        115200
@@ -12,16 +11,10 @@
 #define JSON_PREVIEW_SIZE       200
 #define IP_BUFFER_SIZE          95  // Multiple IPs comma-separated
 
-// Helper function to create optimized JsonDocument for config operations
+// Helper function to create JsonDocument for config operations
+// Uses the default allocator (internal heap): config JSON is small enough,
+// PSRAM brings no benefit here
 static JsonDocument createConfigJsonDocument() {
-    // For large config JSON, try to use PSRAM if available
-    size_t psramFree = heap_caps_get_free_size(MALLOC_CAP_SPIRAM);
-    if (psramFree > 2048) {
-        log_msg(LOG_DEBUG, "Config JSON: PSRAM available (%zu KB free)", psramFree/1024);
-    } else {
-        log_msg(LOG_DEBUG, "Config JSON: Using internal RAM (PSRAM: %zu bytes free)", psramFree);
-    }
-
     return JsonDocument();
 }
 
