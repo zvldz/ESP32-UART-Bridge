@@ -11,6 +11,74 @@
 #define JSON_PREVIEW_SIZE       200
 // IP_BUFFER_SIZE is defined in device_types.h next to Device4Config::target_ip
 
+// Range-clamp helpers for values loaded from JSON (file may be hand-edited
+// or corrupted; the web form validates, the file path must too)
+static uint8_t clamp_u8(const char* name, uint8_t v, uint8_t lo, uint8_t hi, uint8_t def) {
+    if (v < lo || v > hi) {
+        log_msg(LOG_WARNING, "Config: %s=%u out of range [%u..%u], using %u", name, v, lo, hi, def);
+        return def;
+    }
+    return v;
+}
+
+static int clamp_int(const char* name, int v, int lo, int hi, int def) {
+    if (v < lo || v > hi) {
+        log_msg(LOG_WARNING, "Config: %s=%d out of range [%d..%d], using %d", name, v, lo, hi, def);
+        return def;
+    }
+    return v;
+}
+
+static uint8_t clamp_crsf_filter(const char* name, uint8_t v) {
+    if (v & ~CRSF_FILTER_ALL) {
+        log_msg(LOG_WARNING, "Config: %s=0x%02X has invalid bits, using 0x%02X", name, v, CRSF_FILTER_ALL);
+        return CRSF_FILTER_ALL;
+    }
+    return v;
+}
+
+// Clamp every range-sensitive field to the same bounds the web form enforces.
+// Shared by boot load and config import (both go through config_load_from_json).
+static void config_clamp_ranges(Config* config) {
+    config->device1.role = clamp_u8("device1.role", config->device1.role, D1_UART1, D1_CRSF_IN, D1_UART1);
+    config->device2.role = clamp_u8("device2.role", config->device2.role, D2_NONE, D2_USB_CRSF_BRIDGE, D2_USB);
+    config->device3.role = clamp_u8("device3.role", config->device3.role, D3_NONE, D3_CRSF_BRIDGE, D3_NONE);
+    config->device4.role = clamp_u8("device4.role", config->device4.role, D4_NONE, D4_CRSF_TEXT, D4_NONE);
+
+    config->device2.sbusOutputFormat = clamp_u8("device2.sbus_format", config->device2.sbusOutputFormat, 0, 2, SBUS_FMT_BINARY);
+    config->device3.sbusOutputFormat = clamp_u8("device3.sbus_format", config->device3.sbusOutputFormat, 0, 2, SBUS_FMT_BINARY);
+    config->device4_config.sbusOutputFormat = clamp_u8("device4.sbus_format", config->device4_config.sbusOutputFormat, 0, 2, SBUS_FMT_BINARY);
+
+    config->device2.outRate = clamp_u8("device2.out_rate", config->device2.outRate, 10, 70, 50);
+    config->device3.outRate = clamp_u8("device3.out_rate", config->device3.outRate, 10, 70, 50);
+    config->device4_config.udpSendRate = clamp_u8("device4.send_rate", config->device4_config.udpSendRate, 10, 70, 50);
+
+    config->device2.crsfFilter = clamp_crsf_filter("device2.crsf_filter", config->device2.crsfFilter);
+    config->device3.crsfFilter = clamp_crsf_filter("device3.crsf_filter", config->device3.crsfFilter);
+    config->device4_config.crsfFilter = clamp_crsf_filter("device4.crsf_filter", config->device4_config.crsfFilter);
+
+    config->device4_config.udpSourceTimeout = (uint16_t)clamp_int("device4.udp_timeout",
+        config->device4_config.udpSourceTimeout, 100, 5000, 1000);
+
+    config->log_level_web = (LogLevel)clamp_int("log.web", config->log_level_web, LOG_OFF, LOG_DEBUG, LOG_WARNING);
+    config->log_level_uart = (LogLevel)clamp_int("log.uart", config->log_level_uart, LOG_OFF, LOG_DEBUG, LOG_WARNING);
+    config->log_level_network = (LogLevel)clamp_int("log.network", config->log_level_network, LOG_OFF, LOG_DEBUG, LOG_OFF);
+
+    config->wifi_mode = (BridgeWiFiMode)clamp_int("wifi.mode", config->wifi_mode,
+        BRIDGE_WIFI_MODE_AP, BRIDGE_WIFI_MODE_AP_STA, BRIDGE_WIFI_MODE_AP);
+    config->wifi_ap_mode = (WifiApMode)clamp_int("wifi.ap_mode", config->wifi_ap_mode,
+        WIFI_AP_DISABLED, WIFI_AP_ALWAYS_ON, WIFI_AP_TEMPORARY);
+    // 0 = auto (resolved to channel 1 at AP start)
+    config->wifi_ap_channel = clamp_u8("wifi.ap_channel", config->wifi_ap_channel, 0, 13, 1);
+    config->wifi_tx_power = clamp_u8("wifi.tx_power", config->wifi_tx_power, 8, 80, DEFAULT_WIFI_TX_POWER);
+
+#if defined(MINIKIT_BT_ENABLED) || defined(BLE_ENABLED)
+    config->device5_config.role = clamp_u8("device5.role", config->device5_config.role, D5_NONE, D5_BT_CRSF_TEXT, D5_NONE);
+    config->device5_config.btSendRate = clamp_u8("device5.bt_rate", config->device5_config.btSendRate, 10, 70, 50);
+    config->device5_config.crsfFilter = clamp_crsf_filter("device5.crsf_filter", config->device5_config.crsfFilter);
+#endif
+}
+
 // Helper function to create JsonDocument for config operations
 // Uses the default allocator (internal heap): config JSON is small enough,
 // PSRAM brings no benefit here
@@ -443,6 +511,9 @@ bool config_load_from_json(Config* config, const String& jsonString, uint16_t* f
     // They always use compiled-in values from defines.h
     config->device_version = DEVICE_VERSION;
     config->device_name = DEVICE_NAME;
+
+    // Clamp loaded values to the same ranges the web form enforces
+    config_clamp_ranges(config);
 
     // Migrate if needed
     config_migrate(config);
