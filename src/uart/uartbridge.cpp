@@ -291,7 +291,4 @@ void uartBridgeTask(void* parameter) {
 
     // Cleanup protocol buffers
     freeProtocolBuffers(&ctx);
-
-    // Cleanup adaptive buffer timing
-    cleanupAdaptiveBuffer(&ctx);
 }
