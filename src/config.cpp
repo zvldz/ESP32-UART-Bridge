@@ -198,18 +198,24 @@ void config_load(Config* config) {
     String jsonString = file.readString();
     file.close();
 
-    uint16_t oldVersion = config->config_version;
-    config_load_from_json(config, jsonString);
+    uint16_t fileVersion = CURRENT_CONFIG_VERSION;
+    config_load_from_json(config, jsonString, &fileVersion);
 
-    // Save config if migration occurred (version changed)
-    if (config->config_version != oldVersion) {
-        log_msg(LOG_INFO, "Config migrated from v%d to v%d, saving...", oldVersion, config->config_version);
+    if (fileVersion < CURRENT_CONFIG_VERSION) {
+        // Persist the migrated config so migration runs once, not on every boot
+        log_msg(LOG_INFO, "Config migrated from v%d to v%d, saving...", fileVersion, config->config_version);
         config_save(config);
+    } else if (fileVersion > CURRENT_CONFIG_VERSION) {
+        // Firmware downgrade: leave the newer file untouched on flash so a
+        // future firmware upgrade still sees its full config (rewriting it
+        // here would silently drop every key this firmware doesn't know)
+        log_msg(LOG_WARNING, "Config file v%d is newer than firmware config v%d, not rewriting it",
+                fileVersion, CURRENT_CONFIG_VERSION);
     }
 }
 
 // Load configuration from JSON string
-bool config_load_from_json(Config* config, const String& jsonString) {
+bool config_load_from_json(Config* config, const String& jsonString, uint16_t* fileVersion) {
     log_msg(LOG_DEBUG, "Parsing JSON config, length: %zu", jsonString.length());
 
     JsonDocument doc = createConfigJsonDocument();
@@ -229,6 +235,11 @@ bool config_load_from_json(Config* config, const String& jsonString) {
         config->config_version = 1;
     } else {
         config->config_version = doc["config_version"] | CURRENT_CONFIG_VERSION;
+    }
+
+    // Report the pre-migration file version to the caller
+    if (fileVersion) {
+        *fileVersion = config->config_version;
     }
 
     // Load UART settings

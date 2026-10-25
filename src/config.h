@@ -16,7 +16,9 @@ void config_load(Config* config);
 void config_save(Config* config);
 void config_migrate(Config* config);
 void config_reset_wifi(Config* config);  // Reset WiFi settings to defaults (AP mode)
-bool config_load_from_json(Config* config, const String& jsonString);
+// fileVersion (optional): receives the config version read from the JSON
+// before migration — lets the caller detect migration/downgrade reliably
+bool config_load_from_json(Config* config, const String& jsonString, uint16_t* fileVersion = nullptr);
 String config_to_json(Config* config);
 void config_to_json_stream(Print& output, const Config* config);
 
