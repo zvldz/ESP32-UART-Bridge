@@ -78,6 +78,7 @@ static void setDeviceDefaults(Config* config) {
     config->device2.crsfFilter = CRSF_FILTER_ALL;
     config->device3.role = D3_NONE;
     config->device3.sbusOutputFormat = SBUS_FMT_BINARY;
+    config->device3.outRate = 50;
     config->device3.crsfFilter = CRSF_FILTER_ALL;
     config->device4.role = D4_NONE;
 }
@@ -389,6 +390,8 @@ bool config_load_from_json(Config* config, const String& jsonString, uint16_t* f
         } else {
             config->device3.sbusOutputFormat = doc["devices"]["device3_sbus_text"] | false ? SBUS_FMT_TEXT : SBUS_FMT_BINARY;
         }
+        config->device3.outRate = doc["devices"]["device3_out_rate"] | 50;
+        config->device3.crsfFilter = doc["devices"]["device3_crsf_filter"] | CRSF_FILTER_ALL;
         config->device4.role = doc["devices"]["device4"] | D4_NONE;
     }
 
@@ -506,6 +509,8 @@ static void populateConfigExportJson(JsonDocument& doc, const Config* config) {
     doc["devices"]["device2_crsf_filter"] = config->device2.crsfFilter;
     doc["devices"]["device3"] = config->device3.role;
     doc["devices"]["device3_sbus_format"] = config->device3.sbusOutputFormat;
+    doc["devices"]["device3_out_rate"] = config->device3.outRate;
+    doc["devices"]["device3_crsf_filter"] = config->device3.crsfFilter;
     doc["devices"]["device4"] = config->device4.role;
 
     // Save Device 4 configuration

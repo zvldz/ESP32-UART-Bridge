@@ -532,6 +532,10 @@ void registerSbusOutputs() {
         PacketSender* sender = pipeline->getSender(IDX_DEVICE3);
         if (sender) {
             sender->setSbusOutputFormat(config.device3.sbusOutputFormat);
+            // Rate limit applies to text output only (binary runs at native frame rate)
+            if (config.device3.sbusOutputFormat == SBUS_FMT_TEXT) {
+                static_cast<Uart3Sender*>(sender)->setSendRate(config.device3.outRate);
+            }
             router->registerOutput(sender);
             static const char* fmtNames[] = {"binary", "text", "mavlink"};
             log_msg(LOG_INFO, "Device3 SBUS output: format=%s", fmtNames[config.device3.sbusOutputFormat % 3]);

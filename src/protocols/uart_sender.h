@@ -12,7 +12,11 @@ class UartSender : public PacketSender {
 protected:
     UartInterface* uartInterface;  // Using UartInterface
     uint32_t lastSendTime;
-    
+
+    // Rate limiting for SBUS text output (0 = disabled), same scheme as UsbSender
+    uint32_t sendRateIntervalMs = 0;
+    uint32_t lastRateSendMs = 0;
+
 public:
     UartSender(UartInterface* uart) :
         PacketSender(DEFAULT_MAX_PACKETS, DEFAULT_MAX_BYTES),
@@ -21,9 +25,28 @@ public:
         log_msg(LOG_DEBUG, "UartSender initialized");
     }
 
+    // Set send rate limit (for SBUS text output mode), same scheme as UsbSender
+    void setSendRate(uint8_t rateHz) {
+        if (rateHz == 0 || rateHz > 100) {
+            sendRateIntervalMs = 0;  // Disabled
+        } else {
+            sendRateIntervalMs = 1000 / rateHz;
+            log_msg(LOG_INFO, "UART send rate: %d Hz (%lu ms interval)", rateHz, sendRateIntervalMs);
+        }
+    }
+
     // Direct send without queue (for fast path - SBUS)
     size_t sendDirect(const uint8_t* data, size_t size) override {
         if (!uartInterface) return 0;
+
+        // Rate limiting check (if enabled via setSendRate)
+        if (sendRateIntervalMs > 0) {
+            uint32_t now = millis();
+            if ((now - lastRateSendMs) < sendRateIntervalMs) {
+                return 0;  // Skip frame (rate limited)
+            }
+            lastRateSendMs = now;
+        }
 
         const uint8_t* sendData = data;
         size_t sendSize = size;
