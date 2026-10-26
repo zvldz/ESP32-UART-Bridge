@@ -333,6 +333,18 @@ public:
         
         // Copy wrapped data: [tail..capacity) + [0..remaining)
         size_t firstPart = capacity - tail;
+
+        // After the clamp above the request may now fit inside the tail segment:
+        // return it directly. Without this guard firstPart > needed would
+        // underflow secondPart (size_t) and overflow tempLinearBuffer — which
+        // sits in the class right before bufferMux, i.e. would corrupt the lock
+        if (firstPart >= needed) {
+            view.ptr = &mainBuffer[tail];
+            view.safeLen = needed;
+            portEXIT_CRITICAL(&bufferMux);
+            return view;
+        }
+
         size_t secondPart = needed - firstPart;
         
         // Copy tail to end of main buffer
