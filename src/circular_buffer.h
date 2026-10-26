@@ -34,11 +34,13 @@ class CircularBuffer {
 public:
     
 private:
-    uint8_t* mainBuffer;      // Main circular buffer
-    size_t capacity;          // Main buffer size (power of 2)
-    size_t capacityMask;      // Fast wrap mask (capacity - 1)
-    size_t head;              // Write position
-    size_t tail;              // Read position
+    // NSDMI so the object is safe even without value-initialization:
+    // a garbage mainBuffer would reach heap_caps_free() in the destructor
+    uint8_t* mainBuffer = nullptr;  // Main circular buffer
+    size_t capacity = 0;            // Main buffer size (power of 2)
+    size_t capacityMask = 0;        // Fast wrap mask (capacity - 1)
+    size_t head = 0;                // Write position
+    size_t tail = 0;                // Read position
     
     // Temporary buffer for linearizing wrapped data in getContiguousForParser()
     // Size: 296 bytes = MAVLink v2 max frame (280) + margin (16)
@@ -82,6 +84,14 @@ public:
     // Initialize buffer with DMA-compatible memory
     // useSlowMemory: if true, prefer PSRAM for non-critical buffers (e.g., logs)
     void init(size_t requestedSize, bool useSlowMemory = false) {
+        // Re-init: release the previous allocation instead of leaking it
+        if (mainBuffer) {
+            heap_caps_free(mainBuffer);
+            mainBuffer = nullptr;
+        }
+        head = 0;
+        tail = 0;
+
         // Check minimum size
         if (requestedSize < 256) requestedSize = 256;
 
@@ -172,7 +182,12 @@ public:
         return capacity - available();
     }
     
-    // Reserve-Copy-Commit write pattern for thread safety
+    // Reserve-Copy-Commit write: keeps critical sections short, but is
+    // SINGLE PRODUCER ONLY — the Reserve phase does not advance head, so two
+    // concurrent writers would get the same write position and the second
+    // commit could move head backwards past the first. Every instance today
+    // has exactly one writer (or an external mutex, see Uart1TxService);
+    // add your own lock before introducing a second writer.
     size_t write(const uint8_t* data, size_t len) {
         if (len == 0) return 0;
         
