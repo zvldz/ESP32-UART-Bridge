@@ -7,14 +7,10 @@
 #include "freertos/task.h"
 #include "logging.h"
 
-// Overflow policy for buffer full condition
-enum OverflowPolicy {
-    DROP_NEW,      // Drop new data when full (SAFE for TX)
-    DROP_OLD,      // Overwrite old data (DANGEROUS with active TX!)
-    REJECT         // Reject write, return 0 (non-blocking)
-};
-// IMPORTANT: Use only DROP_NEW during active transmission!
-// DROP_OLD can corrupt data being transmitted by TX task
+// Overflow behavior: the buffer always drops NEW data when full (safe with
+// active TX holding read views). Fresh-data-wins eviction, where needed, is
+// implemented by the owning module (see Uart1TxService / BT input path) —
+// never by the buffer overwriting its own tail under a reader.
 
 // Buffer statistics
 struct CircularBufferStats {
@@ -50,9 +46,6 @@ private:
     
     // Synchronization
     portMUX_TYPE bufferMux = portMUX_INITIALIZER_UNLOCKED;
-    
-    // Configuration
-    OverflowPolicy overflowPolicy = DROP_NEW;
     
     // Statistics
     CircularBufferStats stats;
@@ -192,28 +185,12 @@ public:
         size_t space = freeSpace();
         toWrite = len;
         
-        // Handle overflow
+        // Handle overflow: drop new data (tail is never moved by the writer —
+        // a reader may hold a view into [tail..head) outside the lock)
         if (len > space) {
-            switch (overflowPolicy) {
-                case DROP_NEW: {
-                    toWrite = space;
-                    stats.droppedBytes += (len - space);
-                    stats.overflowEvents++;
-                    break;
-                }
-                    
-                case DROP_OLD: {
-                    size_t toSkip = len - space;
-                    tail = (tail + toSkip) & capacityMask;
-                    stats.droppedBytes += toSkip;
-                    break;
-                }
-                    
-                case REJECT: {
-                    portEXIT_CRITICAL(&bufferMux);
-                    return 0;
-                }
-            }
+            toWrite = space;
+            stats.droppedBytes += (len - space);
+            stats.overflowEvents++;
         }
         
         // Save position WITHOUT changing head (reserve only!)
