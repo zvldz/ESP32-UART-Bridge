@@ -2,6 +2,8 @@
 #include "../logging.h"
 #include "../adaptive_buffer.h"
 #include "../defines.h"
+#include "../bluetooth/bluetooth_spp.h"  // self-guarded by MINIKIT_BT_ENABLED
+#include "../bluetooth/bluetooth_ble.h"  // self-guarded by BLE_ENABLED
 
 void initProtocolBuffers(BridgeContext* ctx, Config* config) {
     // UART1 input buffer - always needed for Device1 data (UART or SBUS)
@@ -126,6 +128,15 @@ void freeProtocolBuffers(BridgeContext* ctx) {
     }
 #if defined(MINIKIT_BT_ENABLED) || defined(BLE_ENABLED)
     if (ctx->buffers.btInputBuffer) {
+        // Detach from the BT module first: its RX callback runs in another task
+        // and must not keep writing into freed memory (path unreachable today,
+        // armed by any future bridge-restart feature)
+#if defined(MINIKIT_BT_ENABLED)
+        if (bluetoothSPP) bluetoothSPP->setInputBuffer(nullptr);
+#endif
+#if defined(BLE_ENABLED)
+        if (bluetoothBLE) bluetoothBLE->setInputBuffer(nullptr);
+#endif
         delete ctx->buffers.btInputBuffer;
         ctx->buffers.btInputBuffer = nullptr;
     }
