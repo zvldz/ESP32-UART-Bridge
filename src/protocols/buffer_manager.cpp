@@ -83,11 +83,13 @@ void initProtocolBuffers(BridgeContext* ctx, Config* config) {
         ctx->buffers.udpInputBuffer = nullptr;
     }
 
-#if defined(MINIKIT_BT_ENABLED)
-    // Bluetooth SPP input buffer (MiniKit with BT enabled)
+#if defined(MINIKIT_BT_ENABLED) || defined(BLE_ENABLED)
+    // Bluetooth input buffer (Classic SPP on MiniKit, BLE/NimBLE on both chips).
+    // Project-wide Device 5 guard — without the BLE half the BLE_Input flow in the
+    // pipeline never got its buffer and BLE->UART1 was silently dead on BLE builds
     if (config->device5_config.role == D5_BT_BRIDGE) {
         ctx->buffers.btInputBuffer = new CircularBuffer();
-        ctx->buffers.btInputBuffer->init(2048);  // Smaller buffer for memory-constrained MiniKit
+        ctx->buffers.btInputBuffer->init(2048);  // Small buffer: BT inflow is modest, keeps MiniKit heap happy
         log_msg(LOG_INFO, "BT input buffer allocated: 2048 bytes");
     } else {
         ctx->buffers.btInputBuffer = nullptr;
@@ -122,7 +124,7 @@ void freeProtocolBuffers(BridgeContext* ctx) {
         delete ctx->buffers.udpInputBuffer;
         ctx->buffers.udpInputBuffer = nullptr;
     }
-#if defined(MINIKIT_BT_ENABLED)
+#if defined(MINIKIT_BT_ENABLED) || defined(BLE_ENABLED)
     if (ctx->buffers.btInputBuffer) {
         delete ctx->buffers.btInputBuffer;
         ctx->buffers.btInputBuffer = nullptr;
