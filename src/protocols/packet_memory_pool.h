@@ -5,6 +5,7 @@
 #include "../logging.h"
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
+#include <new>
 
 // Simple slab allocator for packet buffers
 template<size_t BlockSize, size_t BlockCount>
@@ -46,23 +47,29 @@ public:
         return nullptr;  // Pool exhausted
     }
     
-    void deallocate(uint8_t* ptr) {
-        if (!ptr) return;
-        
+    // Returns true if ptr belonged to this pool and was released.
+    // false = pointer is not from this pool (e.g. a heap-fallback block whose
+    // size happens to match the pool block size) — caller must free it itself.
+    bool deallocate(uint8_t* ptr) {
+        if (!ptr) return true;  // Nothing to do, but not the caller's problem either
+
         xSemaphoreTake(mutex, portMAX_DELAY);
-        
+
         for (size_t i = 0; i < BlockCount; i++) {
             if (blocks[i].data == ptr) {
+                if (!blocks[i].inUse) {
+                    // Double free: the block may already belong to a new owner
+                    log_msg(LOG_ERROR, "Pool: double free of block %zu!", i);
+                }
                 blocks[i].inUse = false;
                 freeCount++;
                 xSemaphoreGive(mutex);
-                return;
+                return true;
             }
         }
-        
-        // Not from this pool - error!
-        log_msg(LOG_ERROR, "Pool: Invalid deallocation attempt!");
+
         xSemaphoreGive(mutex);
+        return false;
     }
     
     size_t getBlockSize() const { return BlockSize; }
@@ -110,8 +117,9 @@ public:
         } else {
             // Too big for pools - fall back to heap (with warning)
             log_msg(LOG_WARNING, "Pool: Size %zu too big, using heap", size);
-            ptr = new uint8_t[size];
-            allocatedSize = size;
+            ptr = new (std::nothrow) uint8_t[size];
+            allocatedSize = ptr ? size : 0;
+            return ptr;
         }
         
         if (!ptr) {
@@ -121,8 +129,10 @@ public:
                 log_msg(LOG_INFO, "Pool exhausted for size %zu, using heap", size);  // INFO instead of WARNING
                 lastExhaustedLog = now;
             }
-            ptr = new uint8_t[size];
-            allocatedSize = size;
+            // nothrow: exceptions are disabled project-wide; on OOM return nullptr
+            // so callers' !ptr guards work instead of an abort inside new
+            ptr = new (std::nothrow) uint8_t[size];
+            allocatedSize = ptr ? size : 0;
         }
         
         return ptr;
@@ -130,17 +140,24 @@ public:
     
     void deallocate(uint8_t* ptr, size_t allocatedSize) {
         if (!ptr) return;
-        
+
+        // Route by size first; a heap-fallback block (allocated when the pool was
+        // exhausted) can carry a pool-matching size — the pool rejects it by
+        // pointer identity and we free it to the heap instead of leaking it
+        bool released;
         if (allocatedSize == 64) {
-            smallPool.deallocate(ptr);
+            released = smallPool.deallocate(ptr);
         } else if (allocatedSize == 128) {
-            mediumPool.deallocate(ptr);
+            released = mediumPool.deallocate(ptr);
         } else if (allocatedSize == 288) {
-            mavlinkPool.deallocate(ptr);
+            released = mavlinkPool.deallocate(ptr);
         } else if (allocatedSize == 512) {
-            rawPool.deallocate(ptr);
+            released = rawPool.deallocate(ptr);
         } else {
-            // Was allocated from heap
+            released = false;  // Was allocated from heap
+        }
+
+        if (!released) {
             delete[] ptr;
         }
     }
