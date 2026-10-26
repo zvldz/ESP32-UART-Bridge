@@ -378,8 +378,9 @@ void BluetoothBLE::onRxData(const uint8_t* data, size_t len) {
     if (externalInputBuffer) {
         size_t free = externalInputBuffer->freeSpace();
         if (free < len) {
-            // FIFO eviction - discard oldest data to make room
-            externalInputBuffer->consume(len - free);
+            // FIFO eviction - discard oldest data to make room (generation-bumping
+            // variant: the pipeline reader detects and discards a torn parse)
+            externalInputBuffer->evictOldest(len - free);
         }
         externalInputBuffer->write(data, len);
         return;

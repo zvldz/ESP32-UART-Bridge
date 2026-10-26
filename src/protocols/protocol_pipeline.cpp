@@ -1000,8 +1000,22 @@ void ProtocolPipeline::processFlow(DataFlow& flow) {
     uint32_t nowMicros = micros();
     uint32_t nowMillis = millis();
 
-    // Parse packets from input buffer (pass millis for lastPacketTime tracking)
+    // Parse packets from input buffer (pass millis for lastPacketTime tracking).
+    // Capture the eviction generation first: a writer-side FIFO eviction (BT
+    // input path, fresh-data-wins) may move tail while the parser holds a
+    // zero-copy view into the buffer.
+    uint32_t evictGen = flow.inputBuffer->getEvictGeneration();
     ParseResult result = flow.parser->parse(flow.inputBuffer, nowMillis);
+
+    if (flow.inputBuffer->getEvictGeneration() != evictGen) {
+        // The view was invalidated mid-parse: packets may be torn and
+        // bytesConsumed refers to bytes that no longer exist. Discard the
+        // whole parse and skip consume — the next cycle re-parses from the
+        // fresh tail, so the stream never desynchronizes.
+        log_msg(LOG_DEBUG, "%s: parse discarded (writer-side eviction during read)", flow.name);
+        result.free();
+        return;
+    }
     
     // === DIAGNOSTIC BLOCK START ===
     // Count successfully parsed packets

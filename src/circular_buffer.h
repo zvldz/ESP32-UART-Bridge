@@ -51,6 +51,10 @@ private:
     
     // Statistics
     CircularBufferStats stats;
+
+    // Bumped by evictOldest(); volatile for cross-task visibility (aligned
+    // 32-bit reads/writes are atomic on Xtensa)
+    volatile uint32_t evictGeneration = 0;
     
     // Timing (unified micros() base!)
     uint32_t lastWriteTimeMicros = 0;
@@ -382,6 +386,28 @@ public:
 
         portEXIT_CRITICAL(&bufferMux);
     }
+
+    // Writer-side FIFO eviction: drop the oldest bytes to make room for fresh
+    // data (project convention — fresh data wins, same as Uart1TxService and
+    // the sender queues). Safe counterpart of calling consume() from a second
+    // task: bumps the eviction generation so a reader that parsed from a
+    // zero-copy view can detect the invalidation and discard that parse
+    // (seqlock-style check in the pipeline flow processing).
+    void evictOldest(size_t bytes) {
+        portENTER_CRITICAL(&bufferMux);
+
+        size_t avail = available();
+        if (bytes > avail) bytes = avail;
+
+        tail = (tail + bytes) & capacityMask;
+        stats.droppedBytes += bytes;
+        stats.overflowEvents++;
+        evictGeneration = evictGeneration + 1;
+
+        portEXIT_CRITICAL(&bufferMux);
+    }
+
+    uint32_t getEvictGeneration() const { return evictGeneration; }
     
     // Timing functions (UNIFIED micros() base!)
     uint32_t getTimeSinceLastWriteMicros() const {
