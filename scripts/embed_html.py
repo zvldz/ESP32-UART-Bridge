@@ -7,7 +7,8 @@ import json
 from pathlib import Path
 
 # Optional zopfli: denser gzip-compatible streams (~3-4% smaller than gzip -9).
-# Falls back to stdlib gzip when the module is absent (e.g. CI without pip install zopfli).
+# Auto-installed into the interpreter running this script (works locally and in CI);
+# falls back to stdlib gzip if the install fails (e.g. offline build).
 # EMBED_FORCE_GZIP=1 forces the stdlib gzip path regardless (A/B testing, debugging).
 if os.environ.get("EMBED_FORCE_GZIP") == "1":
     zopfli_gzip = None
@@ -17,8 +18,16 @@ else:
         import zopfli.gzip as zopfli_gzip
         COMPRESSOR_TAG = b"zopfli"
     except ImportError:
-        zopfli_gzip = None
-        COMPRESSOR_TAG = b"gzip9"
+        import subprocess
+        import sys
+        print("zopfli not found, installing...")
+        subprocess.run([sys.executable, "-m", "pip", "install", "--quiet", "zopfli"], check=False)
+        try:
+            import zopfli.gzip as zopfli_gzip
+            COMPRESSOR_TAG = b"zopfli"
+        except ImportError:
+            zopfli_gzip = None
+            COMPRESSOR_TAG = b"gzip9"
 
 print("\n" + "="*60)
 print("EMBED_HTML.PY SCRIPT STARTED!")
