@@ -12,13 +12,16 @@
 // IP_BUFFER_SIZE is defined in device_types.h next to Device4Config::target_ip
 
 // Range-clamp helpers for values loaded from JSON (file may be hand-edited
-// or corrupted; the web form validates, the file path must too)
-static uint8_t clamp_u8(const char* name, uint8_t v, uint8_t lo, uint8_t hi, uint8_t def) {
+// or corrupted; the web form validates, the file path must too).
+// They take the value as a wide int straight from the JSON read: the check must
+// happen BEFORE the assignment into a uint8_t/uint16_t field, otherwise an
+// out-of-range number (e.g. 264) is truncated first and may look valid (8).
+static uint8_t clamp_u8(const char* name, int v, int lo, int hi, int def) {
     if (v < lo || v > hi) {
-        log_msg(LOG_WARNING, "Config: %s=%u out of range [%u..%u], using %u", name, v, lo, hi, def);
-        return def;
+        log_msg(LOG_WARNING, "Config: %s=%d out of range [%d..%d], using %d", name, v, lo, hi, def);
+        return (uint8_t)def;
     }
-    return v;
+    return (uint8_t)v;
 }
 
 static int clamp_int(const char* name, int v, int lo, int hi, int def) {
@@ -29,37 +32,19 @@ static int clamp_int(const char* name, int v, int lo, int hi, int def) {
     return v;
 }
 
-static uint8_t clamp_crsf_filter(const char* name, uint8_t v) {
-    if (v & ~CRSF_FILTER_ALL) {
+static uint8_t clamp_crsf_filter(const char* name, int v) {
+    if (v < 0 || (v & ~(int)CRSF_FILTER_ALL)) {
         log_msg(LOG_WARNING, "Config: %s=0x%02X has invalid bits, using 0x%02X", name, v, CRSF_FILTER_ALL);
         return CRSF_FILTER_ALL;
     }
-    return v;
+    return (uint8_t)v;
 }
 
-// Clamp every range-sensitive field to the same bounds the web form enforces.
-// Shared by boot load and config import (both go through config_load_from_json).
+// Enum-typed fields keep the full int value in the struct, so they can be
+// clamped after loading. Narrow integer fields (uint8_t/uint16_t) are validated
+// at the JSON read site instead (see clamp_u8 / clamp_int calls in
+// config_load_from_json). Shared by boot load and config import.
 static void config_clamp_ranges(Config* config) {
-    config->device1.role = clamp_u8("device1.role", config->device1.role, D1_UART1, D1_CRSF_IN, D1_UART1);
-    config->device2.role = clamp_u8("device2.role", config->device2.role, D2_NONE, D2_USB_CRSF_BRIDGE, D2_USB);
-    config->device3.role = clamp_u8("device3.role", config->device3.role, D3_NONE, D3_CRSF_BRIDGE, D3_NONE);
-    config->device4.role = clamp_u8("device4.role", config->device4.role, D4_NONE, D4_CRSF_TEXT, D4_NONE);
-
-    config->device2.sbusOutputFormat = clamp_u8("device2.sbus_format", config->device2.sbusOutputFormat, 0, 2, SBUS_FMT_BINARY);
-    config->device3.sbusOutputFormat = clamp_u8("device3.sbus_format", config->device3.sbusOutputFormat, 0, 2, SBUS_FMT_BINARY);
-    config->device4_config.sbusOutputFormat = clamp_u8("device4.sbus_format", config->device4_config.sbusOutputFormat, 0, 2, SBUS_FMT_BINARY);
-
-    config->device2.outRate = clamp_u8("device2.out_rate", config->device2.outRate, 10, 70, 50);
-    config->device3.outRate = clamp_u8("device3.out_rate", config->device3.outRate, 10, 70, 50);
-    config->device4_config.udpSendRate = clamp_u8("device4.send_rate", config->device4_config.udpSendRate, 10, 70, 50);
-
-    config->device2.crsfFilter = clamp_crsf_filter("device2.crsf_filter", config->device2.crsfFilter);
-    config->device3.crsfFilter = clamp_crsf_filter("device3.crsf_filter", config->device3.crsfFilter);
-    config->device4_config.crsfFilter = clamp_crsf_filter("device4.crsf_filter", config->device4_config.crsfFilter);
-
-    config->device4_config.udpSourceTimeout = (uint16_t)clamp_int("device4.udp_timeout",
-        config->device4_config.udpSourceTimeout, 100, 5000, 1000);
-
     config->log_level_web = (LogLevel)clamp_int("log.web", config->log_level_web, LOG_OFF, LOG_DEBUG, LOG_WARNING);
     config->log_level_uart = (LogLevel)clamp_int("log.uart", config->log_level_uart, LOG_OFF, LOG_DEBUG, LOG_WARNING);
     config->log_level_network = (LogLevel)clamp_int("log.network", config->log_level_network, LOG_OFF, LOG_DEBUG, LOG_OFF);
@@ -68,15 +53,6 @@ static void config_clamp_ranges(Config* config) {
         BRIDGE_WIFI_MODE_AP, BRIDGE_WIFI_MODE_AP_STA, BRIDGE_WIFI_MODE_AP);
     config->wifi_ap_mode = (WifiApMode)clamp_int("wifi.ap_mode", config->wifi_ap_mode,
         WIFI_AP_DISABLED, WIFI_AP_ALWAYS_ON, WIFI_AP_TEMPORARY);
-    // 0 = auto (resolved to channel 1 at AP start)
-    config->wifi_ap_channel = clamp_u8("wifi.ap_channel", config->wifi_ap_channel, 0, 13, 1);
-    config->wifi_tx_power = clamp_u8("wifi.tx_power", config->wifi_tx_power, 8, 80, DEFAULT_WIFI_TX_POWER);
-
-#if defined(MINIKIT_BT_ENABLED) || defined(BLE_ENABLED)
-    config->device5_config.role = clamp_u8("device5.role", config->device5_config.role, D5_NONE, D5_BT_CRSF_TEXT, D5_NONE);
-    config->device5_config.btSendRate = clamp_u8("device5.bt_rate", config->device5_config.btSendRate, 10, 70, 50);
-    config->device5_config.crsfFilter = clamp_crsf_filter("device5.crsf_filter", config->device5_config.crsfFilter);
-#endif
 }
 
 // Helper function to create JsonDocument for config operations
@@ -403,8 +379,10 @@ bool config_load_from_json(Config* config, const String& jsonString, uint16_t* f
             }
         }
 
-        config->wifi_tx_power = doc["wifi"]["tx_power"] | DEFAULT_WIFI_TX_POWER;
-        config->wifi_ap_channel = doc["wifi"]["ap_channel"] | 1;
+        config->wifi_tx_power = clamp_u8("wifi.tx_power", doc["wifi"]["tx_power"] | (int)DEFAULT_WIFI_TX_POWER,
+            8, 80, DEFAULT_WIFI_TX_POWER);
+        // 0 = auto (resolved to channel 1 at AP start)
+        config->wifi_ap_channel = clamp_u8("wifi.ap_channel", doc["wifi"]["ap_channel"] | 1, 0, 13, 1);
         config->mdns_hostname = doc["wifi"]["mdns_hostname"] | "";
 
         // Safety check: AP SSID should not match any client network
@@ -439,27 +417,36 @@ bool config_load_from_json(Config* config, const String& jsonString, uint16_t* f
 
     // Load device roles (new in v2)
     if (doc["devices"].is<JsonObject>()) {
-        config->device1.role = doc["devices"]["device1"] | D1_UART1;
-        config->device2.role = doc["devices"]["device2"] | D2_USB;
+        config->device1.role = clamp_u8("device1.role", doc["devices"]["device1"] | (int)D1_UART1,
+            D1_UART1, D1_CRSF_IN, D1_UART1);
+        config->device2.role = clamp_u8("device2.role", doc["devices"]["device2"] | (int)D2_USB,
+            D2_NONE, D2_USB_CRSF_BRIDGE, D2_USB);
         // Load new format, migrate from old bool format if exists
         if (doc["devices"]["device2_sbus_format"].is<int>()) {
-            config->device2.sbusOutputFormat = doc["devices"]["device2_sbus_format"] | SBUS_FMT_BINARY;
+            config->device2.sbusOutputFormat = clamp_u8("device2.sbus_format",
+                doc["devices"]["device2_sbus_format"] | (int)SBUS_FMT_BINARY, 0, 2, SBUS_FMT_BINARY);
         } else {
             // Migration: old bool format -> new enum (true -> TEXT, false -> BINARY)
             config->device2.sbusOutputFormat = doc["devices"]["device2_sbus_text"] | false ? SBUS_FMT_TEXT : SBUS_FMT_BINARY;
         }
         // Read new key first, fall back to old key for backwards compatibility
-        config->device2.outRate = doc["devices"]["device2_out_rate"] | doc["devices"]["device2_sbus_rate"] | 50;
-        config->device2.crsfFilter = doc["devices"]["device2_crsf_filter"] | CRSF_FILTER_ALL;
-        config->device3.role = doc["devices"]["device3"] | D3_NONE;
+        config->device2.outRate = clamp_u8("device2.out_rate",
+            doc["devices"]["device2_out_rate"] | doc["devices"]["device2_sbus_rate"] | 50, 10, 70, 50);
+        config->device2.crsfFilter = clamp_crsf_filter("device2.crsf_filter",
+            doc["devices"]["device2_crsf_filter"] | (int)CRSF_FILTER_ALL);
+        config->device3.role = clamp_u8("device3.role", doc["devices"]["device3"] | (int)D3_NONE,
+            D3_NONE, D3_CRSF_BRIDGE, D3_NONE);
         if (doc["devices"]["device3_sbus_format"].is<int>()) {
-            config->device3.sbusOutputFormat = doc["devices"]["device3_sbus_format"] | SBUS_FMT_BINARY;
+            config->device3.sbusOutputFormat = clamp_u8("device3.sbus_format",
+                doc["devices"]["device3_sbus_format"] | (int)SBUS_FMT_BINARY, 0, 2, SBUS_FMT_BINARY);
         } else {
             config->device3.sbusOutputFormat = doc["devices"]["device3_sbus_text"] | false ? SBUS_FMT_TEXT : SBUS_FMT_BINARY;
         }
-        config->device3.outRate = doc["devices"]["device3_out_rate"] | 50;
-        config->device3.crsfFilter = doc["devices"]["device3_crsf_filter"] | CRSF_FILTER_ALL;
-        config->device4.role = doc["devices"]["device4"] | D4_NONE;
+        config->device3.outRate = clamp_u8("device3.out_rate", doc["devices"]["device3_out_rate"] | 50, 10, 70, 50);
+        config->device3.crsfFilter = clamp_crsf_filter("device3.crsf_filter",
+            doc["devices"]["device3_crsf_filter"] | (int)CRSF_FILTER_ALL);
+        config->device4.role = clamp_u8("device4.role", doc["devices"]["device4"] | (int)D4_NONE,
+            D4_NONE, D4_CRSF_TEXT, D4_NONE);
     }
 
     // Load Device 4 configuration (new in v5)
@@ -467,28 +454,34 @@ bool config_load_from_json(Config* config, const String& jsonString, uint16_t* f
         const char* ip = doc["device4"]["target_ip"] | "";
         strncpy(config->device4_config.target_ip, ip, IP_BUFFER_SIZE);
         config->device4_config.target_ip[IP_BUFFER_SIZE] = '\0';
-        config->device4_config.port = doc["device4"]["port"] | DEFAULT_UDP_PORT;
+        config->device4_config.port = (uint16_t)clamp_int("device4.port",
+            doc["device4"]["port"] | (int)DEFAULT_UDP_PORT, 1, 65535, DEFAULT_UDP_PORT);
         // device4.role JSON key is ignored on load: the authoritative role comes
         // from devices.device4 (the key is still written on save for compatibility)
         config->device4_config.auto_broadcast = doc["device4"]["auto_broadcast"] | false;
         // Load new format, migrate from old bool format if exists
         if (doc["device4"]["sbus_format"].is<int>()) {
-            config->device4_config.sbusOutputFormat = doc["device4"]["sbus_format"] | SBUS_FMT_BINARY;
+            config->device4_config.sbusOutputFormat = clamp_u8("device4.sbus_format",
+                doc["device4"]["sbus_format"] | (int)SBUS_FMT_BINARY, 0, 2, SBUS_FMT_BINARY);
         } else {
             config->device4_config.sbusOutputFormat = doc["device4"]["sbus_text"] | false ? SBUS_FMT_TEXT : SBUS_FMT_BINARY;
         }
-        config->device4_config.udpSourceTimeout = doc["device4"]["udp_timeout"] | 1000;
-        config->device4_config.udpSendRate = doc["device4"]["send_rate"] | 50;
-        config->device4_config.crsfFilter = doc["device4"]["crsf_filter"] | CRSF_FILTER_ALL;
+        config->device4_config.udpSourceTimeout = (uint16_t)clamp_int("device4.udp_timeout",
+            doc["device4"]["udp_timeout"] | 1000, 100, 5000, 1000);
+        config->device4_config.udpSendRate = clamp_u8("device4.send_rate", doc["device4"]["send_rate"] | 50, 10, 70, 50);
+        config->device4_config.crsfFilter = clamp_crsf_filter("device4.crsf_filter",
+            doc["device4"]["crsf_filter"] | (int)CRSF_FILTER_ALL);
     }
 
 #if defined(MINIKIT_BT_ENABLED) || defined(BLE_ENABLED)
     // Load Device 5 (Bluetooth) configuration
     // Note: BT name uses mdns_hostname, "Just Works" pairing
     if (doc["device5"].is<JsonObject>()) {
-        config->device5_config.role = doc["device5"]["role"] | D5_NONE;
-        config->device5_config.btSendRate = doc["device5"]["btSendRate"] | 50;
-        config->device5_config.crsfFilter = doc["device5"]["crsf_filter"] | CRSF_FILTER_ALL;
+        config->device5_config.role = clamp_u8("device5.role", doc["device5"]["role"] | (int)D5_NONE,
+            D5_NONE, D5_BT_CRSF_TEXT, D5_NONE);
+        config->device5_config.btSendRate = clamp_u8("device5.bt_rate", doc["device5"]["btSendRate"] | 50, 10, 70, 50);
+        config->device5_config.crsfFilter = clamp_crsf_filter("device5.crsf_filter",
+            doc["device5"]["crsf_filter"] | (int)CRSF_FILTER_ALL);
     }
 #endif
 
