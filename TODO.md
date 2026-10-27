@@ -41,6 +41,18 @@
 
 #### Network Improvements
 
+- [ ] **UDP batching MTU: default 1400 → 1200 (safe under any tunnel)** 🟡 MEDIUM-HIGH
+  - `udp_sender.h::MTU_SIZE` is `constexpr 1400` — chosen for max efficiency on direct LAN (MTU 1500 − IP20 − UDP8 = 1472 payload cap, 1400 leaves a ~72 byte cushion). Works everywhere as long as the path is LAN or WiFi direct
+  - **Breaks** the moment ESP sits inside any tunnel:
+    - WireGuard: outer 1500 − WG header ~60 = 1420 inner MTU. Our 1400 payload + our own UDP+IP 28 = 1428 IP packet → on the boundary, fragmentation risk. WG frequently configured with `MTU 1280` for IPv6 safety — there our 1400 fragments immediately
+    - OpenVPN UDP: overhead 50-100 bytes → inner MTU 1400-1450, our packets fragment
+    - IPSec / NAT-T: overhead 80-120 bytes, similar or worse
+  - UDP fragmentation over lossy links is a killer: **losing one fragment = losing the whole IP packet** = losing multiple MAVLink frames coalesced into it. On 4G/mesh/marginal links the impact multiplies
+  - **Fix — change default to `1200`** — per RFC 8085 (UDP Usage Guidelines) 1200 bytes is the recommended safe payload for generic UDP applications, works under practically any tunnel or PPPoE / IPv6 minimum-MTU network. Efficiency loss on direct LAN is minor: overhead ratio 28/1200 = 2.3 % vs 28/1400 = 2.0 %, essentially invisible in throughput
+  - **Configurable via UI — TBD, not decided**: the default should be safe out-of-the-box for everyone. An advanced "UDP MTU" field on the Device 4 config (range 512-1472) would let power users push it back up to 1400 for pure LAN deployments. Skip for the first pass — ship the safer default first, add the knob if real users ask
+  - Where to change: `udp_sender.h` constexpr, plus the two buffer arrays (`atomicBatchBuffer`, `rawBatchBuffer`) sized off it — recompile only, no protocol change
+  - No client / GCS impact — MAVLink is stream-oriented at the receiver, cares about frame boundaries not datagram sizes. Smaller datagrams = same data, just more sendto() calls (still tiny compared to WiFi throughput)
+
 - [ ] **DNS hostname support in UDP target**
   - Currently only IP address accepted, add `WiFi.hostByName()` resolve
   - Cache resolved IP with TTL to avoid per-packet DNS lookup
@@ -272,6 +284,16 @@
   - **Testing** is the hard part — half-duplex fails subtly: RX enable one bit too early captures the tail of our own TX as an echo frame; too late misses the first byte of the reply. Need real bidirectional hardware in the loop (CRSF RX + telemetry, or SmartAudio VTX + response)
   - **Do not ship blind** — hold until we have a concrete use case on hand with test hardware. Design the config field and pipeline hooks now so the feature can drop in later without touching unrelated code
   - Estimate: several days of implementation + a soak cycle with real hardware for tuning
+
+- [ ] **Custom UART pin assignment for non-standard boards** 🔵 CONSIDERED — DEFERRED — let users run the bridge on boards whose free pins differ from our four supported layouts, without editing source files.
+  - **Trigger**: a fork (`voltroninja-ux`, "cyd2usb") ran the bridge on a CYD (ESP32-2432S028R, plain WROOM-32) where almost every GPIO is taken by the display / touch / SD, so the only reachable UART header is the USB-serial pins GPIO1/GPIO3. They forced `UART1_TX_PIN`/`UART1_RX_PIN` via a hack prepended to `config.h` (before the include guard). CYD is MiniKit-class hardware, so the firmware itself runs fine — only the pin numbers differ.
+  - **Decision (for now): do NOT implement.** Single data point, the forker solved it himself in 4 lines, and the project's config boundary is deliberately compile-time (board = build env). Revisit only if we notice this is NOT a one-off — i.e. several users land on boards our build envs don't cover.
+  - **Why not a web UI knob**: pins currently live as `#define`s, not `Config` fields. Moving them to runtime config means LittleFS persistence + migration + a dropdown per device + **per-board GPIO validation** (strapping pins, SPI-flash pins GPIO6-11, input-only 34-39 on WROOM, pins already owned by display/SD on a given board). Without hard validation a normal user can brick their board from the browser (UART on a flash pin → won't boot) — and then it's our bug report. The ESP32 GPIO matrix routes UART to almost any pin, which makes an unvalidated dropdown *more* dangerous, not less. Too much infrastructure and risk for the current demand.
+  - **If revisited, prefer the simpler path over web config**: an easily editable, out-of-source file that overrides pins at build time. Options, cheapest first:
+    1. Make `UART1_TX_PIN`/`UART1_RX_PIN` (and peers) `#ifndef`-guarded in their defaults so `build_flags` `-D UART1_TX_PIN=...` cleanly wins — exactly what the fork's first commit did before it got hacked into `config.h`. Zero runtime cost, no bricking risk (whoever edits build flags is already building firmware).
+    2. A dedicated user pin-override file (e.g. `pins_local.h` / an ini fragment) that is gitignored and included if present — convenient to edit, lives outside the tracked source, still resolved at compile time.
+    3. A `cyd` (or generic) board env in `platformio.ini` — treats a custom board as a new env, consistent with the existing "board = compile-time" model.
+  - Reference: fork commit `e007dc525` (the whole diff vs our main is +4 lines in `config.h`).
 
 #### Memory Optimization (MiniKit) 🔵 LOW PRIORITY
 
