@@ -58,8 +58,12 @@ public:
         for (size_t i = 0; i < BlockCount; i++) {
             if (blocks[i].data == ptr) {
                 if (!blocks[i].inUse) {
-                    // Double free: the block may already belong to a new owner
+                    // Double free: report it and leave the pool state untouched
+                    // (counters stay consistent). The pointer is still pool-owned,
+                    // so the caller must not delete[] it.
                     log_msg(LOG_ERROR, "Pool: double free of block %zu!", i);
+                    xSemaphoreGive(mutex);
+                    return true;
                 }
                 blocks[i].inUse = false;
                 freeCount++;
