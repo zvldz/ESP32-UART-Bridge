@@ -34,7 +34,6 @@ static Task tDnsProcess(150, TASK_FOREVER, nullptr);
 static Task tRebootDevice(TASK_IMMEDIATE, TASK_ONCE, nullptr);
 static Task tUdpLoggerTask(100, TASK_FOREVER, nullptr);
 Task tLedMonitor(50, TASK_FOREVER, nullptr);  // 50ms interval for LED monitoring - exported for external control
-Task tSbusRouterTick(10, TASK_FOREVER, nullptr);  // Every 10ms - exported for external control
 static Task tBroadcastUpdate(3000, TASK_FOREVER, nullptr);  // Update broadcast IP every 3s
 static Task tHeapMonitor(5000, TASK_FOREVER, nullptr);  // DEBUG: heap monitor via Serial (disabled by default)
 static Task tTerminalWsPoll(50, TASK_FOREVER, nullptr);  // Terminal WebSocket push every 50ms
@@ -137,10 +136,6 @@ void initializeScheduler() {
                 ledPrevSnapshot.d3_rx = d3_rx;
             }
         }
-    });
-
-    tSbusRouterTick.set(10, TASK_FOREVER, []{
-        SbusRouter::getInstance()->tick();
     });
 
     tBroadcastUpdate.set(3000, TASK_FOREVER, []{
@@ -271,7 +266,6 @@ void initializeScheduler() {
     taskScheduler.addTask(tRebootDevice);
     taskScheduler.addTask(tUdpLoggerTask);
     taskScheduler.addTask(tLedMonitor);
-    taskScheduler.addTask(tSbusRouterTick);
     taskScheduler.addTask(tBroadcastUpdate);
     taskScheduler.addTask(tHeapMonitor);
     taskScheduler.addTask(tTerminalWsPoll);
@@ -293,11 +287,6 @@ void enableStandaloneTasks() {
     tAllStacksDiagnostics.enable();
     tDroppedDataStats.enable();
     tLedMonitor.enable();  // Enable LED monitoring in standalone mode
-
-    // Enable SBUS Router tick ONLY for UDP RX (Timing Keeper needs it)
-    if (config.device4.role == D4_SBUS_UDP_RX) {
-        tSbusRouterTick.enable();
-    }
 
     // Disable network mode tasks
     tDnsProcess.disable();
@@ -321,11 +310,6 @@ void enableNetworkTasks(bool temporaryNetwork) {
     tLedMonitor.disable();  // Disable LED monitoring in network mode
     tAllStacksDiagnostics.enable();
     tDroppedDataStats.enable();
-
-    // Enable SBUS Router tick ONLY for UDP RX (Timing Keeper needs it)
-    if (config.device4.role == D4_SBUS_UDP_RX) {
-        tSbusRouterTick.enable();
-    }
 
     // Enable UDP Logger task if Device 4 is in Logger mode
     if (config.device4.role == D4_LOG_NETWORK) {
