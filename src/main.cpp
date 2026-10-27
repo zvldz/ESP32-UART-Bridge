@@ -792,7 +792,7 @@ void createMutexes() {
 
 void createTasks() {
     // Create UART bridge task on core 0 (multi-core ESP32)
-    xTaskCreatePinnedToCore(
+    BaseType_t bridgeTaskCreated = xTaskCreatePinnedToCore(
         uartBridgeTask,        // Task function
         "UART_Bridge_Task",    // Task name
         16384,                 // Stack size (increased from 8192)
@@ -802,7 +802,15 @@ void createTasks() {
         UART_TASK_CORE         // Core 0 (dedicated for UART bridge)
     );
 
-    log_msg(LOG_INFO, "UART Bridge task created on core %d (priority %d)", UART_TASK_CORE, UART_TASK_PRIORITY);
+    if (bridgeTaskCreated == pdPASS) {
+        log_msg(LOG_INFO, "UART Bridge task created on core %d (priority %d)", UART_TASK_CORE, UART_TASK_PRIORITY);
+    } else {
+        // No bridge task = nothing is forwarded, so don't look healthy: log the
+        // failure and show the red fault blink. No restart — a persistent
+        // low-heap condition would only turn into a reboot loop
+        log_msg(LOG_ERROR, "Failed to create UART Bridge task (16384 B stack) - bridge is NOT running");
+        led_set_mode(LED_MODE_SAFE_MODE);
+    }
 
     // Check if we need sender task
     bool needSenderTask = false;
@@ -832,7 +840,7 @@ void createTasks() {
     // Create sender task only if needed
     if (needSenderTask) {
         TaskHandle_t senderTaskHandle;
-        xTaskCreatePinnedToCore(
+        BaseType_t senderTaskCreated = xTaskCreatePinnedToCore(
             senderTask,                      // Function
             "sender_task",                   // Name
             4096,                            // Stack size
@@ -842,8 +850,13 @@ void createTasks() {
             UART_TASK_CORE                   // Same core as UART task
         );
 
-        log_msg(LOG_INFO, "Sender task created on core %d (priority %d)",
-                UART_TASK_CORE, UART_TASK_PRIORITY - 2);
+        if (senderTaskCreated == pdPASS) {
+            log_msg(LOG_INFO, "Sender task created on core %d (priority %d)",
+                    UART_TASK_CORE, UART_TASK_PRIORITY - 2);
+        } else {
+            log_msg(LOG_ERROR, "Failed to create sender task (4096 B stack) - queued senders will not drain");
+            led_set_mode(LED_MODE_SAFE_MODE);
+        }
     } else {
         log_msg(LOG_INFO, "No senders configured, sender task not created");
     }
