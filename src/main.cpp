@@ -431,6 +431,13 @@ void detectWiFiMode() {
     // and this code won't run at all.
 
     // Check for triple click (network mode)
+    // NOTE: clickCount is only incremented by handleButtonInput(), which runs from
+    // loop() — i.e. after setup(), so it is always 0 here and this boot-time check
+    // (and the 500ms wait) cannot fire. The working triple-click path is in
+    // handleButtonInput(): a preferences flag + ESP.restart(), consumed above as
+    // tempNetworkRequested. Boards without a BOOT button (MiniKit) use quick_reset
+    // instead. The purpose of this block is unclear (inherited code, original
+    // intent not documented — possibly a safeguard); left untouched deliberately.
     // Only wait if at least one click detected (skip 500ms delay on normal boot)
     if (BOOT_BUTTON_PIN >= 0 && systemState.clickCount > 0) {
         log_msg(LOG_DEBUG, "Waiting for potential clicks...");
