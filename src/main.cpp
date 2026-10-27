@@ -84,6 +84,16 @@ void disableBrownout() __attribute__((constructor));
 // MAIN ARDUINO FUNCTIONS
 //================================================================
 
+// Flash storage is unusable even after a format attempt: config and crash logs
+// cannot be persisted, so the bridge must not run on defaults. Stop visibly (error
+// log + red fault blink via loop()) instead of idling silently. No retry-reboot:
+// every boot would re-run the format on an already failing flash.
+static void haltFlashDegraded() {
+    log_msg(LOG_ERROR, "Flash storage degraded: LittleFS unusable, device halted");
+    leds_init();
+    led_set_mode(LED_MODE_SAFE_MODE);
+}
+
 void setup() {
     // Disable USB Serial/JTAG peripheral interrupts
     disableUsbJtagInterrupts();
@@ -126,10 +136,12 @@ void setup() {
                 log_msg(LOG_INFO, "LittleFS mounted after format");
             } else {
                 log_msg(LOG_ERROR, "LittleFS mount failed even after format");
+                haltFlashDegraded();
                 return;
             }
         } else {
             log_msg(LOG_ERROR, "LittleFS format failed");
+            haltFlashDegraded();
             return;
         }
     } else {
