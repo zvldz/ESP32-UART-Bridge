@@ -241,8 +241,14 @@ void setup() {
         log_msg(LOG_INFO, "Starting network mode...");
         log_msg(LOG_INFO, "Purple LED will stay ON during network mode");
         initNetworkMode();
-        // Enable mode-specific tasks
-        enableNetworkTasks(systemState.isTemporaryNetwork);
+        // Enable mode-specific tasks: network tasks (DNS, WiFi timeout, UDP logger...)
+        // only make sense when the network came up; after a WiFi init failure the
+        // bridge runs with the standalone task set
+        if (systemState.networkActive) {
+            enableNetworkTasks(systemState.isTemporaryNetwork);
+        } else {
+            enableStandaloneTasks();
+        }
     }
 
     // Create FreeRTOS tasks
@@ -527,15 +533,22 @@ void initNetworkMode() {
     // Initialize WiFi Manager
     esp_err_t ret = wifiInit();
 
-    if (ret != ESP_OK && config.device4.role != D4_NONE) {
-        // Critical error only if Device 4 is enabled
-        log_msg(LOG_ERROR, "Failed to init WiFi, entering safe mode");
-        systemState.wifiSafeMode = true;
-        led_set_mode(LED_MODE_SAFE_MODE);
+    if (ret != ESP_OK) {
+        // The network stack is not usable (e.g. heap below the WiFi floor, or the
+        // failure counter tripped): skip everything that needs it (WiFi start, UDP
+        // transport, web server) but still bring the bridge devices up — the bridge
+        // itself must not depend on WiFi. networkActive stays false, which also
+        // makes setup() enable the standalone task set instead of the network one.
+        if (config.device4.role != D4_NONE) {
+            // Device 4 needs the network: flag it and signal on the LED
+            log_msg(LOG_ERROR, "Failed to init WiFi, entering safe mode (bridge runs without network)");
+            systemState.wifiSafeMode = true;
+            led_set_mode(LED_MODE_SAFE_MODE);
+        } else {
+            log_msg(LOG_WARNING, "WiFi init failed, but Device 4 disabled - continuing without network");
+        }
+        initCommonDevices();
         return;
-    } else if (ret != ESP_OK) {
-        // Device 4 disabled - continue without WiFi
-        log_msg(LOG_WARNING, "WiFi init failed, but Device 4 disabled - continuing");
     }
 
     // Start WiFi in appropriate mode
