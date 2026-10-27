@@ -117,3 +117,23 @@ CONFIG_ESP_HTTP_SERVER_ENABLE=n
 CONFIG_ESP_WEBSOCKET_CLIENT_ENABLE=n
 CONFIG_MQTT_ENABLED=n
 CONFIG_COAP_ENABLED=n
+
+# Arduino libraries: compile only what the project can reach. Verified by an
+# include-graph audit of our sources and the lib_deps (FastLED, ESPAsyncWebServer,
+# AsyncTCP, ArduinoJson, TaskScheduler), transitive closure included. Libraries not
+# listed here stay enabled (their default is y); Arduino BLE/BluetoothSerial are not
+# used - BT/BLE go through IDF/NimBLE APIs directly.
+CONFIG_ARDUINO_SELECTIVE_COMPILATION=y
+CONFIG_ARDUINO_SELECTIVE_BLE=n
+CONFIG_ARDUINO_SELECTIVE_BluetoothSerial=n
+CONFIG_ARDUINO_SELECTIVE_ESP_SR=n
+CONFIG_ARDUINO_SELECTIVE_Ethernet=n
+CONFIG_ARDUINO_SELECTIVE_Insights=n
+CONFIG_ARDUINO_SELECTIVE_Matter=n
+CONFIG_ARDUINO_SELECTIVE_NetBIOS=n
+CONFIG_ARDUINO_SELECTIVE_OpenThread=n
+CONFIG_ARDUINO_SELECTIVE_PPP=n
+CONFIG_ARDUINO_SELECTIVE_RainMaker=n
+CONFIG_ARDUINO_SELECTIVE_SimpleBLE=n
+CONFIG_ARDUINO_SELECTIVE_WiFiProv=n
+CONFIG_ARDUINO_SELECTIVE_Zigbee=n
