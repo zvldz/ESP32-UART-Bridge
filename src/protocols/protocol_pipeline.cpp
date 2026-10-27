@@ -1052,9 +1052,15 @@ void ProtocolPipeline::processFlow(DataFlow& flow) {
 
     // === DIAGNOSTIC BLOCK END ===
     
-    // Consume bytes if parser processed them
+    // Consume bytes if parser processed them. The generation is re-checked
+    // atomically with the tail move: an eviction between the check above and
+    // this point would otherwise make consume() drop bytes that were never parsed.
     if (result.bytesConsumed > 0) {
-        flow.inputBuffer->consume(result.bytesConsumed);
+        if (!flow.inputBuffer->consumeIfGeneration(result.bytesConsumed, evictGen)) {
+            log_msg(LOG_DEBUG, "%s: parse discarded (writer-side eviction before commit)", flow.name);
+            result.free();
+            return;
+        }
     }
     
     // Set physical interface for anti-echo

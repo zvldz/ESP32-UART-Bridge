@@ -408,6 +408,29 @@ public:
     }
 
     uint32_t getEvictGeneration() const { return evictGeneration; }
+
+    // Reader-side commit that is atomic with the eviction check: consumes only
+    // if no eviction happened since `expectedGeneration` was captured, so a
+    // writer-side eviction cannot slip in between the check and the tail move
+    // and make the reader drop bytes it never parsed. Returns false (and
+    // consumes nothing) when the view was invalidated.
+    bool consumeIfGeneration(size_t bytes, uint32_t expectedGeneration) {
+        portENTER_CRITICAL(&bufferMux);
+
+        if (evictGeneration != expectedGeneration) {
+            portEXIT_CRITICAL(&bufferMux);
+            return false;
+        }
+
+        size_t avail = available();
+        if (bytes > avail) bytes = avail;
+
+        tail = (tail + bytes) & capacityMask;
+        stats.bytesRead += bytes;
+
+        portEXIT_CRITICAL(&bufferMux);
+        return true;
+    }
     
     // Timing functions (UNIFIED micros() base!)
     uint32_t getTimeSinceLastWriteMicros() const {
