@@ -986,9 +986,15 @@ void handleExportConfig(AsyncWebServerRequest *request) {
 void handleFactoryReset(AsyncWebServerRequest *request) {
     log_msg(LOG_WARNING, "Factory reset requested via web interface");
 
-    // Reset config to defaults
-    config_init(&config);
-    config_save(&config);
+    // Write defaults straight to flash without touching the live config
+    // (other tasks read it; a failed save must leave it intact)
+    Config defaultConfig;
+    config_init(&defaultConfig);
+    if (!config_save(&defaultConfig)) {
+        log_msg(LOG_ERROR, "Factory reset failed: could not save configuration");
+        sendJsonError(request, 500, "Failed to save configuration");
+        return;
+    }
 
     log_msg(LOG_INFO, "Configuration reset to factory defaults");
 
@@ -1044,7 +1050,11 @@ void handleImportConfig(AsyncWebServerRequest *request) {
     // wifi), and a whole-struct assignment reassigns every String member,
     // freeing heap buffers under their feet. The file is written straight
     // from tempConfig; the device picks it up on the scheduled reboot.
-    config_save(&tempConfig);
+    if (!config_save(&tempConfig)) {
+        log_msg(LOG_ERROR, "Import failed: could not save configuration");
+        sendJsonError(request, 500, "Failed to save configuration");
+        return;
+    }
 
     log_msg(LOG_INFO, "Configuration imported successfully, restarting...");
 

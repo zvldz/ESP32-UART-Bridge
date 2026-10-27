@@ -634,7 +634,7 @@ void config_to_json_stream(Print& output, const Config* config) {
 }
 
 // Save configuration to LittleFS
-void config_save(Config* config) {
+bool config_save(Config* config) {
     log_msg(LOG_INFO, "Saving configuration to LittleFS...");
 
     // Create backup of current config
@@ -653,26 +653,35 @@ void config_save(Config* config) {
         log_msg(LOG_ERROR, "Failed to create config file");
         // Roll back: keep the last known-good config on flash
         config_restore_backup();
-        return;
+        return false;
     }
 
-    if (file.print(jsonString) == 0) {
-        log_msg(LOG_ERROR, "Failed to write config file");
-        file.close();
+    // A short write (e.g. flash full) returns a non-zero count, so compare
+    // against the full length
+    size_t written = file.print(jsonString);
+    file.close();
+
+    if (written != jsonString.length()) {
+        log_msg(LOG_ERROR, "Failed to write config file (%u of %u bytes)",
+                (unsigned)written, (unsigned)jsonString.length());
         // Roll back: drop the partial file, put the last known-good config back
-        config_restore_backup();
-    } else {
-        log_msg(LOG_INFO, "Configuration saved successfully");
-        file.close();
+        if (!config_restore_backup()) {
+            LittleFS.remove("/config.json");
+        }
+        return false;
     }
+
+    log_msg(LOG_INFO, "Configuration saved successfully");
 
 #if defined(MINIKIT_BT_ENABLED) || defined(BLE_ENABLED)
     // Duplicate D5 config to Preferences for btInUse()/bleInUse() early access
-    // Called by Arduino before LittleFS is mounted
+    // Called by Arduino before LittleFS is mounted. Written only after a
+    // successful save so it never disagrees with config.json on flash.
     Preferences prefs;
     prefs.begin("btconfig", false);
     prefs.putUChar("d5_role", config->device5_config.role);
     prefs.putUChar("d5_rate", config->device5_config.btSendRate);
     prefs.end();
 #endif
+    return true;
 }

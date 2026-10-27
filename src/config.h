@@ -13,7 +13,7 @@
 // Configuration management interface
 void config_init(Config* config);
 void config_load(Config* config);
-void config_save(Config* config);
+bool config_save(Config* config);  // true only if the full file was written
 void config_migrate(Config* config);
 void config_reset_wifi(Config* config);  // Reset WiFi settings to defaults (AP mode)
 // fileVersion (optional): receives the config version read from the JSON
