@@ -567,38 +567,11 @@ void ProtocolPipeline::setupFlows(Config* config) {
         log_msg(LOG_INFO, "UDP->SBUS input flow created (routing via SbusRouter)");
     }
 
-    // Handle SBUS UDP TX (SBUS → UDP)
-    // D4_SBUS_UDP_TX: Read from appropriate SBUS input buffer
-    if (config->device4.role == D4_SBUS_UDP_TX) {
-        CircularBuffer* sbusInputBuffer = nullptr;
-        const char* sourceDesc = "Unknown";
-
-        if (config->device1.role == D1_SBUS_IN && ctx->buffers.uart1InputBuffer) {
-            sbusInputBuffer = ctx->buffers.uart1InputBuffer;
-            sourceDesc = "Device1_SBUS";
-        } else if (config->device2.role == D2_SBUS_IN && ctx->buffers.uart2InputBuffer) {
-            sbusInputBuffer = ctx->buffers.uart2InputBuffer;
-            sourceDesc = "Device2_SBUS";
-        } else if (config->device3.role == D3_SBUS_IN && ctx->buffers.uart3InputBuffer) {
-            sbusInputBuffer = ctx->buffers.uart3InputBuffer;
-            sourceDesc = "Device3_SBUS";
-        }
-
-        if (sbusInputBuffer) {
-            DataFlow f;
-            f.name = "SBUS_UDP_Output";
-            f.inputBuffer = sbusInputBuffer;  // From SBUS input buffer
-            f.source = SOURCE_DATA;
-            f.physInterface = PHYS_UART1;  // SBUS source
-        f.isInputFlow = false;  // Output flow
-        f.parser = new SbusFastParser(SBUS_SOURCE_DEVICE1);  // Process for UDP send
-        f.router = nullptr;
-        f.senderMask = (1 << IDX_DEVICE4);  // To UDP sender
-
-        addFlow(f);
-        log_msg(LOG_INFO, "SBUS->UDP output flow created");
-        }
-    }
+    // NOTE: no dedicated flow for D4_SBUS_UDP_TX. The SBUS input flows above
+    // already deliver frames to SbusRouter, and the D4 UDP sender is a
+    // registered router output (device_init::registerSbusOutputs) - a second
+    // reader here would steal frames from the input flow's buffer and feed
+    // them to the router under the wrong sourceId.
 }
 
 void ProtocolPipeline::addFlow(DataFlow& f) {
