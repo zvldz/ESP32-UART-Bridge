@@ -2,14 +2,12 @@
 #include "../logging.h"
 #include "../device_stats.h"
 
-// Singleton instance
-static Uart1TxService* s_instance = nullptr;
-
 Uart1TxService* Uart1TxService::getInstance() {
-    if (!s_instance) {
-        s_instance = new Uart1TxService();
-    }
-    return s_instance;
+    // Function-local static: thread-safe in C++11+. First callers race from
+    // two tasks (bridge task via pipeline createSenders, async_tcp via the
+    // web terminal), so the naive lazy-new pattern could double-construct.
+    static Uart1TxService instance;
+    return &instance;
 }
 
 Uart1TxService::Uart1TxService() : 
