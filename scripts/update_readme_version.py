@@ -12,7 +12,8 @@ if not defines_path.exists():
     print(f"❌ Error: defines.h not found at {defines_path}")
 else:
     defines_text = defines_path.read_text(encoding="utf-8")
-    version_match = re.search(r'#define\s+DEVICE_VERSION\s+"([\d.]+)"', defines_text)
+    # Version may carry a pre-release suffix, e.g. "2.30.0-alpha"
+    version_match = re.search(r'#define\s+DEVICE_VERSION\s+"(\d[\w.\-]*)"', defines_text)
     if not version_match:
         print("❌ Error: DEVICE_VERSION not found in defines.h")
     else:
