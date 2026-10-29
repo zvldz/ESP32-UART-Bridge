@@ -197,6 +197,28 @@
   headlessly; GDB when needed. Not a DMA-timing tool — it emulates registers, not GDMA/FIFO
   behavior under load.
 - Hardware remains for: USB OTG/Host, BT/BLE, line inversion, DMA/FIFO under load, real races.
+- **Wokwi status (2026-10-29) — tier 2 WORKS for MiniKit**: `python test/wokwi/run_smoke.py
+  <scenario.json> --env wokwi_diag [--expect "text"]` builds a LittleFS image with the
+  scenario config (pio buildfs), merges a full flash image, boots it headless (wokwi-cli,
+  token in `.wokwi-token`) and checks the serial log. Verified end-to-end: config applied
+  from LittleFS, WiFi client to `Wokwi-GUEST`, our USB-logger output, `setup() complete`,
+  web server started. Learned along the way:
+  - **S3 boards don't boot**: `HWCDC::begin()` spins in the unemulated USB Serial/JTAG ISR
+    (IWDT). Only classic ESP32 (MiniKit) targets work.
+  - **`minikit_debug` panics at IDF startup** in Wokwi (IWDT in heap_task_info.c, before
+    app_main) — emulator artifact of CONFIG_HEAP_TASK_TRACKING; real MiniKit boots fine.
+    Hence `[env:wokwi_diag]` = minikit_debug without heap tracking/poisoning, plus -D DEBUG
+    for `BOOT_MARK` boot markers (forceSerialLog, compiled out in release builds).
+  - **SoftAP is not emulated** — scenarios must use WiFi client mode (`wifi.mode=1`,
+    network `Wokwi-GUEST`, no password).
+  - **Scenario JSON must use the firmware's real keys** (`"devices": {"device2": 6}`, not
+    `"device2": {"role": 6}`) — unknown keys are silently ignored. Best source: a config
+    exported from the web UI of a real board, then edited.
+  - **One simulation at a time** on the free license: a running VS Code simulation makes
+    the headless run fail with "API Error ... code 1006" (runner reports INFRA ERROR).
+  - **Web UI not reachable from the PC**: the web server starts inside the simulation, but
+    `[[net.forward]]` port forwarding does not reach it on the free license (needs the
+    private gateway). Web paths stay on the hardware pass.
 
 ### Future Considerations (Low Priority)
 

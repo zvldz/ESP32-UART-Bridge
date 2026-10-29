@@ -1,0 +1,10 @@
+{
+  "config_version": 10,
+  "devices": { "device2": 6 },
+  "logging": { "web": 3, "uart": 3, "network": -1 },
+  "wifi": {
+    "ap_mode": 2,
+    "mode": 1,
+    "networks": [ { "ssid": "Wokwi-GUEST", "password": "" } ]
+  }
+}

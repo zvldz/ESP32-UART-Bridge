@@ -1,0 +1,17 @@
+# Wokwi simulator config (tier-2 boot-smoke, see TODO "Testing Without Hardware")
+# Target: minikit_production (plain ESP32/WROOM) - the S3 variants cannot run in
+# Wokwi: HWCDC::begin() hangs in the unemulated USB Serial/JTAG ISR (IWDT panic).
+# Build the image first: python test/wokwi/run_smoke.py (after pio run -e minikit_production)
+[wokwi]
+version = 1
+firmware = "test/wokwi/merged.bin"
+elf = "test/wokwi/firmware.elf"
+# Serial output mirrored to a file so boot logs can be inspected offline
+serial_log_file = "wokwi-serial.log"
+
+# Web UI access: open http://localhost:8180 while the simulation runs
+# (needs a scenario with WiFi client mode -> Wokwi-GUEST, e.g. configs/minikit_web.json;
+# SoftAP is not emulated by Wokwi)
+[[net.forward]]
+from = "localhost:8180"
+to = "target:80"

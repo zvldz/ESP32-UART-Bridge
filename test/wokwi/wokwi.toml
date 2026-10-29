@@ -1,0 +1,5 @@
+# Headless smoke runs (wokwi-cli, driven by run_smoke.py)
+[wokwi]
+version = 1
+firmware = "merged.bin"
+elf = "firmware.elf"

@@ -1,0 +1,139 @@
+#!/usr/bin/env python3
+"""Wokwi boot-smoke runner (tier 2, see TODO "Testing Without Hardware").
+
+Builds a LittleFS image holding the scenario's config.json, merges it with the
+firmware into one flash image, boots it headless in Wokwi (wokwi-cli) and
+scans the serial log for panics/errors.
+
+Usage:
+  python test/wokwi/run_smoke.py [config.json] [--env minikit_production] [--timeout 30000]
+
+Prerequisites: the env is built (pio run -e ...), wokwi-cli installed,
+.wokwi-token in the project root.
+"""
+import argparse
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+HOME = os.path.expanduser("~")
+PIO_PY = os.path.join(HOME, ".platformio", "penv", "Scripts", "python.exe")
+PIO = os.path.join(HOME, ".platformio", "penv", "Scripts", "pio.exe")
+ESPTOOL = os.path.join(HOME, ".platformio", "packages", "tool-esptoolpy", "esptool.py")
+WOKWI = os.path.join(HOME, ".wokwi", "bin", "wokwi-cli.exe")
+BOOT_APP0 = os.path.join(HOME, ".platformio", "packages",
+                         "framework-arduinoespressif32", "tools", "partitions", "boot_app0.bin")
+
+# partitions_custom_4mb.csv (MiniKit / classic ESP32)
+SPIFFS_OFFSET = 0x340000
+SPIFFS_SIZE = 0x60000
+BOOTLOADER_OFFSET = 0x1000   # classic ESP32 (S3 would be 0x0)
+
+PANIC_MARKERS = ["Guru Meditation", "Backtrace:", "abort()", "assert failed",
+                 "rst:0xc", "Stack smashing", "CORRUPTED", "[ERROR]"]
+
+
+def run(cmd, **kw):
+    print("+ " + " ".join(str(c) for c in cmd))
+    return subprocess.run(cmd, check=True, **kw)
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("config", nargs="?", default=os.path.join(ROOT, "test", "wokwi", "configs", "minikit_usb_log.json"))
+    ap.add_argument("--env", default="minikit_production")
+    ap.add_argument("--timeout", type=int, default=30000)
+    ap.add_argument("--expect", action="append", default=[],
+                    help="substring that MUST appear in the firmware output (repeatable)")
+    args = ap.parse_args()
+
+    build = os.path.join(ROOT, ".pio", "build", args.env)
+    out_dir = os.path.join(ROOT, "test", "wokwi")
+    merged = os.path.join(out_dir, "merged.bin")
+    serial_log = os.path.join(out_dir, "smoke-serial.log")
+
+    for f, what in [(os.path.join(build, "firmware.bin"), "firmware (pio run -e %s first)" % args.env),
+                    (ESPTOOL, "esptool"), (WOKWI, "wokwi-cli"),
+                    (args.config, "scenario config")]:
+        if not os.path.isfile(f):
+            sys.exit("Missing %s: %s" % (what, f))
+
+    # 1. LittleFS image with the scenario config - built by PlatformIO itself
+    # (buildfs picks the mklittlefs variant matching the firmware's littlefs)
+    data_dir = os.path.join(ROOT, "data")
+    os.makedirs(data_dir, exist_ok=True)
+    shutil.copyfile(args.config, os.path.join(data_dir, "config.json"))
+    env_utf8 = dict(os.environ, PYTHONIOENCODING="utf-8")
+    run([PIO, "run", "-e", args.env, "-t", "buildfs"], env=env_utf8, cwd=ROOT)
+    lfs = os.path.join(build, "littlefs.bin")
+    shutil.copyfile(lfs, os.path.join(out_dir, "littlefs.bin"))
+
+    # 2. Merge full flash image
+    run([PIO_PY, ESPTOOL, "--chip", "esp32", "merge_bin", "-o", merged,
+         "--flash_size", "4MB",
+         hex(BOOTLOADER_OFFSET), os.path.join(build, "bootloader.bin"),
+         "0x8000", os.path.join(build, "partitions.bin"),
+         "0xe000", BOOT_APP0,
+         "0x10000", os.path.join(build, "firmware.bin"),
+         hex(SPIFFS_OFFSET), os.path.join(out_dir, "littlefs.bin")])
+    shutil.copyfile(os.path.join(build, "firmware.elf"), os.path.join(out_dir, "firmware.elf"))
+
+    # 3. Headless Wokwi run (wokwi.toml in test/wokwi points at merged.bin)
+    with open(os.path.join(ROOT, ".wokwi-token")) as f:
+        token = f.read().strip()
+    env = dict(os.environ, WOKWI_CLI_TOKEN=token)
+    # Timeout exit is EXPECTED (firmware runs forever); real failures are in the log.
+    # "API Error" is the simulator service dropping the session (e.g. the free
+    # license allows one simulation at a time - a VS Code run blocks this one):
+    # retry a couple of times, and never report it as a firmware failure.
+    for attempt in range(3):
+        if os.path.exists(serial_log):
+            os.remove(serial_log)
+        r = subprocess.run([WOKWI, "--timeout", str(args.timeout),
+                            "--serial-log-file", serial_log, out_dir],
+                           env=env, capture_output=True, text=True, errors="replace")
+        print(r.stdout[-3000:])
+        if "API Error" not in (r.stdout + r.stderr):
+            break
+        print("Wokwi API error (attempt %d/3) - is another simulation running? retrying in 15 s" % (attempt + 1))
+        time.sleep(15)
+    else:
+        print("\n===== SMOKE VERDICT =====")
+        print("INFRA ERROR - Wokwi simulation service unavailable (not a firmware result)")
+        sys.exit(2)
+
+    # 4. Verdict
+    if not os.path.isfile(serial_log):
+        sys.exit("No serial log produced")
+    with open(serial_log, errors="replace") as f:
+        log = f.read()
+    hits = [m for m in PANIC_MARKERS if m in log]
+    print("\n===== SMOKE VERDICT =====")
+    print("Scenario: %s | env: %s | %d bytes of serial output" % (
+        os.path.basename(args.config), args.env, len(log)))
+    if hits:
+        print("FAIL - markers found: %s" % ", ".join(hits))
+        for line in log.splitlines():
+            if any(m in line for m in hits):
+                print("  > " + line.strip())
+        sys.exit(1)
+    # Absence of panics proves nothing if the firmware printed nothing: require
+    # output AFTER the ROM bootloader hands over to the app ("entry 0x...")
+    entry = log.rfind("entry 0x")
+    app_output = log[log.find("\n", entry) + 1:].strip() if entry >= 0 else ""
+    if not app_output:
+        print("FAIL - no firmware output after bootloader handoff (silent or stuck boot)")
+        sys.exit(1)
+    missing = [e for e in args.expect if e not in app_output]
+    if missing:
+        print("FAIL - expected output not found: %s" % ", ".join(missing))
+        sys.exit(1)
+    print("PASS - firmware output present, no panic/error markers")
+
+
+if __name__ == "__main__":
+    main()

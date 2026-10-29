@@ -291,11 +291,12 @@ void logDmaStatistics(UartInterface* uartSerial) {
 // Force output to serial for critical debugging
 // Useful when normal logging system is not available
 void forceSerialLog(const char* format, ...) {
-    static bool serialInited = false;
-    if (!serialInited) {
+    // Check the driver itself rather than a "begun once" flag: boot code
+    // (clearBootloaderSerialBuffer) calls Serial.end() in between, and a stale
+    // flag would silently drop every message until something re-begins UART0
+    if (!uart_is_driver_installed(UART_NUM_0)) {
         Serial.begin(115200);
         vTaskDelay(pdMS_TO_TICKS(100));
-        serialInited = true;
     }
 
     // Use stack buffer to avoid heap allocation

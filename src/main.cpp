@@ -94,7 +94,17 @@ static void haltFlashDegraded() {
     led_set_mode(LED_MODE_SAFE_MODE);
 }
 
+// Boot progress markers: direct UART0 output in DEBUG builds (bring-up and
+// simulator runs), compiled out otherwise
+#ifdef DEBUG
+#define BOOT_MARK(...) forceSerialLog(__VA_ARGS__)
+#else
+#define BOOT_MARK(...) ((void)0)
+#endif
+
 void setup() {
+    BOOT_MARK("setup() start");
+
     // Disable USB Serial/JTAG peripheral interrupts
     disableUsbJtagInterrupts();
 
@@ -155,6 +165,9 @@ void setup() {
     log_msg(LOG_INFO, "Loading configuration...");
     config_load(&config);
     log_msg(LOG_INFO, "Configuration loaded");
+    BOOT_MARK("config loaded: D1=%d D2=%d D3=%d D4=%d wifi_mode=%d ap_mode=%d",
+              config.device1.role, config.device2.role, config.device3.role,
+              config.device4.role, config.wifi_mode, config.wifi_ap_mode);
 
     // Free UDP log buffer if Device 4 is not in logger role
     // Buffer was allocated at startup to capture early logs before config was loaded
@@ -229,6 +242,7 @@ void setup() {
     log_msg(LOG_INFO, "Detecting WiFi mode...");
     detectWiFiMode();
     log_msg(LOG_INFO, "WiFi mode: %s", bridgeMode == BRIDGE_STANDALONE ? "Disabled" : "Enabled");
+    BOOT_MARK("bridge mode: %s", bridgeMode == BRIDGE_STANDALONE ? "standalone" : "network");
 
 #if defined(MINIKIT_BT_ENABLED)
     // Initialize Bluetooth SPP AFTER mode detection
@@ -262,6 +276,7 @@ void setup() {
             enableStandaloneTasks();
         }
     }
+    BOOT_MARK("mode init done (network active: %d)", (int)systemState.networkActive);
 
     // Create FreeRTOS tasks
     createTasks();
@@ -284,6 +299,7 @@ void setup() {
 #endif
 
     log_msg(LOG_INFO, "Setup complete!");
+    BOOT_MARK("setup() complete");
 
 #if defined(BOARD_MINIKIT_ESP32)
     // Write initial uptime so quick reset detection works immediately
@@ -549,8 +565,11 @@ void initStandaloneMode() {
 }
 
 void initNetworkMode() {
+    BOOT_MARK("WiFi init start (wifi_mode=%d)", config.wifi_mode);
+
     // Initialize WiFi Manager
     esp_err_t ret = wifiInit();
+    BOOT_MARK("WiFi init result: %d", (int)ret);
 
     if (ret != ESP_OK) {
         // The network stack is not usable (e.g. heap below the WiFi floor, or the
