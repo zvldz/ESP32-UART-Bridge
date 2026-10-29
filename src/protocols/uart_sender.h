@@ -66,7 +66,12 @@ public:
     void processSendQueue(bool bulkMode = false) override {
         // UART sender may ignore bulkMode parameter
         uint32_t now = micros();
-        
+
+        // Queue is shared with the bridge task (enqueue) - hold the lock for
+        // the whole pass (UART writes are space-checked, non-blocking)
+        QueueLock lock(queueMutex, pdMS_TO_TICKS(5));
+        if (!lock.locked()) return;  // Try again next cycle
+
         // Process packets from simple FIFO queue
         while (isReady() && !packetQueue.empty()) {
             QueuedPacket* item = &packetQueue.front();
@@ -149,10 +154,12 @@ public:
         size_t bytesBefore = currentQueueBytes;
         UartSender::processSendQueue(bulkMode);
 
-        // Update Device2 TX statistics if bytes were sent
-        size_t bytesSent = bytesBefore - currentQueueBytes;
-        if (bytesSent > 0) {
-            g_deviceStats.device2.txBytes.fetch_add(bytesSent, std::memory_order_relaxed);
+        // Update Device2 TX statistics if bytes were sent.
+        // A concurrent enqueue can grow the counter between the two reads -
+        // guard against underflow instead of booking a huge bogus value.
+        size_t bytesAfter = currentQueueBytes;
+        if (bytesBefore > bytesAfter) {
+            g_deviceStats.device2.txBytes.fetch_add(bytesBefore - bytesAfter, std::memory_order_relaxed);
         }
     }
 };
@@ -177,10 +184,12 @@ public:
         size_t bytesBefore = currentQueueBytes;
         UartSender::processSendQueue(bulkMode);
 
-        // Update Device3 TX statistics if bytes were sent
-        size_t bytesSent = bytesBefore - currentQueueBytes;
-        if (bytesSent > 0) {
-            g_deviceStats.device3.txBytes.fetch_add(bytesSent, std::memory_order_relaxed);
+        // Update Device3 TX statistics if bytes were sent.
+        // A concurrent enqueue can grow the counter between the two reads -
+        // guard against underflow instead of booking a huge bogus value.
+        size_t bytesAfter = currentQueueBytes;
+        if (bytesBefore > bytesAfter) {
+            g_deviceStats.device3.txBytes.fetch_add(bytesBefore - bytesAfter, std::memory_order_relaxed);
         }
     }
 };

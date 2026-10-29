@@ -71,6 +71,7 @@ private:
     }
 
     void clearAllQueues() {
+        // Caller must hold queueMutex (called from processSendQueue)
         // Clear main queue with proper memory deallocation
         while (!packetQueue.empty()) {
             packetQueue.front().packet.free();
@@ -155,6 +156,11 @@ public:
 
     void processSendQueue(bool bulkMode = false) override {
         uint32_t now = millis();
+
+        // Queue is shared with the bridge task (enqueue) - hold the lock for
+        // the whole pass (USB writes are non-blocking, space-checked)
+        QueueLock lock(queueMutex, pdMS_TO_TICKS(5));
+        if (!lock.locked()) return;  // Try again next cycle
 
 #if !defined(BOARD_MINIKIT_ESP32)
         // USB block detection - only for USB CDC (S3 boards)
@@ -356,7 +362,9 @@ public:
     }
 
     bool enqueue(const ParsedPacket& packet) override {
-        // When USB is blocked, keep only 1 packet for testing
+        // When USB is blocked, keep only 1 packet for testing.
+        // empty() here is a lock-free heuristic read (memory-safe, may be
+        // stale); the real queue work happens under the lock in the base.
         if (usbBlocked) {
             if (packetQueue.empty()) {
                 // Accept this packet as test packet

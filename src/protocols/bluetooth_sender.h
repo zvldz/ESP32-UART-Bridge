@@ -20,7 +20,6 @@ private:
     uint32_t backoffDelay;
     uint32_t sendRateIntervalMs = 0;  // 0 = disabled (no rate limit)
     uint32_t lastRateSendMs = 0;
-    SemaphoreHandle_t queueMutex;  // Protect queue from concurrent access
 
     void applyBackoff(uint32_t delayUs = 1000) {
         lastSendAttempt = micros();
@@ -56,15 +55,8 @@ public:
         PacketSender(BT_MAX_PACKETS, BT_MAX_BYTES),
         lastSendAttempt(0),
         backoffDelay(0) {
-        queueMutex = xSemaphoreCreateMutex();
         log_msg(LOG_DEBUG, "BluetoothSender initialized (queue: %d pkts, %d bytes)",
                 BT_MAX_PACKETS, BT_MAX_BYTES);
-    }
-
-    ~BluetoothSender() {
-        if (queueMutex) {
-            vSemaphoreDelete(queueMutex);
-        }
     }
 
     // Direct send without queue (for fast path - SBUS text)
@@ -154,22 +146,14 @@ public:
         return "Bluetooth";
     }
 
-    // Override enqueue with mutex protection
+    // Override enqueue with packet validation (locking is in the base)
     bool enqueue(const ParsedPacket& packet) override {
         // Reject invalid packets early
         if (!packet.data || packet.size == 0 || packet.size > 512) {
             return false;
         }
 
-        // Lock queue for thread-safe access
-        if (xSemaphoreTake(queueMutex, pdMS_TO_TICKS(5)) != pdTRUE) {
-            totalDropped++;
-            return false;
-        }
-
-        bool result = PacketSender::enqueue(packet);
-        xSemaphoreGive(queueMutex);
-        return result;
+        return PacketSender::enqueue(packet);
     }
 
     // Set send rate limit for SBUS text mode

@@ -10,6 +10,8 @@
 #endif
 #include <deque>
 #include <Arduino.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/semphr.h>
 
 // PacketSender buffer size constants
 static constexpr size_t DEFAULT_MAX_PACKETS = 20;
@@ -31,8 +33,23 @@ struct QueuedPacket {
 
 class PacketSender {
 protected:
-    // Single FIFO queue
+    // Single FIFO queue. Shared between the bridge task (enqueue) and
+    // senderTask (processSendQueue) - ALL structural access goes under
+    // queueMutex. Lock-free reads of plain counters (stats getters) are
+    // tolerated: they may return stale values but cannot fault.
     std::deque<QueuedPacket> packetQueue;
+    SemaphoreHandle_t queueMutex;
+
+    // RAII guard for queueMutex; check locked() before touching the queue
+    class QueueLock {
+        SemaphoreHandle_t mtx = nullptr;
+    public:
+        QueueLock(SemaphoreHandle_t m, TickType_t timeout) {
+            if (m && xSemaphoreTake(m, timeout) == pdTRUE) mtx = m;
+        }
+        ~QueueLock() { if (mtx) xSemaphoreGive(mtx); }
+        bool locked() const { return mtx != nullptr; }
+    };
 
     // Queue limits
     size_t maxQueuePackets;    // Max number of packets
@@ -49,21 +66,27 @@ protected:
     uint8_t sbusOutputFormat = 0;
     
 public:
-    PacketSender(size_t maxPackets = DEFAULT_MAX_PACKETS, size_t maxBytes = DEFAULT_MAX_BYTES) : 
+    PacketSender(size_t maxPackets = DEFAULT_MAX_PACKETS, size_t maxBytes = DEFAULT_MAX_BYTES) :
         maxQueuePackets(maxPackets),
         maxQueueBytes(maxBytes),
         currentQueueBytes(0),
-        totalSent(0), 
+        totalSent(0),
         totalDropped(0),
-        maxQueueDepth(0) {}
-    
+        maxQueueDepth(0) {
+        queueMutex = xSemaphoreCreateMutex();
+    }
+
     virtual ~PacketSender() {
         // Clean queue - CRITICAL: free all packets
-        while (!packetQueue.empty()) {
-            packetQueue.front().packet.free();
-            packetQueue.pop_front();
+        {
+            QueueLock lock(queueMutex, portMAX_DELAY);
+            while (!packetQueue.empty()) {
+                packetQueue.front().packet.free();
+                packetQueue.pop_front();
+            }
+            currentQueueBytes = 0;
         }
-        currentQueueBytes = 0;
+        if (queueMutex) vSemaphoreDelete(queueMutex);
     }
     
     // Check if sender will accept packet
@@ -74,6 +97,14 @@ public:
     
     // Add packet to queue
     virtual bool enqueue(const ParsedPacket& packet) {
+        // Short timeout: on contention drop the packet rather than stall
+        // the bridge task behind a slow sender
+        QueueLock lock(queueMutex, pdMS_TO_TICKS(5));
+        if (!lock.locked()) {
+            totalDropped++;
+            return false;
+        }
+
         // Check if we can accept
         if (!willAccept(packet.size)) {
             // Try to drop oldest packet to make room
@@ -139,7 +170,7 @@ public:
     }
     
 protected:
-    // Drop oldest packet if queue full
+    // Drop oldest packet if queue full. Caller must hold queueMutex.
     bool dropOldestPacket() {
         if (!packetQueue.empty()) {
             ParsedPacket& pkt = packetQueue.front().packet;

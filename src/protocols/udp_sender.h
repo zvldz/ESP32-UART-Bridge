@@ -359,6 +359,11 @@ public:
     }
     
     void processSendQueue(bool bulkMode = false) override {
+        // Queue is shared with the bridge task (enqueue) - hold the lock for
+        // the whole pass (UDP writes are non-blocking)
+        QueueLock lock(queueMutex, pdMS_TO_TICKS(5));
+        if (!lock.locked()) return;  // Try again next cycle
+
         // Check WiFi readiness for data transmission (works for both Client and AP modes)
         if (!wifiIsReady()) {
             // Clear queue silently (not counted as drops)
