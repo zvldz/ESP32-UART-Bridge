@@ -105,9 +105,11 @@ public:
             return false;
         }
 
-        // Check if we can accept
-        if (!willAccept(packet.size)) {
-            // Try to drop oldest packet to make room
+        // Check if we can accept; evict oldest packets until the new one
+        // actually fits (one small drop does not make room for a large
+        // packet - enqueueing anyway would let the queue settle above
+        // maxQueueBytes and spill pool exhaustion into heap allocations)
+        while (!willAccept(packet.size)) {
             if (!dropOldestPacket()) {
                 totalDropped++;
                 return false;
