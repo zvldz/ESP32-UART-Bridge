@@ -11,34 +11,9 @@
 #define JSON_PREVIEW_SIZE       200
 // IP_BUFFER_SIZE is defined in device_types.h next to Device4Config::target_ip
 
-// Range-clamp helpers for values loaded from JSON (file may be hand-edited
-// or corrupted; the web form validates, the file path must too).
-// They take the value as a wide int straight from the JSON read: the check must
-// happen BEFORE the assignment into a uint8_t/uint16_t field, otherwise an
-// out-of-range number (e.g. 264) is truncated first and may look valid (8).
-static uint8_t clamp_u8(const char* name, int v, int lo, int hi, int def) {
-    if (v < lo || v > hi) {
-        log_msg(LOG_WARNING, "Config: %s=%d out of range [%d..%d], using %d", name, v, lo, hi, def);
-        return (uint8_t)def;
-    }
-    return (uint8_t)v;
-}
-
-static int clamp_int(const char* name, int v, int lo, int hi, int def) {
-    if (v < lo || v > hi) {
-        log_msg(LOG_WARNING, "Config: %s=%d out of range [%d..%d], using %d", name, v, lo, hi, def);
-        return def;
-    }
-    return v;
-}
-
-static uint8_t clamp_crsf_filter(const char* name, int v) {
-    if (v < 0 || (v & ~(int)CRSF_FILTER_ALL)) {
-        log_msg(LOG_WARNING, "Config: %s=0x%02X has invalid bits, using 0x%02X", name, v, CRSF_FILTER_ALL);
-        return CRSF_FILTER_ALL;
-    }
-    return (uint8_t)v;
-}
+// Range-clamp helpers live in config_clamps.h (header-only) so the native
+// unit tests exercise exactly the code the firmware runs
+#include "config_clamps.h"
 
 // Enum-typed fields keep the full int value in the struct, so they can be
 // clamped after loading. Narrow integer fields (uint8_t/uint16_t) are validated
