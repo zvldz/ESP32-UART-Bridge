@@ -112,24 +112,29 @@ void Uart1TxService::processTxQueue() {
         auto segments = txRing->getReadSegments();
         
         // Write first segment
+        bool firstComplete = (segments.first.size == 0);
         if (segments.first.size > 0) {
-            size_t toWrite = min(segments.first.size, 
+            size_t toWrite = min(segments.first.size,
                                 min(canWrite, maxWritePerCall - totalWritten));
             size_t written = uart->write(segments.first.data, toWrite);
-            
+
             if (written > 0) {
                 txRing->consume(written);
                 totalWritten += written;
                 totalBytes += written;
                 g_deviceStats.device1.txBytes.fetch_add(written, std::memory_order_relaxed);
+                firstComplete = (written == segments.first.size);
             } else {
                 writeErrors++;
                 break;
             }
         }
-        
-        // Write second segment if any
-        if (segments.second.size > 0 && totalWritten < maxWritePerCall) {
+
+        // Write second segment only after the first went out completely:
+        // consume() frees ring bytes from the head, so writing segment 2 while
+        // segment 1 still has an unsent tail would put bytes on the wire out of
+        // order and then discard that tail. The loop re-fetches segments anyway.
+        if (firstComplete && segments.second.size > 0 && totalWritten < maxWritePerCall) {
             size_t canWriteSecond = uart->availableForWrite();
             if (canWriteSecond > 0) {
                 size_t toWrite = min(segments.second.size,
