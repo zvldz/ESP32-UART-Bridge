@@ -115,6 +115,14 @@
 
     **UART path — implementation needed:**
 
+    **History note (audit 2026-10)**: the mask-based topology "SBUS over plain
+    UART1 → D2/D3 SBUS_OUT" (CHANGELOG v2.18.1 "Bridge Flows") silently regressed
+    in `f46e599` (2025-10-01) when delivery moved to SbusRouter + fast path, and
+    the orphaned senderMask layer (`calculateSbusInputRouting` + dead "SBUS_Output"
+    flow) was removed in 2.30.0-alpha (findings S4-007/S4-009). Implementing the
+    UART path below = building it properly on SbusRouter (registered source),
+    not resurrecting the mask layer.
+
     - [ ] **Output side (SBUS → UART)** — 80% ready
       - Infrastructure exists: UART 115200 8N1 init (from sbusTextFormat)
       - Need: "Raw binary" mode — passthrough 25 bytes without text conversion
@@ -187,6 +195,11 @@
     - **Add a separate `crsfInvertRx`** — role-scoped flag, tighter semantics but more boilerplate. Only worth it if D1_UART1 and D1_CRSF_IN might reasonably want different values simultaneously (unlikely — physical wiring is fixed per install)
   - Recommend the first path unless a use case for the second appears
 - [ ] **Test CRSF input from TX16S JR bay** — ESP in TX module case, D1_CRSF_IN reads channels from radio, text output via BLE/UDP. Radio sends CRSF regardless of receiver link status. Blocked on the invert option above (JR bay wiring is inverted).
+- [ ] **CRSF reverse channel (telemetry back to ELRS RX)** — claimed as "Bidirectional Bridge (Phase 3)" in v2.19.0 but NEVER worked: D1_CRSF_IN installs UART1 with tx buffer = 0, so `availableForWrite()` is permanently 0 — the read gating starved the reverse flows and the Uart1TxService ring could never drain (audit finding S4-005). The dead scaffolding (reverse flows, TX ring under CRSF_IN) was removed in 2.30.0-alpha; README no longer advertises the passthrough. To implement for real:
+  - UART1 TX buffer for D1_CRSF_IN (~1 KB) + drop the Uart1TxService exemption for CRSF
+  - Rework the `availableForWrite()==0` read gating in bridge_processing (pre-pipeline leftover)
+  - Decide half-duplex handling (ELRS TX modules share one wire) vs full-duplex receivers
+  - Hardware test with FC ↔ ESP ↔ ELRS RX bench (telemetry visible on the radio)
 
 #### BLE Remaining Tasks
 
@@ -372,12 +385,27 @@
 
 ## Known Issues & Warnings
 
-ℹ️ **`zero_ble_debug` does not fit on 4MB Zero (ESP32-S3FH4R2)**
-- BLE debug build is ~1645 KB, app slot in `partitions_custom_4mb.csv` is 1.5 MB (1572 KB) — exceeds by ~73 KB, link fails
-- BLE production (~1469 KB) and non-BLE debug (~1416 KB) both fit; only BLE+debug combo overflows
-- On N8R8 (8MB Zero) no issue — app slots in `partitions_custom_8mb.csv` are 2 MB
-- Possible fix on 4MB: shrink LittleFS partition (384 KB → ~192 KB) and coredump (64 KB → 32 KB) to free ~224 KB total (~112 KB per app slot). Config fits in 192 KB easily — the real cost is **breaking change**: existing devices upgrading OTA would lose stored config and crashlogs because LittleFS/coredump partition offsets shift. Would require an export-then-import flow or in-firmware migration logic.
-- Decision: accept the limitation. BLE debug on 4MB Zero is dev-only and rarely needed. Revisit if real use case appears.
+ℹ️ **Debug builds `zero_ble_debug` and `minikit_bt_debug` do not fit the 4MB app slot**
+- App slots in `partitions_custom_4mb.csv` are 0x190000 = 1,638,400 B (1600 KiB). Measured (2026-10): `zero_ble_debug` 102.6% of the slot (link ok, image does not fit), `minikit_bt_debug` 109.1% (~1.79 MB). All production builds fit (worst: `zero_ble_production` 94.5%).
+- On the 8MB Zero no issue: slots in `partitions_custom_8mb.csv` are 2 MB.
+- Decision so far: accept the limitation, debug builds are dev-only. Not a size problem of our code: debug adds IDF debug machinery (logging, asserts, stack checks), see audit notes.
+
+**Option: re-layout the 4MB partition table (no LittleFS shrink needed)**
+- Observation: the current table ends at 0x3A0000 (spiffs 0x340000 + 0x60000) but the flash is 4MB = 0x400000, so **384 KB at the end of flash is unused**. (The earlier idea of shrinking LittleFS 384→192 KB and coredump 64→32 KB is therefore not needed.)
+- Proposed table (nvs/otadata unchanged, slots +192 KB each, LittleFS size unchanged):
+  ```
+  nvs,      data, nvs,      0x9000,   0x5000
+  otadata,  data, ota,      0xe000,   0x2000
+  app0,     app,  ota_0,    0x10000,  0x1C0000   # 1.75 MB (was 0x190000)
+  app1,     app,  ota_1,    0x1D0000, 0x1C0000
+  coredump, data, coredump, 0x390000, 0x10000    # moved (was 0x330000)
+  spiffs,   data, spiffs,   0x3A0000, 0x60000    # moved (was 0x340000), same 384 KB
+  ```
+  Slot = 1,835,008 B: `zero_ble_debug` (~1.68 MB) and `minikit_bt_debug` (~1.79 MB, ~47 KB margin) would both fit.
+- Compatibility: the partition table is written only by a USB/esptool/web-flasher flash, never by OTA. Firmware does not hard-code offsets (LittleFS is opened by label, no 0x340000/0x330000 anywhere in the repo), so new firmware runs on both old and new tables. Devices updated by OTA keep the old table and keep their config; production images still fit the old 1600 KiB slot.
+- Cost (the "breaking" part): a full USB/web-flasher write of the new table moves `spiffs` and `coredump`, so `config.json` and crash logs on that device are lost (NVS offset is unchanged: Preferences and the quick-reset counter survive). Mitigation: export the config in the web UI before reflashing, import afterwards. Only affects people who reflash fully; nobody needs the new table unless they run a debug build or the firmware outgrows 1600 KiB.
+- To check before doing it: how the web flasher (`docs/`) writes the partition table / whether it erases the whole chip; intent of the unused tail (history only says "partition refactoring for OTA"); whether the release zip must ship a different partitions bin for 4MB boards. Best done as part of release preparation after the audit stages, not before.
+- Alternative if the table stays untouched: single-slot debug partition table (no OTA) for dev builds only.
 
 
 
