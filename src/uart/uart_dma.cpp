@@ -288,29 +288,33 @@ void UartDMA::pollEvents() {
         return;  // Only poll if initialized and not using event task
     }
     
-    // Static buffer to avoid allocation on each call
+    // Static buffer shared by all polling instances (every pollEvents call runs on
+    // the bridge task, so no concurrent use). Fixed size: data is drained in chunks
+    // of this size, so instances with larger DMA buffers never overflow it.
+    static constexpr size_t POLL_CHUNK_SIZE = 512;
     static uint8_t* poll_buffer = nullptr;
     if (!poll_buffer) {
-        poll_buffer = static_cast<uint8_t*>(heap_caps_malloc(DMA_RX_BUF_SIZE, MALLOC_CAP_DMA));
+        poll_buffer = static_cast<uint8_t*>(heap_caps_malloc(POLL_CHUNK_SIZE, MALLOC_CAP_DMA));
         if (!poll_buffer) {
             log_msg(LOG_ERROR, "Failed to allocate poll buffer");
             return;
         }
     }
-    
+
     // Process all pending events without blocking
     uart_event_t event;
     while (xQueueReceive(uart_queue, &event, 0) == pdTRUE) {
         switch (event.type) {
             case UART_DATA: {
-                // Read available data from UART
+                // Drain available data in chunks bounded by the shared buffer size
                 size_t buffered_len = 0;
                 uart_get_buffered_data_len(uart_num, &buffered_len);
-                if (buffered_len > 0) {
-                    int len = uart_read_bytes(uart_num, poll_buffer, buffered_len, 0);
-                    if (len > 0) {
-                        processRxData(poll_buffer, len);
-                    }
+                while (buffered_len > 0) {
+                    size_t toRead = (buffered_len > POLL_CHUNK_SIZE) ? POLL_CHUNK_SIZE : buffered_len;
+                    int len = uart_read_bytes(uart_num, poll_buffer, toRead, 0);
+                    if (len <= 0) break;
+                    processRxData(poll_buffer, len);
+                    buffered_len -= len;
                 }
                 break;
             }
@@ -336,12 +340,12 @@ void UartDMA::pollEvents() {
     // Also check if there's data available even without event
     size_t buffered_len = 0;
     uart_get_buffered_data_len(uart_num, &buffered_len);
-    if (buffered_len > 0) {
-        int len = uart_read_bytes(uart_num, poll_buffer,
-                                 (buffered_len > DMA_RX_BUF_SIZE) ? DMA_RX_BUF_SIZE : buffered_len, 0);
-        if (len > 0) {
-            processRxData(poll_buffer, len);
-        }
+    while (buffered_len > 0) {
+        size_t toRead = (buffered_len > POLL_CHUNK_SIZE) ? POLL_CHUNK_SIZE : buffered_len;
+        int len = uart_read_bytes(uart_num, poll_buffer, toRead, 0);
+        if (len <= 0) break;
+        processRxData(poll_buffer, len);
+        buffered_len -= len;
     }
 }
 
