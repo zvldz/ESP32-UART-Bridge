@@ -66,7 +66,7 @@ void ProtocolPipeline::setupFlows(Config* config) {
         f.router = nullptr;
 
 
-        flows[activeFlows++] = f;
+        addFlow(f);
         log_msg(LOG_INFO, "Device1 SBUS_IN flow created");
     }
 
@@ -83,7 +83,7 @@ void ProtocolPipeline::setupFlows(Config* config) {
         f.parser = crsfParser;
         f.router = nullptr;
 
-        flows[activeFlows++] = f;
+        addFlow(f);
         log_msg(LOG_INFO, "Device1 CRSF_IN flow created (420000 baud)");
     }
 
@@ -99,7 +99,7 @@ void ProtocolPipeline::setupFlows(Config* config) {
         f.parser = new SbusFastParser(SBUS_SOURCE_DEVICE2);
         f.router = nullptr;
 
-        flows[activeFlows++] = f;
+        addFlow(f);
         log_msg(LOG_INFO, "Device2 SBUS_IN flow created");
     }
 
@@ -115,7 +115,7 @@ void ProtocolPipeline::setupFlows(Config* config) {
         f.parser = new SbusFastParser(SBUS_SOURCE_DEVICE3);
         f.router = nullptr;
 
-        flows[activeFlows++] = f;
+        addFlow(f);
         log_msg(LOG_INFO, "Device3 SBUS_IN flow created");
     }
 
@@ -210,7 +210,7 @@ void ProtocolPipeline::setupFlows(Config* config) {
             f.parser->setStats(ctx->protocol.stats);
         }
         
-        flows[activeFlows++] = f;
+        addFlow(f);
         
         // Log the final telemetry routing mask for debugging
 #if defined(MINIKIT_BT_ENABLED) || defined(BLE_ENABLED)
@@ -247,7 +247,7 @@ void ProtocolPipeline::setupFlows(Config* config) {
             f.parser->setStats(ctx->protocol.stats);
         }
         
-        flows[activeFlows++] = f;
+        addFlow(f);
         log_msg(LOG_INFO, "Logger flow created with LineBasedParser");
     } else if (config->device4.role == D4_LOG_NETWORK) {
         log_msg(LOG_ERROR, "Log buffer not allocated for Logger mode!");
@@ -288,7 +288,7 @@ void ProtocolPipeline::setupFlows(Config* config) {
                 break;
         }
         
-        flows[activeFlows++] = f;
+        addFlow(f);
     }
     
     // UDP Input flow (UDP → UART1)
@@ -327,7 +327,7 @@ void ProtocolPipeline::setupFlows(Config* config) {
                 break;
         }
         
-        flows[activeFlows++] = f;
+        addFlow(f);
     }
     
     // UART2 Input flow (UART2 → UART1)
@@ -366,7 +366,7 @@ void ProtocolPipeline::setupFlows(Config* config) {
                 break;
         }
         
-        flows[activeFlows++] = f;
+        addFlow(f);
     }
     
     // UART3 Input flow (UART3 → UART1)
@@ -405,7 +405,7 @@ void ProtocolPipeline::setupFlows(Config* config) {
                 break;
         }
         
-        flows[activeFlows++] = f;
+        addFlow(f);
     }
 
 #if defined(MINIKIT_BT_ENABLED)
@@ -448,7 +448,7 @@ void ProtocolPipeline::setupFlows(Config* config) {
                 break;
         }
 
-        flows[activeFlows++] = f;
+        addFlow(f);
         log_msg(LOG_INFO, "BT→UART1 input flow created");
     }
 #endif
@@ -493,7 +493,7 @@ void ProtocolPipeline::setupFlows(Config* config) {
                 break;
         }
 
-        flows[activeFlows++] = f;
+        addFlow(f);
         log_msg(LOG_INFO, "BLE→UART1 input flow created");
     }
 #endif
@@ -503,23 +503,8 @@ void ProtocolPipeline::setupFlows(Config* config) {
     // UART1 with tx buffer = 0, so writes toward it can never drain.
     // A real reverse channel (telemetry to ELRS RX) is future work - see TODO.
 
-    // SBUS Input flow (SBUS → UART1)
-    if (config->device2.role == D2_SBUS_IN && ctx->buffers.uart2InputBuffer) {
-        
-        DataFlow f;
-        f.name = "SBUS_Input_D2";
-        f.inputBuffer = ctx->buffers.uart2InputBuffer;
-        f.physInterface = PHYS_UART2;
-        
-        f.source = SOURCE_DATA;
-        f.senderMask = calculateSbusInputRouting(config);  // Dynamic routing calculation
-        f.isInputFlow = true;
-        f.parser = new SbusFastParser(SBUS_SOURCE_DEVICE2);
-        f.router = nullptr;
-        
-        flows[activeFlows++] = f;
-        log_msg(LOG_INFO, "SBUS Input flow created with routing mask: 0x%02X", f.senderMask);
-    }
+    // NOTE: D2_SBUS_IN flow is created once above ("Device2_SBUS_IN") -
+    // a duplicate block here used to attach a second parser to the same buffer
 
     // SBUS output without physical SBUS input (e.g. UDP/network -> SBUS_OUT)
     bool hasSbusOut = (config->device2.role == D2_SBUS_OUT || config->device3.role == D3_SBUS_OUT);
@@ -545,7 +530,7 @@ void ProtocolPipeline::setupFlows(Config* config) {
             f.senderMask = (1 << IDX_DEVICE3);
         }
         
-        flows[activeFlows++] = f;
+        addFlow(f);
         log_msg(LOG_INFO, "SBUS Output flow created");
     }
 
@@ -578,7 +563,7 @@ void ProtocolPipeline::setupFlows(Config* config) {
         f.router = nullptr;
         f.senderMask = 0;  // No senders - routing via SbusRouter in parser
 
-        flows[activeFlows++] = f;
+        addFlow(f);
         log_msg(LOG_INFO, "UDP->SBUS input flow created (routing via SbusRouter)");
     }
 
@@ -610,10 +595,22 @@ void ProtocolPipeline::setupFlows(Config* config) {
         f.router = nullptr;
         f.senderMask = (1 << IDX_DEVICE4);  // To UDP sender
 
-        flows[activeFlows++] = f;
+        addFlow(f);
         log_msg(LOG_INFO, "SBUS->UDP output flow created");
         }
     }
+}
+
+void ProtocolPipeline::addFlow(DataFlow& f) {
+    if (activeFlows >= MAX_FLOWS) {
+        // Config produced more flows than the table holds - drop with a
+        // diagnostic instead of writing past the array
+        log_msg(LOG_ERROR, "Flow table full (%u) - flow %s dropped", (unsigned)MAX_FLOWS, f.name);
+        delete f.parser;
+        f.parser = nullptr;
+        return;
+    }
+    flows[activeFlows++] = f;
 }
 
 uint8_t ProtocolPipeline::calculateSbusInputRouting(Config* config) {
