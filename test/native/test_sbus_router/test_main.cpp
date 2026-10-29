@@ -1,0 +1,256 @@
+// Native tests: SbusRouter FSM on a mocked clock - source registration
+// gate (the S4-006/007/009 reject behavior), single-source passthrough,
+// auto failover + anti-flap, OK/HOLD/FAILSAFE transitions, timing keeper
+// (incl. a characterization test for the open R3 question).
+#include "../stubs/stubs.cpp"
+
+#include <unity.h>
+
+// Test-only access to the singleton's internals (reset between tests)
+#define private public
+#define protected public
+#include "protocols/packet_memory_pool.h"
+#include "protocols/packet_sender.h"
+#include "protocols/sbus_router.h"
+#include "../../../src/protocols/sbus_router.cpp"
+#undef private
+#undef protected
+
+void test_logs_clear();
+
+// Output sender that records every frame it was handed
+class CaptureSender : public PacketSender {
+public:
+    int framesSent = 0;
+    uint8_t lastFrame[25] = {0};
+
+    size_t sendDirect(const uint8_t* data, size_t size) override {
+        if (size == 25) {
+            memcpy(lastFrame, data, 25);
+            framesSent++;
+        }
+        return size;
+    }
+    void processSendQueue(bool) override {}
+    bool isReady() const override { return true; }
+    const char* getName() const override { return "Capture"; }
+};
+
+static CaptureSender* out = nullptr;
+
+static void make_frame(uint8_t* f, uint8_t marker = 0, uint8_t flags = 0) {
+    memset(f, 0, 25);
+    f[0] = 0x0F;      // SBUS start byte
+    f[1] = marker;    // Distinguish frames in assertions
+    f[23] = flags;    // Failsafe/frame-lost bits
+    f[24] = 0x00;     // SBUS end byte
+}
+
+void setUp() {
+    test_set_millis(10000);
+    test_logs_clear();
+    // Fresh router per test
+    delete SbusRouter::instance;
+    SbusRouter::instance = nullptr;
+    out = new CaptureSender();
+    SbusRouter::getInstance()->registerOutput(out);
+}
+
+void tearDown() {
+    delete SbusRouter::instance;
+    SbusRouter::instance = nullptr;
+    delete out;
+    out = nullptr;
+}
+
+void test_unregistered_source_is_rejected() {
+    // Root cause behind S4-006/S4-007: frames from a source nobody
+    // registered must be refused, not routed
+    SbusRouter* r = SbusRouter::getInstance();
+    r->registerSource(SBUS_SOURCE_DEVICE1, 0);
+
+    uint8_t f[25];
+    make_frame(f, 1);
+    TEST_ASSERT_FALSE(r->routeFrame(f, SBUS_SOURCE_DEVICE2));
+    TEST_ASSERT_EQUAL(0, out->framesSent);
+    TEST_ASSERT_TRUE(r->routeFrame(f, SBUS_SOURCE_DEVICE1));
+    TEST_ASSERT_EQUAL(1, out->framesSent);
+}
+
+void test_invalid_frames_rejected() {
+    SbusRouter* r = SbusRouter::getInstance();
+    r->registerSource(SBUS_SOURCE_DEVICE1, 0);
+
+    uint8_t f[25];
+    make_frame(f, 1);
+    f[0] = 0x0E;  // Wrong start byte
+    TEST_ASSERT_FALSE(r->routeFrame(f, SBUS_SOURCE_DEVICE1));
+    TEST_ASSERT_FALSE(r->routeFrame(nullptr, SBUS_SOURCE_DEVICE1));
+    TEST_ASSERT_FALSE(r->routeFrame(f, 7));  // Bad source id
+    TEST_ASSERT_EQUAL(0, out->framesSent);
+}
+
+void test_single_source_passes_failsafe_bits_through() {
+    // Transport contract: with ONE configured source the router passes
+    // everything through, including failsafe bits, and skips failover logic
+    SbusRouter* r = SbusRouter::getInstance();
+    r->registerSource(SBUS_SOURCE_UDP, 3);
+
+    uint8_t f[25];
+    make_frame(f, 7, 0x0C);  // Failsafe + frame lost set by the source
+    TEST_ASSERT_TRUE(r->routeFrame(f, SBUS_SOURCE_UDP));
+    TEST_ASSERT_EQUAL(1, out->framesSent);
+    TEST_ASSERT_EQUAL_HEX8(0x0C, out->lastFrame[23]);  // Bits untouched
+    TEST_ASSERT_EQUAL(SbusRouter::State::OK, r->getState());
+}
+
+void test_auto_failover_to_fresh_source() {
+    SbusRouter* r = SbusRouter::getInstance();
+    r->registerSource(SBUS_SOURCE_DEVICE1, 0);
+    r->registerSource(SBUS_SOURCE_UDP, 3);
+
+    uint8_t f[25];
+    make_frame(f, 1);
+    TEST_ASSERT_TRUE(r->routeFrame(f, SBUS_SOURCE_DEVICE1));
+    TEST_ASSERT_EQUAL(SBUS_SOURCE_DEVICE1, r->getActiveSource());
+
+    // Device1 goes silent; UDP keeps sending
+    test_advance_millis(150);
+    make_frame(f, 2);
+    TEST_ASSERT_TRUE(r->routeFrame(f, SBUS_SOURCE_UDP));
+    TEST_ASSERT_EQUAL(SBUS_SOURCE_UDP, r->getActiveSource());
+    TEST_ASSERT_EQUAL(2, out->lastFrame[1]);  // UDP frame went out
+}
+
+void test_anti_flap_blocks_immediate_return() {
+    SbusRouter* r = SbusRouter::getInstance();
+    r->registerSource(SBUS_SOURCE_DEVICE1, 0);
+    r->registerSource(SBUS_SOURCE_UDP, 3);
+
+    uint8_t f[25];
+    make_frame(f, 1);
+    r->routeFrame(f, SBUS_SOURCE_DEVICE1);
+    test_advance_millis(150);
+    make_frame(f, 2);
+    r->routeFrame(f, SBUS_SOURCE_UDP);
+    TEST_ASSERT_EQUAL(SBUS_SOURCE_UDP, r->getActiveSource());
+
+    // Device1 comes right back: higher priority, but the switch away from
+    // it was < switchDelayMs ago - anti-flap must hold the line on UDP
+    test_advance_millis(10);
+    make_frame(f, 3);
+    TEST_ASSERT_FALSE(r->routeFrame(f, SBUS_SOURCE_DEVICE1));
+    TEST_ASSERT_EQUAL(SBUS_SOURCE_UDP, r->getActiveSource());
+
+    // After the anti-flap window Device1 wins again by priority
+    test_advance_millis(600);
+    make_frame(f, 4);
+    TEST_ASSERT_TRUE(r->routeFrame(f, SBUS_SOURCE_DEVICE1));
+    TEST_ASSERT_EQUAL(SBUS_SOURCE_DEVICE1, r->getActiveSource());
+}
+
+void test_failsafe_state_machine() {
+    SbusRouter* r = SbusRouter::getInstance();
+    r->registerSource(SBUS_SOURCE_DEVICE1, 0);
+    r->registerSource(SBUS_SOURCE_DEVICE2, 1);
+    r->setManualSource(SBUS_SOURCE_DEVICE1);  // Pin active source
+
+    uint8_t f[25];
+    make_frame(f, 1);
+    r->routeFrame(f, SBUS_SOURCE_DEVICE1);
+    TEST_ASSERT_EQUAL(SbusRouter::State::OK, r->getState());
+
+    // Active source silent for 60 ms: OK -> HOLD (D2 traffic drives the FSM)
+    test_advance_millis(60);
+    make_frame(f, 2);
+    r->routeFrame(f, SBUS_SOURCE_DEVICE2);
+    TEST_ASSERT_EQUAL(SbusRouter::State::HOLD, r->getState());
+
+    // Silent past 100 ms: HOLD -> FAILSAFE
+    test_advance_millis(90);
+    r->routeFrame(f, SBUS_SOURCE_DEVICE2);
+    TEST_ASSERT_EQUAL(SbusRouter::State::FAILSAFE, r->getState());
+
+    // Recovery requires TWO fresh frames from the active source
+    make_frame(f, 3);
+    r->routeFrame(f, SBUS_SOURCE_DEVICE1);
+    TEST_ASSERT_EQUAL(SbusRouter::State::FAILSAFE, r->getState());
+    test_advance_millis(10);
+    r->routeFrame(f, SBUS_SOURCE_DEVICE1);
+    TEST_ASSERT_EQUAL(SbusRouter::State::OK, r->getState());
+}
+
+void test_timing_keeper_repeats_and_stops_on_timeout() {
+    SbusRouter* r = SbusRouter::getInstance();
+    r->registerSource(SBUS_SOURCE_UDP, 3);
+    r->setTimingKeeper(true);
+    r->setUdpSourceTimeout(1000);
+
+    uint8_t f[25];
+    make_frame(f, 9);
+    r->routeFrame(f, SBUS_SOURCE_UDP);
+    int sentAfterRoute = out->framesSent;
+
+    r->tick();  // First tick arms lastRepeatMs (initial repeat allowed)
+    int base = out->framesSent;
+
+    test_advance_millis(10);
+    r->tick();  // <20 ms since last repeat - no output
+    TEST_ASSERT_EQUAL(base, out->framesSent);
+
+    test_advance_millis(10);
+    r->tick();  // 20 ms reached - repeat fires
+    TEST_ASSERT_EQUAL(base + 1, out->framesSent);
+    TEST_ASSERT_EQUAL(9, out->lastFrame[1]);
+    TEST_ASSERT_TRUE(r->getRepeatedFrames() >= 1);
+
+    // Source dead past the timeout: keeper must stop so the FC sees loss
+    test_advance_millis(1500);
+    int before = out->framesSent;
+    r->tick();
+    TEST_ASSERT_EQUAL(before, out->framesSent);
+    (void)sentAfterRoute;
+}
+
+void test_timing_keeper_repeats_even_on_healthy_link_R3() {
+    // CHARACTERIZATION of the open R3 question: routeFrame does NOT reset
+    // lastRepeatMs, so the keeper repeats every 20 ms even while fresh
+    // frames flow normally. This documents CURRENT behavior - if R3 is
+    // resolved as "healthy link should not be padded", this test flips.
+    SbusRouter* r = SbusRouter::getInstance();
+    r->registerSource(SBUS_SOURCE_UDP, 3);
+    r->setTimingKeeper(true);
+    r->setUdpSourceTimeout(1000);
+
+    uint8_t f[25];
+    make_frame(f, 1);
+    r->routeFrame(f, SBUS_SOURCE_UDP);
+    r->tick();  // Arm the repeat clock
+    uint32_t repeatsBefore = r->getRepeatedFrames();
+
+    // Healthy link: a fresh frame every 14 ms, tick every 5 ms
+    for (int i = 0; i < 20; i++) {
+        test_advance_millis(5);
+        if (i % 3 == 2) {
+            make_frame(f, (uint8_t)(10 + i));
+            r->routeFrame(f, SBUS_SOURCE_UDP);
+        }
+        r->tick();
+    }
+
+    // Current behavior: repeats accumulate despite live traffic
+    TEST_ASSERT_TRUE(r->getRepeatedFrames() > repeatsBefore);
+}
+
+int main() {
+    UNITY_BEGIN();
+    RUN_TEST(test_unregistered_source_is_rejected);
+    RUN_TEST(test_invalid_frames_rejected);
+    RUN_TEST(test_single_source_passes_failsafe_bits_through);
+    RUN_TEST(test_auto_failover_to_fresh_source);
+    RUN_TEST(test_anti_flap_blocks_immediate_return);
+    RUN_TEST(test_failsafe_state_machine);
+    RUN_TEST(test_timing_keeper_repeats_and_stops_on_timeout);
+    RUN_TEST(test_timing_keeper_repeats_even_on_healthy_link_R3);
+    return UNITY_END();
+}
