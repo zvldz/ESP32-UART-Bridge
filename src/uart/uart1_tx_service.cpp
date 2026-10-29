@@ -61,9 +61,15 @@ bool Uart1TxService::init(UartInterface* uartInterface, size_t ringSize) {
 
 bool Uart1TxService::enqueue(const uint8_t* data, size_t len) {
     if (!txRing || !ringMutex) return false;
-    
-    // Mutex needed: can be called from UDP callback (lwIP task on core 0)
-    xSemaphoreTake(ringMutex, portMAX_DELAY);
+
+    // Mutex needed: can be called from UDP callback (lwIP task on core 0).
+    // Bounded wait: the bridge task holds this mutex across UART writes and
+    // OTA suspends it at an arbitrary point - a portMAX_DELAY take from
+    // async_tcp would then wedge the OTA upload (and the device) forever.
+    if (xSemaphoreTake(ringMutex, pdMS_TO_TICKS(50)) != pdTRUE) {
+        droppedBytes += len;
+        return false;
+    }
     
     // FIFO with eviction if full
     size_t free = txRing->freeSpace();
