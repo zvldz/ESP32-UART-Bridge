@@ -1,0 +1,37 @@
+// Minimal Arduino core stub for native host tests.
+// Provides a controllable fake clock so tests can drive timing logic.
+#ifndef NATIVE_STUB_ARDUINO_H
+#define NATIVE_STUB_ARDUINO_H
+
+#include <cstdint>
+#include <cstddef>
+#include <cstring>
+#include <cstdio>
+#include <string>
+#include <algorithm>
+
+using std::min;
+using std::max;
+
+// Fake clock (implemented in stubs/stubs.cpp)
+uint32_t millis();
+uint32_t micros();
+void test_set_millis(uint32_t ms);
+void test_advance_millis(uint32_t ms);
+void test_advance_micros(uint32_t us);
+
+inline void delay(uint32_t ms) { test_advance_millis(ms); }
+inline void yield() {}
+
+// Minimal Arduino String on top of std::string (enough for log/diag signatures)
+class String : public std::string {
+public:
+    String() : std::string() {}
+    String(const char* s) : std::string(s ? s : "") {}
+    String(const std::string& s) : std::string(s) {}
+    String(int v) : std::string(std::to_string(v)) {}
+    String(unsigned v) : std::string(std::to_string(v)) {}
+    unsigned int length() const { return (unsigned int)std::string::length(); }
+};
+
+#endif // NATIVE_STUB_ARDUINO_H

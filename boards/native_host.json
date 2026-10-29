@@ -1,0 +1,8 @@
+{
+  "build": {},
+  "frameworks": [],
+  "name": "Native host (unit tests)",
+  "upload": {},
+  "url": "https://platformio.org/platforms/native",
+  "vendor": "native"
+}
