@@ -20,7 +20,12 @@ else:
         version = version_match.group(1)
         print(f"📦 Found firmware version: {version}")
 
-        if not readme_path.exists():
+        # The README badge advertises the latest STABLE release only.
+        # Pre-release versions (e.g. 2.30.0-alpha) live in defines.h, the web
+        # UI and release artifact names - the badge is left untouched for them.
+        if not re.fullmatch(r"[\d.]+", version):
+            print(f"ℹ️ Pre-release version {version} — README badge not updated (stable only).")
+        elif not readme_path.exists():
             print(f"❌ Error: README.md not found at {readme_path}")
         else:
             readme_text = readme_path.read_text(encoding="utf-8")
