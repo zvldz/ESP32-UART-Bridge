@@ -12,6 +12,7 @@ Prerequisites: the env is built (pio run -e ...), wokwi-cli installed,
 .wokwi-token in the project root.
 """
 import argparse
+import re
 import os
 import shutil
 import subprocess
@@ -34,7 +35,11 @@ SPIFFS_SIZE = 0x60000
 BOOTLOADER_OFFSET = 0x1000   # classic ESP32 (S3 would be 0x0)
 
 PANIC_MARKERS = ["Guru Meditation", "Backtrace:", "abort()", "assert failed",
-                 "rst:0xc", "Stack smashing", "CORRUPTED", "[ERROR]"]
+                 "rst:0xc", "Stack smashing", "CORRUPTED",
+                 "][ERR]"]  # log_msg(LOG_ERROR) as printed by the firmware loggers
+
+# ESP-IDF error lines look like "E (1234) tag: message"
+IDF_ERROR = re.compile(r"^E \(\d+\) ", re.MULTILINE)
 
 
 def run(cmd, **kw):
@@ -49,6 +54,8 @@ def main():
     ap.add_argument("--timeout", type=int, default=30000)
     ap.add_argument("--expect", action="append", default=[],
                     help="substring that MUST appear in the firmware output (repeatable)")
+    ap.add_argument("--forbid", action="append", default=[],
+                    help="substring that must NOT appear in the serial log (repeatable)")
     args = ap.parse_args()
 
     build = os.path.join(ROOT, ".pio", "build", args.env)
@@ -97,9 +104,14 @@ def main():
                             "--serial-log-file", serial_log, out_dir],
                            env=env, capture_output=True, text=True, errors="replace")
         print(r.stdout[-3000:])
-        if "API Error" not in (r.stdout + r.stderr):
+        if r.stderr.strip():
+            print("[wokwi-cli stderr] " + r.stderr.strip()[-1500:])
+        out = r.stdout + r.stderr
+        # A session that never reached "Starting simulation" is a service-side
+        # failure too (it happened silently, with only the version banner printed)
+        if "API Error" not in out and "Starting simulation" in out:
             break
-        print("Wokwi API error (attempt %d/3) - is another simulation running? retrying in 15 s" % (attempt + 1))
+        print("Wokwi session failed (attempt %d/3) - another simulation running? retrying in 15 s" % (attempt + 1))
         time.sleep(15)
     else:
         print("\n===== SMOKE VERDICT =====")
@@ -111,14 +123,16 @@ def main():
         sys.exit("No serial log produced")
     with open(serial_log, errors="replace") as f:
         log = f.read()
-    hits = [m for m in PANIC_MARKERS if m in log]
+    hits = [m for m in PANIC_MARKERS + args.forbid if m in log]
+    if IDF_ERROR.search(log):
+        hits.append("ESP-IDF error line")
     print("\n===== SMOKE VERDICT =====")
     print("Scenario: %s | env: %s | %d bytes of serial output" % (
         os.path.basename(args.config), args.env, len(log)))
     if hits:
         print("FAIL - markers found: %s" % ", ".join(hits))
         for line in log.splitlines():
-            if any(m in line for m in hits):
+            if any(m in line for m in hits) or IDF_ERROR.match(line):
                 print("  > " + line.strip())
         sys.exit(1)
     # Absence of panics proves nothing if the firmware printed nothing: require
