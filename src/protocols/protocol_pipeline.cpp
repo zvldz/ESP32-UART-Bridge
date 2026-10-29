@@ -60,7 +60,7 @@ void ProtocolPipeline::setupFlows(Config* config) {
         f.inputBuffer = ctx->buffers.uart1InputBuffer;
         f.physInterface = PHYS_UART1;
         f.source = SOURCE_DATA;
-        f.senderMask = calculateSbusInputRouting(config);
+        f.senderMask = 0;  // Delivery happens via SbusRouter inside the parser
         f.isInputFlow = true;
         f.parser = new SbusFastParser(SBUS_SOURCE_DEVICE1);
         f.router = nullptr;
@@ -94,7 +94,7 @@ void ProtocolPipeline::setupFlows(Config* config) {
         f.inputBuffer = ctx->buffers.uart2InputBuffer;
         f.physInterface = PHYS_UART2;
         f.source = SOURCE_DATA;
-        f.senderMask = calculateSbusInputRouting(config);
+        f.senderMask = 0;  // Delivery happens via SbusRouter inside the parser
         f.isInputFlow = true;
         f.parser = new SbusFastParser(SBUS_SOURCE_DEVICE2);
         f.router = nullptr;
@@ -110,7 +110,7 @@ void ProtocolPipeline::setupFlows(Config* config) {
         f.inputBuffer = ctx->buffers.uart3InputBuffer;
         f.physInterface = PHYS_UART3;
         f.source = SOURCE_DATA;
-        f.senderMask = calculateSbusInputRouting(config);
+        f.senderMask = 0;  // Delivery happens via SbusRouter inside the parser
         f.isInputFlow = true;
         f.parser = new SbusFastParser(SBUS_SOURCE_DEVICE3);
         f.router = nullptr;
@@ -506,40 +506,15 @@ void ProtocolPipeline::setupFlows(Config* config) {
     // NOTE: D2_SBUS_IN flow is created once above ("Device2_SBUS_IN") -
     // a duplicate block here used to attach a second parser to the same buffer
 
-    // SBUS output without physical SBUS input (e.g. UDP/network -> SBUS_OUT)
-    bool hasSbusOut = (config->device2.role == D2_SBUS_OUT || config->device3.role == D3_SBUS_OUT);
-    bool hasSbusIn = (config->device1.role == D1_SBUS_IN ||
-                      config->device2.role == D2_SBUS_IN ||
-                      config->device3.role == D3_SBUS_IN);
-
-    if (hasSbusOut && !hasSbusIn && ctx->buffers.uart1InputBuffer) {
-        
-        DataFlow f;
-        f.name = "SBUS_Output";
-        f.inputBuffer = ctx->buffers.uart1InputBuffer;
-        f.source = SOURCE_DATA;
-        f.physInterface = PHYS_UART1;
-        f.isInputFlow = false;
-        f.parser = new SbusFastParser(SBUS_SOURCE_DEVICE1);
-        f.router = nullptr;
-        
-        // Select output device
-        if (config->device2.role == D2_SBUS_OUT) {
-            f.senderMask = (1 << IDX_DEVICE2_UART2);
-        } else {
-            f.senderMask = (1 << IDX_DEVICE3);
-        }
-        
-        addFlow(f);
-        log_msg(LOG_INFO, "SBUS Output flow created");
-    }
-
+    // NOTE: SBUS_OUT without any SBUS input is not a working topology and no
+    // flow is created for it (the web UI warns about this combination).
     // TODO: UART→SBUS conversion not implemented
-    // Planned combinations:
+    // Planned combinations (see TODO.md, "SBUS↔UART Bridge"):
+    //   - plain UART1 transport → D2/D3 SBUS_OUT
     //   - D2_UART2 + D3_SBUS_OUT (UART2 transport → SBUS OUT)
     //   - D3_UART3_BRIDGE + D2_SBUS_OUT (UART3 transport → SBUS OUT)
     // Requires: Parser to extract SBUS frames from UART stream
-    //           Integration with SbusRouter singleton
+    //           Integration with SbusRouter singleton (registered source)
 
     // Context-aware Device4 handling
 
@@ -584,77 +559,6 @@ void ProtocolPipeline::addFlow(DataFlow& f) {
         return;
     }
     flows[activeFlows++] = f;
-}
-
-uint8_t ProtocolPipeline::calculateSbusInputRouting(Config* config) {
-    uint8_t mask = 0;
-    
-    // Device1 (UART1) always receives SBUS data for SBUS→UART conversion
-    // This allows transporting SBUS over regular UART at different baudrates
-    mask |= (1 << IDX_UART1);
-
-    // Device3 routing based on its role
-    if (config->device3.role == D3_UART3_BRIDGE || 
-        config->device3.role == D3_UART3_MIRROR) {
-        // Device3 is regular UART - send SBUS frames if input from Device2
-        if (config->device2.role == D2_SBUS_IN) {
-            mask |= (1 << IDX_DEVICE3);
-            log_msg(LOG_INFO, "SBUS routing: D2_SBUS_IN -> D3_UART enabled");
-        }
-    } else if (config->device3.role == D3_SBUS_OUT) {
-        // Device3 is SBUS_OUT repeater - send if input from Device2
-        if (config->device2.role == D2_SBUS_IN) {
-            mask |= (1 << IDX_DEVICE3);
-            log_msg(LOG_INFO, "SBUS routing: D2_SBUS_IN -> D3_SBUS_OUT enabled");
-        }
-    }
-    
-    // Device4 for network transport
-    if (config->device4.role == D4_NETWORK_BRIDGE) {
-        mask |= (1 << IDX_DEVICE4);
-        log_msg(LOG_INFO, "SBUS routing: SBUS_IN -> UDP enabled");
-    }
-
-    // Device2 USB SBUS Text output
-    if (config->device2.role == D2_USB_SBUS_TEXT) {
-        mask |= (1 << IDX_DEVICE2_USB);
-        log_msg(LOG_INFO, "SBUS routing: SBUS_IN -> USB Text enabled");
-    }
-
-#if defined(MINIKIT_BT_ENABLED)
-    // Device5 for Bluetooth SPP SBUS text output
-    if (config->device5_config.role == D5_BT_SBUS_TEXT) {
-        mask |= (1 << IDX_DEVICE5);
-        log_msg(LOG_INFO, "SBUS routing: SBUS_IN -> BT Text enabled");
-    }
-#endif
-#if defined(BLE_ENABLED)
-    // Device5 for BLE SBUS text output
-    if (config->device5_config.role == D5_BT_SBUS_TEXT) {
-        mask |= (1 << IDX_DEVICE5);
-        log_msg(LOG_INFO, "SBUS routing: SBUS_IN -> BLE Text enabled");
-    }
-#endif
-
-    // Log final routing configuration
-#if defined(MINIKIT_BT_ENABLED) || defined(BLE_ENABLED)
-    log_msg(LOG_INFO, "SBUS routing mask: 0x%02X (UART1=%d D2=%d D3=%d D4=%d D5=%d)",
-            mask,
-            (mask & (1 << IDX_UART1)) ? 1 : 0,
-            (mask & (1 << IDX_DEVICE2_UART2)) ? 1 : 0,
-            (mask & (1 << IDX_DEVICE3)) ? 1 : 0,
-            (mask & (1 << IDX_DEVICE4)) ? 1 : 0,
-            (mask & (1 << IDX_DEVICE5)) ? 1 : 0);
-#else
-    log_msg(LOG_INFO, "SBUS routing mask: 0x%02X (UART1=%d D2=%d D3=%d D4=%d)",
-            mask,
-            (mask & (1 << IDX_UART1)) ? 1 : 0,
-            (mask & (1 << IDX_DEVICE2_UART2)) ? 1 : 0,
-            (mask & (1 << IDX_DEVICE3)) ? 1 : 0,
-            (mask & (1 << IDX_DEVICE4)) ? 1 : 0);
-#endif
-    
-    return mask;
 }
 
 void ProtocolPipeline::createSenders(Config* config) {
