@@ -96,6 +96,10 @@ bool SbusRouter::routeFrame(const uint8_t* frame, uint8_t sourceId) {
     // Route frame if this is active source
     if (sourceId == activeSource) {
         writeToOutputs(frame);
+        // Real traffic resets the Timing Keeper pace clock: tick() repeats
+        // only when NO frame has gone out for 20 ms, instead of drumming
+        // 50 Hz duplicates on top of a healthy stream
+        lastRepeatMs = millis();
         return true;
     }
 

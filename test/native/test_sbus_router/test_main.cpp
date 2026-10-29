@@ -191,7 +191,7 @@ void test_timing_keeper_repeats_and_stops_on_timeout() {
     r->routeFrame(f, SBUS_SOURCE_UDP);
     int sentAfterRoute = out->framesSent;
 
-    r->tick();  // First tick arms lastRepeatMs (initial repeat allowed)
+    r->tick();  // Fresh frame just went out - no repeat due yet
     int base = out->framesSent;
 
     test_advance_millis(10);
@@ -212,11 +212,10 @@ void test_timing_keeper_repeats_and_stops_on_timeout() {
     (void)sentAfterRoute;
 }
 
-void test_timing_keeper_repeats_even_on_healthy_link_R3() {
-    // CHARACTERIZATION of the open R3 question: routeFrame does NOT reset
-    // lastRepeatMs, so the keeper repeats every 20 ms even while fresh
-    // frames flow normally. This documents CURRENT behavior - if R3 is
-    // resolved as "healthy link should not be padded", this test flips.
+void test_timing_keeper_silent_on_healthy_link_R3() {
+    // R3 fix: real traffic resets the pace clock in routeFrame, so the
+    // keeper stays silent while frames flow at their native 14 ms cadence
+    // and kicks in only when the stream actually pauses >= 20 ms
     SbusRouter* r = SbusRouter::getInstance();
     r->registerSource(SBUS_SOURCE_UDP, 3);
     r->setTimingKeeper(true);
@@ -225,11 +224,10 @@ void test_timing_keeper_repeats_even_on_healthy_link_R3() {
     uint8_t f[25];
     make_frame(f, 1);
     r->routeFrame(f, SBUS_SOURCE_UDP);
-    r->tick();  // Arm the repeat clock
     uint32_t repeatsBefore = r->getRepeatedFrames();
 
-    // Healthy link: a fresh frame every 14 ms, tick every 5 ms
-    for (int i = 0; i < 20; i++) {
+    // Healthy link: a fresh frame every ~15 ms, tick every 5 ms
+    for (int i = 0; i < 21; i++) {
         test_advance_millis(5);
         if (i % 3 == 2) {
             make_frame(f, (uint8_t)(10 + i));
@@ -237,9 +235,17 @@ void test_timing_keeper_repeats_even_on_healthy_link_R3() {
         }
         r->tick();
     }
+    TEST_ASSERT_EQUAL(repeatsBefore, r->getRepeatedFrames());  // No padding
 
-    // Current behavior: repeats accumulate despite live traffic
-    TEST_ASSERT_TRUE(r->getRepeatedFrames() > repeatsBefore);
+    // Stream pauses: 25 ms without frames - the keeper fills the gap once
+    test_advance_millis(25);
+    r->tick();
+    TEST_ASSERT_EQUAL(repeatsBefore + 1, r->getRepeatedFrames());
+
+    // And keeps the 20 ms cadence while the pause lasts
+    test_advance_millis(20);
+    r->tick();
+    TEST_ASSERT_EQUAL(repeatsBefore + 2, r->getRepeatedFrames());
 }
 
 int main() {
@@ -251,6 +257,6 @@ int main() {
     RUN_TEST(test_anti_flap_blocks_immediate_return);
     RUN_TEST(test_failsafe_state_machine);
     RUN_TEST(test_timing_keeper_repeats_and_stops_on_timeout);
-    RUN_TEST(test_timing_keeper_repeats_even_on_healthy_link_R3);
+    RUN_TEST(test_timing_keeper_silent_on_healthy_link_R3);
     return UNITY_END();
 }
