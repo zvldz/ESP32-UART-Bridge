@@ -17,14 +17,15 @@ UartDMA::UartDMA(uart_port_t uart, const DmaConfig& cfg)
       rx_ring_buf(nullptr),
       rx_head(0),
       rx_tail(0),
-      packet_timeout_flag(false),
       overrun_flag(false),
+      stop_event_task(false),
       dmaConfig(cfg),
       rx_pin(-1),
       tx_pin(-1),
       rx_bytes_total(0),
       tx_bytes_total(0),
-      overrun_count(0) {
+      overrun_count(0),
+      rx_dropped_bytes(0) {
     
     // Initialize as not ready
     initialized = false;
@@ -212,9 +213,11 @@ void UartDMA::uartEventTask(void* pvParameters) {
         return;
     }
     
-    while (true) {
-        // Wait for UART event
-        if (xQueueReceive(uart->uart_queue, &event, portMAX_DELAY)) {
+    // Bounded queue wait so the stop flag is checked periodically: end()
+    // requests shutdown instead of vTaskDelete, which could kill the task
+    // while it holds rx_mutex (deadlock) and always leaked dtmp
+    while (!uart->stop_event_task) {
+        if (xQueueReceive(uart->uart_queue, &event, pdMS_TO_TICKS(100))) {
             switch (event.type) {
                 case UART_DATA: {
                     // Read data from DMA buffer
@@ -266,19 +269,18 @@ void UartDMA::uartEventTask(void* pvParameters) {
                     log_msg(LOG_WARNING, "UART frame error");
                     break;
                     
-                case UART_DATA_BREAK:
-                    // RX timeout - indicates packet boundary
-                    uart->packet_timeout_flag = true;
-                    break;
-                    
                 default:
+                    // Note: UART_DATA_BREAK is a TX-break-completion event,
+                    // not an RX idle timeout - RX gaps arrive as UART_DATA
                     log_msg(LOG_DEBUG, "UART event type: %d", event.type);
                     break;
             }
         }
     }
-    
+
+    // Shutdown requested by end(): release resources and report exit
     heap_caps_free(dtmp);
+    uart->event_task_handle = nullptr;  // Aligned pointer store - atomic on Xtensa
     vTaskDelete(nullptr);
 }
 
@@ -326,13 +328,10 @@ void UartDMA::pollEvents() {
                 uart_flush_input(uart_num);
                 break;
                 
-            case UART_DATA_BREAK:
-                // RX timeout - indicates packet boundary
-                packet_timeout_flag = true;
-                break;
-                
             default:
-                // Other events handled same as event task
+                // Other events handled same as event task.
+                // Note: UART_DATA_BREAK is a TX-break-completion event,
+                // not an RX idle timeout - RX gaps arrive as UART_DATA
                 break;
         }
     }
@@ -352,23 +351,28 @@ void UartDMA::pollEvents() {
 // Process received data into ring buffer
 void UartDMA::processRxData(const uint8_t* data, size_t len) {
     if (xSemaphoreTake(rx_mutex, portMAX_DELAY) == pdTRUE) {
-        rx_bytes_total = rx_bytes_total + len;
+        size_t written = 0;
 
         for (size_t i = 0; i < len; i++) {
             size_t next_head = (rx_head + 1) % RING_BUF_SIZE;
-            
+
             if (next_head == rx_tail) {
-                // Buffer overflow
+                // Buffer overflow - the rest of the chunk is dropped
                 overrun_flag = true;
                 overrun_count = overrun_count + 1;
+                rx_dropped_bytes = rx_dropped_bytes + (len - written);
                 log_msg(LOG_WARNING, "UART RX ring buffer overflow");
                 break;
             }
-            
+
             rx_ring_buf[rx_head] = data[i];
             rx_head = next_head;
+            written++;
         }
-        
+
+        // Count only delivered bytes, not the dropped tail
+        rx_bytes_total = rx_bytes_total + written;
+
         xSemaphoreGive(rx_mutex);
     }
 }
@@ -490,31 +494,37 @@ void UartDMA::flush() {
 // Close UART
 void UartDMA::end() {
     initialized = false;
-    
-    // Stop event task if it exists
+
+    // Ask the event task to stop and wait for it to exit: a blind
+    // vTaskDelete could kill it inside processRxData (rx_mutex stays
+    // taken forever) and always leaked its dtmp buffer
     if (event_task_handle) {
-        vTaskDelete(event_task_handle);
-        event_task_handle = nullptr;
+        stop_event_task = true;
+        // The task polls its queue with a 100 ms timeout
+        for (int i = 0; i < 50 && event_task_handle; i++) {
+            vTaskDelay(pdMS_TO_TICKS(10));
+        }
+        if (event_task_handle) {
+            // Should not happen - forced delete avoids a hang but leaks dtmp
+            log_msg(LOG_ERROR, "UART event task did not stop - forcing delete");
+            vTaskDelete(event_task_handle);
+            event_task_handle = nullptr;
+        }
+        stop_event_task = false;
     }
-    
+
     // Uninstall driver
     uart_driver_delete(uart_num);
-    
+
     // Reset state
     rx_head = 0;
     rx_tail = 0;
-    packet_timeout_flag = false;
     overrun_flag = false;
 }
 
 // Set RX buffer size (no-op for DMA as size is fixed at creation)
 void UartDMA::setRxBufferSize(size_t size) {
     log_msg(LOG_DEBUG, "UART DMA RX buffer size is fixed at %d (configured at creation)", RING_BUF_SIZE);
-}
-
-// Check if packet timeout occurred
-bool UartDMA::hasPacketTimeout() {
-    return packet_timeout_flag.exchange(false);
 }
 
 // Check if overrun occurred
