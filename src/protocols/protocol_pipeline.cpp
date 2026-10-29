@@ -6,6 +6,7 @@
 #include "sbus_fast_parser.h"
 #include "sbus_router.h"
 #include "terminal_parser.h"
+#include <cstdarg>
 #if defined(MINIKIT_BT_ENABLED)
 #include "bluetooth_sender.h"
 #endif
@@ -973,21 +974,36 @@ void ProtocolPipeline::handleBackpressure() {
     }
 }
 
+// Bounded append: snprintf returns the WOULD-BE length, so a raw
+// `offset += snprintf(...)` can push offset past bufSize and make the next
+// `bufSize - offset` underflow into an out-of-bounds write. This helper
+// clamps the offset to the buffer instead.
+static size_t appendStat(char* buffer, size_t bufSize, size_t offset, const char* fmt, ...) {
+    if (offset >= bufSize) return bufSize;
+    va_list args;
+    va_start(args, fmt);
+    int n = vsnprintf(buffer + offset, bufSize - offset, fmt, args);
+    va_end(args);
+    if (n < 0) return offset;
+    offset += (size_t)n;
+    return (offset < bufSize) ? offset : bufSize;
+}
+
 void ProtocolPipeline::getStats(char* buffer, size_t bufSize) {
     size_t offset = 0;
-    
+
     // Show active flows
     for (size_t i = 0; i < activeFlows; i++) {
-        offset += snprintf(buffer + offset, bufSize - offset,
-                          "Flow[%zu]: %s (%s)\\n", i, flows[i].name,
+        offset = appendStat(buffer, bufSize, offset,
+                          "Flow[%zu]: %s (%s)\n", i, flows[i].name,
                           flows[i].parser ? flows[i].parser->getName() : "None");
     }
-    
+
     // Show senders
     for (size_t i = 0; i < MAX_SENDERS; i++) {
         if (senders[i]) {
-            offset += snprintf(buffer + offset, bufSize - offset,
-                              "Sender[%zu]: %s: Sent=%u Dropped=%u Queue=%zu\\n",
+            offset = appendStat(buffer, bufSize, offset,
+                              "Sender[%zu]: %s: Sent=%u Dropped=%u Queue=%zu\n",
                               i, senders[i]->getName(),
                               senders[i]->getSentCount(),
                               senders[i]->getDroppedCount(),
@@ -998,16 +1014,16 @@ void ProtocolPipeline::getStats(char* buffer, size_t bufSize) {
 
 void ProtocolPipeline::getStatsString(char* buffer, size_t bufSize) {
     size_t offset = 0;
-    
+
     // Show active flows
-    offset += snprintf(buffer + offset, bufSize - offset, "Flows: %zu ", activeFlows);
-    
+    offset = appendStat(buffer, bufSize, offset, "Flows: %zu ", activeFlows);
+
     // Show active senders
     size_t activeSenders = 0;
     for (size_t i = 0; i < MAX_SENDERS; i++) {
         if (senders[i]) {
             activeSenders++;
-            offset += snprintf(buffer + offset, bufSize - offset,
+            offset = appendStat(buffer, bufSize, offset,
                               "%s: Sent=%u Dropped=%u Queue=%zu Max=%zu ",
                               senders[i]->getName(),
                               senders[i]->getSentCount(),
@@ -1016,9 +1032,9 @@ void ProtocolPipeline::getStatsString(char* buffer, size_t bufSize) {
                               senders[i]->getMaxQueueDepth());
         }
     }
-    
+
     if (activeSenders == 0) {
-        offset += snprintf(buffer + offset, bufSize - offset, "No active senders");
+        offset = appendStat(buffer, bufSize, offset, "No active senders");
     }
 }
 
