@@ -446,8 +446,7 @@ SBUS is a digital RC protocol used by FrSky, Futaba, and compatible receivers. S
 - **Device 1 CRSF Input**: 420000 baud, 8N1, single RX wire from ELRS receiver
 - **RC Channels + Telemetry**: Parses RC (16ch), Link Quality, Battery, GPS, Attitude, Flight Mode, Altitude
 - **Text Output**: Human-readable CRSF data via USB, UART3, UDP, or BLE
-- **Binary Bridge**: Raw CRSF frame forwarding via USB or UART3 (for external FC tools)
-- **Bidirectional**: Reverse channel from USB/UART3 back to ELRS RX (telemetry injection)
+- **Binary Bridge**: Raw CRSF frame forwarding via USB or UART3 (for external FC tools, one-directional)
 - **Web Monitoring**: Real-time CRSF statistics (valid/invalid frames, CRC errors, last activity)
 
 ### Common CRSF Configurations
@@ -462,10 +461,10 @@ SBUS is a digital RC protocol used by FrSky, Futaba, and compatible receivers. S
 - Device 2: USB CRSF Text Output (human-readable) or USB CRSF Bridge (binary)
 - [RC-Connector](https://github.com/zvldz/RC-Connector) reads channel + telemetry data via USB
 
-**ELRS Bidirectional Bridge** (FC ↔ ESP32 ↔ ELRS RX):
-- Device 1: CRSF Input (bidirectional with RX)
-- Device 3: CRSF Bridge (bidirectional UART3 to FC)
-- Full CRSF passthrough between FC and ELRS receiver
+**ELRS to FC Bridge** (ELRS RX → ESP32 → FC):
+- Device 1: CRSF Input (from ELRS receiver)
+- Device 3: CRSF Bridge (binary frames to FC via UART3)
+- One-directional forwarding; a reverse telemetry channel back to the ELRS receiver is planned (see TODO)
 
 ## LED Indicators
 

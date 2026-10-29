@@ -498,37 +498,10 @@ void ProtocolPipeline::setupFlows(Config* config) {
     }
 #endif
 
-    // USB CRSF reverse flow (USB → UART1, raw passthrough for telemetry to ELRS RX)
-    if (config->device2.role == D2_USB_CRSF_BRIDGE && ctx->buffers.usbInputBuffer) {
-        DataFlow f;
-        f.name = "USB_CRSF_Reverse";
-        f.inputBuffer = ctx->buffers.usbInputBuffer;
-        f.source = SOURCE_DATA;
-        f.physInterface = PHYS_USB;
-        f.senderMask = (1 << IDX_UART1);
-        f.isInputFlow = true;
-        f.parser = new RawParser();
-        f.router = nullptr;
-
-        flows[activeFlows++] = f;
-        log_msg(LOG_INFO, "USB CRSF reverse flow created (USB → UART1)");
-    }
-
-    // UART3 CRSF reverse flow (UART3 → UART1, raw passthrough for telemetry to ELRS RX)
-    if (config->device3.role == D3_CRSF_BRIDGE && ctx->buffers.uart3InputBuffer) {
-        DataFlow f;
-        f.name = "UART3_CRSF_Reverse";
-        f.inputBuffer = ctx->buffers.uart3InputBuffer;
-        f.source = SOURCE_DATA;
-        f.physInterface = PHYS_UART3;
-        f.senderMask = (1 << IDX_UART1);
-        f.isInputFlow = true;
-        f.parser = new RawParser();
-        f.router = nullptr;
-
-        flows[activeFlows++] = f;
-        log_msg(LOG_INFO, "UART3 CRSF reverse flow created (UART3 → UART1)");
-    }
+    // NOTE: no reverse flows (USB/UART3 -> UART1) under D1_CRSF_IN.
+    // CRSF usage is one-directional by design here: D1_CRSF_IN installs
+    // UART1 with tx buffer = 0, so writes toward it can never drain.
+    // A real reverse channel (telemetry to ELRS RX) is future work - see TODO.
 
     // SBUS Input flow (SBUS → UART1)
     if (config->device2.role == D2_SBUS_IN && ctx->buffers.uart2InputBuffer) {

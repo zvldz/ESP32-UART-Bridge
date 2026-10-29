@@ -33,10 +33,12 @@ bool Uart1TxService::init(UartInterface* uartInterface, size_t ringSize) {
     // Get config reference
     extern Config config;
 
-    // Don't create TX resources for SBUS_IN role
-    if (config.device1.role == D1_SBUS_IN) {
+    // Don't create TX resources for RX-only Device 1 roles: both install the
+    // UART with tx buffer = 0, so a ring would never drain (availableForWrite
+    // is permanently 0) - it would only waste RAM and blackhole the bytes
+    if (config.device1.role == D1_SBUS_IN || config.device1.role == D1_CRSF_IN) {
         uart = uartInterface;  // Store interface but don't create ring
-        log_msg(LOG_INFO, "UART1 TX service disabled for SBUS_IN role (saving ~4KB)");
+        log_msg(LOG_INFO, "UART1 TX service disabled for RX-only role (saving ~4KB)");
         return true;
     }
 
