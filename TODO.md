@@ -217,8 +217,10 @@
   - **One simulation at a time** on the free license: a running VS Code simulation makes
     the headless run fail with "API Error ... code 1006" (runner reports INFRA ERROR).
   - **Web UI not reachable from the PC**: the web server starts inside the simulation, but
-    `[[net.forward]]` port forwarding does not reach it on the free license (needs the
-    private gateway). Web paths stay on the hardware pass.
+    `[[net.forward]]` needs the Private IoT Gateway (VS Code bundles it), which is part of the
+    paid **Hobby** plan per Wokwi pricing — our Community license can't use it. Web paths
+    (config import/export, role changes via UI) stay on the hardware pass unless the plan is
+    upgraded.
 
 ### Future Considerations (Low Priority)
 
