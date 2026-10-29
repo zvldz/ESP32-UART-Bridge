@@ -179,6 +179,25 @@
     - D4 binary (format=0) also needs rate control — currently only text format (format=1) has it
     - Reuse existing rate selector UI (10-70 Hz)
 
+#### Testing Without Hardware (2.30 cycle, three tiers by ROI)
+
+- [ ] **Tier 1 — host unit tests (PlatformIO `native` env + Unity)**. The logic is already
+  isolated in classes; the one-time work is thin stubs (FreeRTOS mutexes/portENTER_CRITICAL
+  as no-ops, Arduino millis/micros, log_msg, heap_caps). Targets: CircularBuffer
+  (SPSC + evict-generation), packet pool, SBUS/CRSF/MAVLink parsers on byte dumps
+  (valid/corrupted/fragmented), SbusRouter FSM (failover, priorities, timing keeper with
+  mocked millis — settles the R3 repeat question), sender queue caps/eviction, config
+  clamps (ArduinoJson compiles natively). Would have caught: S1-007, S2-002, S4-008, S4-012.
+- [ ] **Tier 2 — Wokwi for VS Code (+ IoT Gateway)**. Boot-smoke per config matrix
+  ("no ERROR / Guru Meditation in boot log") plus LIVE Web UI: WiFi AP/Client comes up with
+  a real LAN IP, so config import/export and the S1-003/S1-004 failure paths are clickable.
+  Would have caught S4-004 instantly. Unverified: UART line-inversion emulation (SBUS 8E2
+  works, inversion needs a probe test).
+- [ ] **Tier 3 — QEMU (espressif fork) in GitHub Actions**: automate the Tier-2 boot matrix
+  headlessly; GDB when needed. Not a DMA-timing tool — it emulates registers, not GDMA/FIFO
+  behavior under load.
+- Hardware remains for: USB OTG/Host, BT/BLE, line inversion, DMA/FIFO under load, real races.
+
 ### Future Considerations (Low Priority)
 
 #### Platform Testing (waiting for hardware)
