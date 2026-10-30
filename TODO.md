@@ -70,6 +70,18 @@
 
 - [ ] **R2D2 RC text format support** — wire-compatibility with EdgeTX LUA scripts (Apachi Team)
 
+  **Decision (2026-10-30)**: implement on the `audit` branch (2.30) AFTER the audit is complete —
+  it touches files the audit rewrote (crsf_parser.h, config.cpp, senders, web UI), so doing it on
+  main would conflict. Land it with tests: native byte-for-byte formatter test against the LUA
+  reference, Wokwi scenario injecting CRSF/SBUS and expecting the "$..." line. Prerequisite:
+  S5-001/S5-002 (SBUS UDP batching) resolved first — R2D2 lines (~180 B) use the same UDP path.
+  **Rate context (user, 2026-10-30)**: the R2D2 LUA script on the radio sends as fast as it can
+  (a flood), so R2D2 consumers already rate-limit. The ESP must emit R2D2 through the existing
+  per-output rate limits (outRate / udpSendRate / btSendRate, 10-70 Hz) exactly like ESP-Bridge
+  text — add a test that the limit applies to R2D2 lines too. Rate-limited text over UDP is the
+  common case, so the S5-001 fix (rate-limited frames go out immediately, no batching) is a
+  hard prerequisite, not just nice-to-have.
+
   **Goal**: ESP can pretend to be an EdgeTX radio running the R2D2 LUA script, so any R2D2-aware receiver (RC-Connector, MP plugin, future tools) accepts the ESP stream byte-for-byte.
 
   **Current state**: ESP only emits ESP-Bridge format `RC val,val,...\n` (16ch, µs 1000-2000) in two places:

@@ -65,9 +65,13 @@ private:
     static constexpr uint32_t ATOMIC_BATCH_TIMEOUT_MS_BULK = 20;
     static constexpr uint32_t RAW_BATCH_TIMEOUT_MS = 5;
 
-    // Batching thresholds for SBUS (fast path via sendDirect)
+    // Batching thresholds for SBUS (fast path via sendDirect). Batching applies
+    // only at the native SBUS frame rate (send rate unlimited or >= ~70 Hz);
+    // rate-limited frames are already spaced out and go out one per datagram
     static constexpr size_t SBUS_BATCH_FRAMES = 3;
-    static constexpr uint32_t SBUS_BATCH_STALE_MS = 50;  // Discard stale batch
+    static constexpr uint32_t SBUS_BATCH_STALE_MS = 50;  // Gap since the LAST frame
+    bool sbusBatchActive = false;     // Atomic batch currently holds SBUS frames
+    uint32_t sbusLastFrameMs = 0;     // Arrival of the newest frame in the batch
 
     // Rate limiting for SBUS output (configurable via Web UI)
     // Only active for SBUS Output roles (D4_SBUS_UDP_TX, D4_SBUS_MULTICAST)
@@ -97,6 +101,7 @@ private:
             atomicBatchSize = 0;
             atomicBatchPackets = 0;
             atomicBatchStartMs = 0;
+            sbusBatchActive = false;
         }
     }
     
@@ -186,8 +191,10 @@ private:
     }
     
     void checkBatchTimeouts(bool bulkMode, uint32_t now) {
-        // Check atomic packet batch timeout
-        if (atomicBatchSize > 0) {
+        // Check atomic packet batch timeout. An SBUS batch is managed by
+        // sendDirect itself: the MAVLink 5 ms timeout would flush it after
+        // every frame and defeat SBUS batching whenever the sender task runs
+        if (atomicBatchSize > 0 && !sbusBatchActive) {
             uint32_t timeout = bulkMode ? ATOMIC_BATCH_TIMEOUT_MS_BULK : ATOMIC_BATCH_TIMEOUT_MS_NORMAL;
             if ((now - atomicBatchStartMs) >= timeout) {
                 flushBatch();
@@ -246,14 +253,26 @@ public:
 
         uint32_t now = millis();
 
-        // Check if batch is stale (no new frames for 50ms) - discard it
-        if (atomicBatchSize > 0 && (now - atomicBatchStartMs) >= SBUS_BATCH_STALE_MS) {
-            // Stale batch - discard without sending (SBUS is state-based)
-            log_msg(LOG_WARNING, "[SBUS-UDP] Discarded stale batch: %zu frames, %zu bytes, age %lums",
-                atomicBatchPackets, atomicBatchSize, (now - atomicBatchStartMs));
+        // Rate-limited output (below the native SBUS frame rate): frames are
+        // already spaced by the rate, so batching would only add latency and
+        // let the batch go stale before it fills - send each frame at once
+        if (sendRateIntervalMs > SBUS_UPDATE_RATE_MS) {
+            sendUdpDatagram((uint8_t*)sendData, sendSize);
+            totalSent++;
+            return size;
+        }
+
+        // Native rate: batch SBUS_BATCH_FRAMES frames per datagram. A batch with
+        // no new frame for SBUS_BATCH_STALE_MS (source gap) is discarded - SBUS
+        // is state-based, old positions are worthless once newer ones exist
+        if (sbusBatchActive && atomicBatchSize > 0 &&
+            (now - sbusLastFrameMs) >= SBUS_BATCH_STALE_MS) {
+            log_msg(LOG_WARNING, "[SBUS-UDP] Discarded stale batch: %zu frames, %zu bytes, gap %lums",
+                atomicBatchPackets, atomicBatchSize, (now - sbusLastFrameMs));
             atomicBatchSize = 0;
             atomicBatchPackets = 0;
             atomicBatchStartMs = 0;
+            sbusBatchActive = false;
         }
 
         // Check if batch buffer overflows
@@ -266,6 +285,8 @@ public:
         memcpy(atomicBatchBuffer + atomicBatchSize, sendData, sendSize);
         atomicBatchSize += sendSize;
         atomicBatchPackets++;
+        sbusBatchActive = true;
+        sbusLastFrameMs = now;
 
         if (atomicBatchStartMs == 0) {
             atomicBatchStartMs = now;

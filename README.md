@@ -419,7 +419,7 @@ SBUS is a digital RC protocol used by FrSky, Futaba, and compatible receivers. S
 ### SBUS Features
 - **Multi-source Failover**: Automatic switching between up to 4 SBUS sources (Device1, Device2, Device3, UDP)
 - **Priority System**: Device1 > Device2 > Device3 > UDP (configurable to Auto or Manual mode)
-- **WiFi Transport**: Send/receive SBUS over UDP with 3-frame batching (~85% packet reduction)
+- **WiFi Transport**: Send/receive SBUS over UDP. At the native 70 Hz send rate frames are batched 3 per datagram (~67% fewer packets); at lower send rates (10-50 Hz) each frame is sent immediately, one per datagram
 - **Timing Keeper**: Repeats last frame every 20ms when WiFi source lags (configurable)
 - **Web Monitoring**: Real-time source quality, failsafe state, and switching statistics
 
@@ -433,7 +433,7 @@ SBUS is a digital RC protocol used by FrSky, Futaba, and compatible receivers. S
 **WiFi Link** (Wireless SBUS between ESP32 units):
 - ESP1: Device 1 SBUS Input, Device 4 SBUS UDP TX
 - ESP2: Device 4 SBUS UDP RX, Device 2/3 SBUS Output
-- SBUS transmitted wirelessly with automatic batching
+- SBUS transmitted wirelessly (3-frame batching at 70 Hz, one frame per datagram at lower send rates)
 
 **Multi-source Failover** (Redundant SBUS inputs):
 - Device 1: SBUS Input (primary source)
@@ -590,7 +590,7 @@ The ESP32-S3's native USB implementation outputs bootloader messages when DTR/RT
 - **SBUS devices**: Enable Protocol Optimization → SBUS for native frame parsing
   - 100000 baud, 8E2, inverted signal (handled by ESP32 UART)
   - Multi-source failover with automatic quality-based switching
-  - WiFi transport with 3-frame UDP batching for efficiency
+  - WiFi transport with 3-frame UDP batching at the native 70 Hz rate
 - **MAVLink devices**: Enable Protocol Optimization → MAVLink for zero-latency packet forwarding
   - Supports v1/v2 protocols at any baud rate with perfect packet boundaries
   - Memory pool optimization prevents heap fragmentation during intensive communication
