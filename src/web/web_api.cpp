@@ -719,13 +719,10 @@ void handleSaveJson(AsyncWebServerRequest *request) {
             config.protocolOptimization = newProtocol;
             configChanged = true;
             log_msg(LOG_INFO, "Protocol optimization: %d", newProtocol);
-
-            BridgeContext* ctx = getBridgeContext();
-            if (ctx && ctx->protocolPipeline) {
-                delete ctx->protocolPipeline;
-                ctx->protocolPipeline = new ProtocolPipeline(ctx);
-                ctx->protocolPipeline->init(&config);
-            }
+            // Takes effect after the reboot this save schedules: the pipeline
+            // is rebuilt at boot from the saved config. It must NOT be swapped
+            // here - this runs on async_tcp while uartBridgeTask executes the
+            // pipeline and senderTask holds its own copy of the pointer
         }
     }
 
