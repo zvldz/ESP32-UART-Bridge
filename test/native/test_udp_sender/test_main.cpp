@@ -134,8 +134,11 @@ void test_sbus_native_rate_batches_of_three() {
 }
 
 void test_sbus_70hz_batches_with_sender_task_S5_002() {
-    // The sender task's MAVLink batch timeout (5 ms) must not flush SBUS
-    // batches after every frame - 3-frame batching holds either way
+    // Robustness check: even if processSendQueue() ran on this sender, its
+    // MAVLink batch timeout (5 ms) must not flush SBUS batches after every
+    // frame. NOTE: the firmware's processSenders() skips D4_SBUS_UDP_TX, so
+    // this path is NOT taken in the real pipeline (S5-002 was reclassified
+    // as not reachable); the test guards the class's own consistency.
     sender->setSendRate(70);
     run_sbus(420, true);
     TEST_ASSERT_EQUAL(30, sbus_frames_sent());
