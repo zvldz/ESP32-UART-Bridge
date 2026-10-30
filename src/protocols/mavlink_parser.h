@@ -143,6 +143,9 @@ public:
         std::unique_ptr<ParsedPacket[]> tempPackets(new ParsedPacket[maxPackets]);
         size_t packetCount = 0;
         
+        // Bytes to consume: the whole view, unless the packet cap is reached first
+        size_t consumed = view.safeLen;
+
         // Feed each byte to pymavlink parser (STANDARD APPROACH)
         for (size_t i = 0; i < view.safeLen; i++) {
             uint8_t byte = view.ptr[i];
@@ -191,16 +194,24 @@ public:
                 bulkDetector.onPacket(rxMessage.msgid);
                 
                 if (packetCount < maxPackets) {
-                    handleParsedMessage(&rxMessage, currentTime, 
+                    handleParsedMessage(&rxMessage, currentTime,
                                       tempPackets.get(), packetCount, maxPackets);
+                }
+
+                // Packet cap reached: stop right after this complete frame and
+                // consume only up to here. The parser is back in its idle state,
+                // so the next call resumes cleanly with the following frame -
+                // frames beyond the cap are deferred, never dropped
+                if (packetCount >= maxPackets) {
+                    consumed = i + 1;
+                    break;
                 }
             }
             // Note: Ignore MAVLINK_FRAMING_INCOMPLETE
             // pymavlink handles all states internally
         }
-        
-        // ALWAYS consume entire view - no partial consume
-        result.bytesConsumed = view.safeLen;
+
+        result.bytesConsumed = consumed;
         
         // Copy packets to result
         if (packetCount > 0) {
