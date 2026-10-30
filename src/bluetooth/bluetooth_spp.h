@@ -7,6 +7,8 @@
 #include <stdint.h>
 #include <stddef.h>
 #include "../defines.h"
+#include "spp_tx_gate.h"
+#include <freertos/FreeRTOS.h>
 
 // Forward declaration
 class CircularBuffer;
@@ -16,6 +18,11 @@ private:
     bool initialized = false;
     bool connected = false;
     uint32_t sppHandle = 0;
+
+    // TX flow control: write() runs on the bridge task (SBUS/CRSF text) and
+    // the sender task (queue); events arrive on the BTC task
+    SppTxGate txGate;
+    portMUX_TYPE txGateMux = portMUX_INITIALIZER_UNLOCKED;
 
     // Ring buffer for RX data (used if no external buffer set)
     static constexpr size_t RX_BUFFER_SIZE = 1024;
@@ -62,6 +69,12 @@ public:
     void onSppData(const uint8_t* data, uint16_t len);
     void onSppConnect(uint32_t handle);
     void onSppDisconnect();
+    void onSppWriteDone(bool success, bool cong);
+    void onSppCongestion(bool cong);
+
+    // Writes the stack reported as not sent / in-flight writes given up
+    uint32_t getTxFailed() const { return txGate.getFailedWrites(); }
+    uint32_t getTxStuckResets() const { return txGate.getStuckResets(); }
 };
 
 // Global instance pointer (created in device_init.cpp)

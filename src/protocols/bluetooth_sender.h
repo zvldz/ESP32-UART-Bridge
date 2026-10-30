@@ -84,10 +84,14 @@ public:
             sendData = (const uint8_t*)buf;
         }
 
+        // Congested link or previous write unconfirmed: skip this frame,
+        // a fresh one follows (realtime data, never queued)
         size_t sent = bluetoothSPP->write(sendData, sendSize);
         if (sent > 0) {
             // Update stats for Device 5
             g_deviceStats.lastGlobalActivity.store(millis(), std::memory_order_relaxed);
+        } else {
+            totalDropped++;
         }
         return sent;
     }

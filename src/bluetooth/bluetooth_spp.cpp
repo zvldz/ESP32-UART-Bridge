@@ -125,6 +125,15 @@ static void spp_callback(esp_spp_cb_event_t event, esp_spp_cb_param_t *param) {
             }
             break;
 
+        case ESP_SPP_WRITE_EVT:
+            // Result of the write in flight (also posted when it failed early)
+            bluetoothSPP->onSppWriteDone(param->write.status == ESP_SPP_SUCCESS, param->write.cong);
+            break;
+
+        case ESP_SPP_CONG_EVT:
+            bluetoothSPP->onSppCongestion(param->cong.cong);
+            break;
+
         default:
             break;
     }
@@ -281,8 +290,18 @@ size_t BluetoothSPP::write(uint8_t byte) {
 size_t BluetoothSPP::write(const uint8_t* buffer, size_t size) {
     if (!initialized || !connected || !buffer || size == 0) return 0;
 
+    // Congested or the previous write not confirmed yet: report nothing
+    // sent, so the caller keeps the packet queued (or skips a realtime frame)
+    taskENTER_CRITICAL(&txGateMux);
+    bool mayWrite = txGate.tryAcquire(millis());
+    taskEXIT_CRITICAL(&txGateMux);
+    if (!mayWrite) return 0;
+
     esp_err_t ret = esp_spp_write(sppHandle, size, (uint8_t*)buffer);
     if (ret != ESP_OK) {
+        taskENTER_CRITICAL(&txGateMux);
+        txGate.cancel();
+        taskEXIT_CRITICAL(&txGateMux);
         log_msg(LOG_WARNING, "SPP write failed: %s", esp_err_to_name(ret));
         return 0;
     }
@@ -330,6 +349,9 @@ void BluetoothSPP::onSppData(const uint8_t* data, uint16_t len) {
 }
 
 void BluetoothSPP::onSppConnect(uint32_t handle) {
+    taskENTER_CRITICAL(&txGateMux);
+    txGate.reset();
+    taskEXIT_CRITICAL(&txGateMux);
     sppHandle = handle;
     connected = true;
 }
@@ -337,6 +359,21 @@ void BluetoothSPP::onSppConnect(uint32_t handle) {
 void BluetoothSPP::onSppDisconnect() {
     connected = false;
     sppHandle = 0;
+    taskENTER_CRITICAL(&txGateMux);
+    txGate.reset();
+    taskEXIT_CRITICAL(&txGateMux);
+}
+
+void BluetoothSPP::onSppWriteDone(bool success, bool cong) {
+    taskENTER_CRITICAL(&txGateMux);
+    txGate.onWriteEvent(success, cong);
+    taskEXIT_CRITICAL(&txGateMux);
+}
+
+void BluetoothSPP::onSppCongestion(bool cong) {
+    taskENTER_CRITICAL(&txGateMux);
+    txGate.onCongestionEvent(cong);
+    taskEXIT_CRITICAL(&txGateMux);
 }
 
 #endif // MINIKIT_BT_ENABLED
