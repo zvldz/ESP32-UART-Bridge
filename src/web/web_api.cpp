@@ -448,7 +448,8 @@ void handleSaveJson(AsyncWebServerRequest *request) {
         }
     }
 
-    if (doc.containsKey("parity")) {
+    // String fields: a non-string value would convert to a null const char*
+    if (doc["parity"].is<const char*>()) {
         const char* parityStr = doc["parity"];
         uart_parity_t newParity = string_to_parity(parityStr);
         if (newParity != cfg.parity) {
@@ -600,7 +601,7 @@ void handleSaveJson(AsyncWebServerRequest *request) {
     }
 
     // Device 4 network config
-    if (doc.containsKey("device4_target_ip")) {
+    if (doc["device4_target_ip"].is<const char*>()) {
         const char* ip = doc["device4_target_ip"];
         if (strcmp(ip, cfg.device4_config.target_ip) != 0) {
             strncpy(cfg.device4_config.target_ip, ip, IP_BUFFER_SIZE);
