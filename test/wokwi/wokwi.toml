@@ -3,3 +3,8 @@
 version = 1
 firmware = "merged.bin"
 elf = "firmware.elf"
+
+# Custom SBUS generator chip (test/wokwi/chips, built with: wokwi-cli chip compile)
+[[chip]]
+name = 'sbus-gen'
+binary = 'chips/sbus-gen.chip.wasm'

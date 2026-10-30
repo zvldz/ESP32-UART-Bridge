@@ -95,6 +95,17 @@ def main():
          hex(SPIFFS_OFFSET), os.path.join(out_dir, "littlefs.bin")])
     shutil.copyfile(os.path.join(build, "firmware.elf"), os.path.join(out_dir, "firmware.elf"))
 
+    # Custom chips (test/wokwi/chips/*.chip.c): compile when the .wasm is
+    # missing or older than its source (wokwi-cli fetches WASI-SDK on first use)
+    chips_dir = os.path.join(out_dir, "chips")
+    for name in sorted(os.listdir(chips_dir)) if os.path.isdir(chips_dir) else []:
+        if not name.endswith(".chip.c"):
+            continue
+        src = os.path.join(chips_dir, name)
+        wasm = src[:-2] + ".wasm"
+        if not os.path.exists(wasm) or os.path.getmtime(wasm) < os.path.getmtime(src):
+            run([WOKWI, "chip", "compile", src, "-o", wasm], cwd=chips_dir)
+
     # Circuit for this run: wokwi-cli reads diagram.json next to wokwi.toml
     diagram = args.diagram or os.path.join(out_dir, "diagrams", "default.json")
     shutil.copyfile(diagram, os.path.join(out_dir, "diagram.json"))

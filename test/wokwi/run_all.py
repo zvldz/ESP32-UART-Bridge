@@ -44,6 +44,13 @@ CASES = [
         "diagram": C("diagrams", "inject_d3.json"),
         "scenario": C("scenarios", "sbus_text_d3.yaml"),
     },
+    {   # SBUS failover D1 -> D3 -> D1 with two generator chips (router priority + anti-flap)
+        "name": "sbus_failover",
+        "config": C("configs", "minikit_sbus_failover.json"),
+        "diagram": C("diagrams", "sbus_failover.json"),
+        "scenario": C("scenarios", "sbus_failover.yaml"),
+        "timeout": 40000,
+    },
 ]
 
 

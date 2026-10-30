@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "author": "ESP32-UART-Bridge audit",
+  "editor": "wokwi",
+  "parts": [
+    { "type": "board-esp32-devkit-c-v4", "id": "esp", "top": 0, "left": 0, "attrs": {} },
+    { "type": "chip-sbus-gen", "id": "gen1", "top": -120, "left": 200, "attrs": { "value": "600", "enabled": "1" } },
+    { "type": "chip-sbus-gen", "id": "gen3", "top": 120, "left": 200, "attrs": { "value": "1400", "enabled": "1" } }
+  ],
+  "connections": [
+    [ "esp:TX", "$serialMonitor:RX", "", [] ],
+    [ "esp:RX", "$serialMonitor:TX", "", [] ],
+    [ "gen1:TX", "esp:4", "green", [] ],
+    [ "gen3:TX", "esp:16", "blue", [] ],
+    [ "gen1:GND", "esp:GND.1", "black", [] ],
+    [ "gen3:GND", "esp:GND.1", "black", [] ]
+  ]
+}

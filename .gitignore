@@ -69,3 +69,6 @@ test/wokwi/diagram.json
 
 # Native test fixtures are versioned (overrides the global *.bin rule)
 !test/native/data/*.bin
+test/wokwi/chips/*.wasm
+test/wokwi/chips/wokwi-api.h
+test/wokwi/probe*

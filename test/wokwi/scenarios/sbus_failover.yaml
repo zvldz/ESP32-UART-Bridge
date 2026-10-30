@@ -1,0 +1,21 @@
+# SBUS failover D1 -> D3 -> D1 with two independent generator chips.
+# gen1 drives D1 RX (GPIO4) with raw 600 (= 1255 us), gen3 drives D3 RX
+# (GPIO16) with raw 1400 (= 1755 us). D1 has priority; output is the USB SBUS
+# text on the console, so the active source is visible in every line.
+name: 'SBUS failover D1 -> D3 -> D1'
+version: 1
+author: 'ESP32-UART-Bridge audit'
+steps:
+  - wait-serial: 'setup() complete'
+  - wait-serial: 'RC 1255,1255,1255'      # D1 active (priority 0)
+  - set-control:
+      part-id: gen1
+      name: enabled
+      value: 0                             # D1 source fails
+  - wait-serial: 'RC 1755,1755,1755'      # Router failed over to D3
+  - set-control:
+      part-id: gen1
+      name: enabled
+      value: 1                             # D1 back
+  - delay: 700ms                           # Anti-flap window is 500 ms
+  - wait-serial: 'RC 1255,1255,1255'      # Back on D1
