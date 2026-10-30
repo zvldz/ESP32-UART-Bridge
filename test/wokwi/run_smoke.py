@@ -56,6 +56,10 @@ def main():
                     help="substring that MUST appear in the firmware output (repeatable)")
     ap.add_argument("--forbid", action="append", default=[],
                     help="substring that must NOT appear in the serial log (repeatable)")
+    ap.add_argument("--scenario", help="wokwi-cli automation scenario (YAML); PASS then also "
+                                       "requires every scenario step to complete")
+    ap.add_argument("--diagram", help="circuit to use instead of test/wokwi/diagrams/default.json "
+                                      "(e.g. diagrams/loopback_d1.json)")
     args = ap.parse_args()
 
     build = os.path.join(ROOT, ".pio", "build", args.env)
@@ -63,8 +67,7 @@ def main():
     merged = os.path.join(out_dir, "merged.bin")
     serial_log = os.path.join(out_dir, "smoke-serial.log")
 
-    for f, what in [(os.path.join(build, "firmware.bin"), "firmware (pio run -e %s first)" % args.env),
-                    (ESPTOOL, "esptool"), (WOKWI, "wokwi-cli"),
+    for f, what in [(ESPTOOL, "esptool"), (WOKWI, "wokwi-cli"),
                     (args.config, "scenario config")]:
         if not os.path.isfile(f):
             sys.exit("Missing %s: %s" % (what, f))
@@ -75,6 +78,9 @@ def main():
     os.makedirs(data_dir, exist_ok=True)
     shutil.copyfile(args.config, os.path.join(data_dir, "config.json"))
     env_utf8 = dict(os.environ, PYTHONIOENCODING="utf-8")
+    # Always (re)build the firmware first: buildfs alone leaves a stale
+    # firmware.bin from whatever was built last (e.g. a mutation-check build)
+    run([PIO, "run", "-e", args.env], env=env_utf8, cwd=ROOT, stdout=subprocess.DEVNULL)
     run([PIO, "run", "-e", args.env, "-t", "buildfs"], env=env_utf8, cwd=ROOT)
     lfs = os.path.join(build, "littlefs.bin")
     shutil.copyfile(lfs, os.path.join(out_dir, "littlefs.bin"))
@@ -89,6 +95,10 @@ def main():
          hex(SPIFFS_OFFSET), os.path.join(out_dir, "littlefs.bin")])
     shutil.copyfile(os.path.join(build, "firmware.elf"), os.path.join(out_dir, "firmware.elf"))
 
+    # Circuit for this run: wokwi-cli reads diagram.json next to wokwi.toml
+    diagram = args.diagram or os.path.join(out_dir, "diagrams", "default.json")
+    shutil.copyfile(diagram, os.path.join(out_dir, "diagram.json"))
+
     # 3. Headless Wokwi run (wokwi.toml in test/wokwi points at merged.bin)
     with open(os.path.join(ROOT, ".wokwi-token")) as f:
         token = f.read().strip()
@@ -100,13 +110,18 @@ def main():
     for attempt in range(3):
         if os.path.exists(serial_log):
             os.remove(serial_log)
-        r = subprocess.run([WOKWI, "--timeout", str(args.timeout),
-                            "--serial-log-file", serial_log, out_dir],
-                           env=env, capture_output=True, text=True, errors="replace")
+        cmd = [WOKWI, "--timeout", str(args.timeout), "--serial-log-file", serial_log]
+        if args.scenario:
+            cmd += ["--scenario", os.path.abspath(args.scenario)]
+        r = subprocess.run(cmd + [out_dir], env=env, capture_output=True, text=True, errors="replace")
         print(r.stdout[-3000:])
         if r.stderr.strip():
             print("[wokwi-cli stderr] " + r.stderr.strip()[-1500:])
         out = r.stdout + r.stderr
+        # Wokwi closes the session with "API Error ... 1006" right AFTER a
+        # scenario completes - that is a finished run, not a service failure
+        if "Scenario completed successfully" in out:
+            break
         # A session that never reached "Starting simulation" is a service-side
         # failure too (it happened silently, with only the version banner printed)
         if "API Error" not in out and "Starting simulation" in out:
@@ -146,7 +161,12 @@ def main():
     if missing:
         print("FAIL - expected output not found: %s" % ", ".join(missing))
         sys.exit(1)
-    print("PASS - firmware output present, no panic/error markers")
+    if args.scenario and r.returncode != 0:
+        print("FAIL - scenario did not complete (wokwi-cli exit %d): a wait-serial/expect step "
+              "was never satisfied" % r.returncode)
+        sys.exit(1)
+    print("PASS - firmware output present, no panic/error markers%s" %
+          (", scenario completed" if args.scenario else ""))
 
 
 if __name__ == "__main__":

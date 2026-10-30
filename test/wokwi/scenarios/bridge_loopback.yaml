@@ -1,0 +1,11 @@
+# D2 "USB" (UART0 on MiniKit = serial console) -> bridge -> D1 UART1 TX (GPIO5)
+# -> jumper -> D1 UART1 RX (GPIO4) -> bridge -> D2 -> console.
+# The token only appears in the output if it made the full round trip.
+name: 'Bridge loopback D2 USB <-> D1 UART1'
+version: 1
+author: 'ESP32-UART-Bridge audit'
+steps:
+  - wait-serial: 'setup() complete'
+  - delay: 2000ms
+  - write-serial: "PING-7Q3X-LOOP\r\n"
+  - wait-serial: 'PING-7Q3X-LOOP'

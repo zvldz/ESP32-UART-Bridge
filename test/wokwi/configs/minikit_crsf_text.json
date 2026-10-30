@@ -1,0 +1,5 @@
+{
+  "config_version": 10,
+  "devices": { "device1": 2, "device2": 7, "device3": 0, "device4": 0 },
+  "wifi": { "ap_mode": 0 }
+}

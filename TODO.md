@@ -214,6 +214,15 @@
   - **Scenario JSON must use the firmware's real keys** (`"devices": {"device2": 6}`, not
     `"device2": {"role": 6}`) — unknown keys are silently ignored. Best source: a config
     exported from the web UI of a real board, then edited.
+  - **Data injection works** (2026-10-30): the serial monitor's TX can drive any RX pin at any
+    baud the UART is configured for — verified at 420000 (CRSF) and 100000 8E2 inverted (SBUS);
+    jumpers in a per-case `diagrams/*.json` give loopbacks (bridge round trip D2 -> UART1 -> D2).
+    Automation scenarios (`scenarios/*.yaml`: wait-serial / write-serial / delay) make PASS
+    require every step. Whole matrix: `python test/wokwi/run_all.py` (5 cases). Not yet
+    possible without a custom chip: SBUS failover (needs two independent sources), MAVLink
+    binary assertions (wait-serial matches text only).
+  - **Runner always rebuilds the firmware** before packing the image (buildfs alone left a stale
+    firmware.bin from a mutation-check build).
   - **One simulation at a time** on the free license: a running VS Code simulation makes
     the headless run fail with "API Error ... code 1006" (runner reports INFRA ERROR).
   - **Web UI not reachable from the PC**: the web server starts inside the simulation, but

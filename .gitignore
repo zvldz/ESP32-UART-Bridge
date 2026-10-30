@@ -65,3 +65,4 @@ test/wokwi/smoke-serial.log
 data/
 test/wokwi/run.log
 test/wokwi/diag_build.log
+test/wokwi/diagram.json
