@@ -524,10 +524,10 @@ void ProtocolPipeline::setupFlows(Config* config) {
         log_msg(LOG_WARNING, "SBUS detected - Device4 should use SBUS_UDP_TX or SBUS_UDP_RX");
     }
 
-    // Handle SBUS UDP RX (UDP → SBUS)
-    if (config->device4.role == D4_SBUS_UDP_RX &&
-        (config->device2.role == D2_SBUS_OUT || config->device3.role == D3_SBUS_OUT) &&
-        ctx->buffers.udpInputBuffer) {
+    // Handle SBUS UDP RX: UDP is an SBUS source like D1/D2/D3_SBUS_IN. The flow
+    // feeds SbusRouter, whose registered outputs decide where frames go
+    // (physical SBUS_OUT, USB/BT/BLE text, ...) - no output role is required here
+    if (config->device4.role == D4_SBUS_UDP_RX && ctx->buffers.udpInputBuffer) {
 
         DataFlow f;
         f.name = "UDP_SBUS_Input";

@@ -26,5 +26,11 @@ typedef struct { int owned; } portMUX_TYPE;
 #define portEXIT_CRITICAL(mux) ((void)(mux))
 #define portENTER_CRITICAL_ISR(mux) ((void)(mux))
 #define portEXIT_CRITICAL_ISR(mux) ((void)(mux))
+#define portMUX_INITIALIZE(mux) ((mux)->owned = 0)
+
+typedef void* EventGroupHandle_t;
+#ifndef BIT0
+#define BIT0 (1u << 0)
+#endif
 
 #endif // NATIVE_STUB_FREERTOS_H

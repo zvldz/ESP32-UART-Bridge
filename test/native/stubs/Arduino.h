@@ -43,7 +43,16 @@ public:
     String(const std::string& s) : std::string(s) {}
     String(int v) : std::string(std::to_string(v)) {}
     String(unsigned v) : std::string(std::to_string(v)) {}
+    String(float v, int decimals) : std::string(fmt(v, decimals)) {}
+    String(double v, int decimals) : std::string(fmt(v, decimals)) {}
     unsigned int length() const { return (unsigned int)std::string::length(); }
+    bool isEmpty() const { return empty(); }
+private:
+    static std::string fmt(double v, int decimals) {
+        char b[48];
+        snprintf(b, sizeof(b), "%.*f", decimals, v);
+        return b;
+    }
 };
 
 #endif // NATIVE_STUB_ARDUINO_H
