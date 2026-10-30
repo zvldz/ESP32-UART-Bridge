@@ -886,8 +886,14 @@ void handleSaveJson(AsyncWebServerRequest *request) {
     }
 
     if (configChanged) {
+        // A failed save (flash full / write error - config_save restores the
+        // backup) must not be reported as success or trigger the reboot
+        if (!config_save(&config)) {
+            log_msg(LOG_ERROR, "Save failed: could not write configuration");
+            sendJsonError(request, 500, "Failed to save configuration");
+            return;
+        }
         cancelWiFiTimeout();
-        config_save(&config);
 
         sendJsonOk(request, "Configuration saved successfully! Device restarting...");
         scheduleReboot(3000);
