@@ -402,11 +402,18 @@ void BluetoothBLE::onRxData(const uint8_t* data, size_t len) {
 size_t BluetoothBLE::write(const uint8_t* data, size_t len) {
     if (!initialized || !connected || txAttrHandle == 0) return 0;
 
+    // Chunk to the MTU negotiated for this connection: NimBLE silently
+    // truncates a notification longer than ATT_MTU-3 and still reports
+    // success. 23 (payload 20) if the client never exchanged MTU.
+    uint16_t mtu = ble_att_mtu(connHandle);
+    if (mtu <= 3) return 0;  // 0 = connection already gone
+    size_t maxChunk = min((size_t)(mtu - 3), (size_t)BLE_TX_MTU_SIZE);
+
     size_t totalSent = 0;
 
     // Send in chunks respecting MTU
     while (totalSent < len) {
-        size_t chunkSize = min(len - totalSent, (size_t)BLE_TX_MTU_SIZE);
+        size_t chunkSize = min(len - totalSent, maxChunk);
 
         struct os_mbuf* om = ble_hs_mbuf_from_flat(data + totalSent, chunkSize);
         if (om == NULL) {
