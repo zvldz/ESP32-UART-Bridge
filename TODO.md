@@ -230,9 +230,13 @@
     baud the UART is configured for — verified at 420000 (CRSF) and 100000 8E2 inverted (SBUS);
     jumpers in a per-case `diagrams/*.json` give loopbacks (bridge round trip D2 -> UART1 -> D2).
     Automation scenarios (`scenarios/*.yaml`: wait-serial / write-serial / delay) make PASS
-    require every step. Whole matrix: `python test/wokwi/run_all.py` (5 cases). Not yet
-    possible without a custom chip: SBUS failover (needs two independent sources), MAVLink
-    binary assertions (wait-serial matches text only).
+    require every step. Whole matrix: `python test/wokwi/run_all.py` (5 cases). SBUS failover
+    now covered by a custom chip (test/wokwi/chips/sbus-gen: SBUS frames every 14 ms, `value`
+    and `enabled` controls toggled from scenarios via set-control) - run_all.py = 6 cases.
+    Chip gotcha: a chip UART needs a real RX pin - `rx = NO_PIN` (allowed by the docs) silently
+    never transmits. Debug chips with a logic analyzer part + `wokwi-cli --vcd-file`. Still
+    text-only: MAVLink binary assertions (wait-serial matches text; use native tests instead).
+    Unused CLI options worth trying later: --heap-min-free (fail on low heap), --coverage-file.
   - **Runner always rebuilds the firmware** before packing the image (buildfs alone left a stale
     firmware.bin from a mutation-check build).
   - **One simulation at a time** on the free license: a running VS Code simulation makes
