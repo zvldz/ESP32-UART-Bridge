@@ -74,15 +74,23 @@ void webserver_init(Config* config, SystemState* state) {
         },
         nullptr,  // No file upload handler
         [](AsyncWebServerRequest *request, uint8_t *data, size_t len, size_t index, size_t total) {
-            // Body handler - accumulate JSON data
+            // Body handler - accumulate JSON data. `total` is the client's
+            // Content-Length: it is 0 for chunked transfer encoding and
+            // otherwise unbounded, so it must be validated before it sizes
+            // the buffer (the UI sends ~1.5 KB; 8 KB leaves ample margin)
+            static constexpr size_t MAX_SAVE_BODY = 8192;
             if (index == 0) {
-                // Allocate buffer for JSON (max 4KB should be plenty)
+                if (total == 0 || total > MAX_SAVE_BODY) {
+                    request->send(413, "application/json",
+                        "{\"status\":\"error\",\"message\":\"Request body missing Content-Length or too large\"}");
+                    return;  // No buffer: handleSaveJson answers 400 if it is still reached
+                }
                 request->_tempObject = malloc(total + 1);
                 if (!request->_tempObject) {
                     return;
                 }
             }
-            if (request->_tempObject) {
+            if (request->_tempObject && index + len <= total) {
                 memcpy(static_cast<char*>(request->_tempObject) + index, data, len);
                 if (index + len == total) {
                     static_cast<char*>(request->_tempObject)[total] = '\0';
