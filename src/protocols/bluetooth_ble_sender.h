@@ -124,16 +124,24 @@ public:
             return;
         }
 
-        // Send packet while holding lock
-        size_t sent = bluetoothBLE->write(item->packet.data, item->packet.size);
+        // Send the unsent remainder while holding lock. A packet longer than
+        // one notification can go out partially (mbuf pool exhausted); the
+        // sent part is already on the air, so the rest is continued from
+        // sendOffset - resending from the start would duplicate bytes
+        size_t remaining = item->packet.size - item->sendOffset;
+        size_t sent = bluetoothBLE->write(item->packet.data + item->sendOffset, remaining);
 
         if (sent > 0) {
-            resetBackoff();
             g_deviceStats.device5.txBytes.fetch_add(sent, std::memory_order_relaxed);
             g_deviceStats.lastGlobalActivity.store(millis(), std::memory_order_relaxed);
+            item->sendOffset += sent;
+        }
+
+        if (item->sendOffset >= item->packet.size) {
+            resetBackoff();
             commitPackets(1);
         } else {
-            applyBackoff();
+            applyBackoff();  // Stack out of buffers - continue on a later pass
         }
 
         xSemaphoreGive(queueMutex);
