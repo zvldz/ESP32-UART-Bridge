@@ -146,6 +146,15 @@ public:
             sendData = (const uint8_t*)buf;
         }
 
+        // Called from the bridge task: never block on USB. A frame that does
+        // not fit whole is skipped (a fresh one follows) - same policy as the
+        // queue path and the USB logger. Writing anyway would wait for a host
+        // that stopped reading (HWCDC up to 100 ms) and could tear the frame.
+        if (usbInterface->availableForWrite() < (int)sendSize) {
+            totalDropped++;
+            return 0;
+        }
+
         size_t sent = usbInterface->write(sendData, sendSize);
         if (sent > 0) {
             g_deviceStats.device2.txBytes.fetch_add(sent, std::memory_order_relaxed);
