@@ -173,6 +173,51 @@ void test_cap_defers_at_frame_boundary_S6_003() {
     TEST_ASSERT_EQUAL(5, rest.packets);
 }
 
+// Real ArduPilot traffic: 90 s of SITL quad telemetry (sysid 1, 37 message
+// types, MAVLink v2) recorded in a Mission Planner tlog, frames only
+static std::vector<uint8_t> load_sitl_stream() {
+    const char* candidates[] = {"test/native/data/sitl_quad_telemetry_90s.bin",
+                                "../data/sitl_quad_telemetry_90s.bin"};
+    for (const char* path : candidates) {
+        FILE* f = fopen(path, "rb");
+        if (!f) continue;
+        std::vector<uint8_t> v;
+        uint8_t chunk[4096];
+        size_t n;
+        while ((n = fread(chunk, 1, sizeof(chunk), f)) > 0) v.insert(v.end(), chunk, chunk + n);
+        fclose(f);
+        return v;
+    }
+    return {};
+}
+
+void test_real_ardupilot_stream_byte_exact() {
+    std::vector<uint8_t> in = load_sitl_stream();
+    if (in.empty()) TEST_IGNORE_MESSAGE("SITL stream data file not found");
+
+    // Feed in UART-FIFO-sized chunks (100 B) and run the parser exhaustively
+    // after each chunk, the way the telemetry flow drives it
+    std::vector<uint8_t> out;
+    size_t frames = 0;
+    for (size_t pos = 0; pos < in.size(); pos += 100) {
+        size_t n = std::min((size_t)100, in.size() - pos);
+        TEST_ASSERT_EQUAL(n, buf->write(&in[pos], n));
+        for (int guard = 0; guard < 20 && buf->available() > 0; guard++) {
+            ParseResult r = parser->parse(buf, millis());
+            for (size_t i = 0; i < r.count; i++)
+                out.insert(out.end(), r.packets[i].data, r.packets[i].data + r.packets[i].size);
+            frames += r.count;
+            buf->consume(r.bytesConsumed);
+            r.free();
+            if (r.bytesConsumed == 0) break;
+        }
+        test_advance_millis(1);
+    }
+    TEST_ASSERT_EQUAL(9957, frames);                    // Every frame recognised
+    TEST_ASSERT_EQUAL(in.size(), out.size());           // Nothing lost or added
+    TEST_ASSERT_TRUE(in == out);                        // Re-serialised byte-exact, in order
+}
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_single_heartbeat);
@@ -184,5 +229,6 @@ int main() {
     RUN_TEST(test_bulk_mode_on_param_burst_and_decay);
     RUN_TEST(test_dense_burst_of_small_frames_not_lost);
     RUN_TEST(test_cap_defers_at_frame_boundary_S6_003);
+    RUN_TEST(test_real_ardupilot_stream_byte_exact);
     return UNITY_END();
 }

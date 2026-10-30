@@ -62,7 +62,10 @@ test/wokwi/merged.bin
 test/wokwi/littlefs.bin
 test/wokwi/firmware.elf
 test/wokwi/smoke-serial.log
-data/
+/data/
 test/wokwi/run.log
 test/wokwi/diag_build.log
 test/wokwi/diagram.json
+
+# Native test fixtures are versioned (overrides the global *.bin rule)
+!test/native/data/*.bin
