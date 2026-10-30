@@ -186,7 +186,7 @@ The device supports two WiFi connection modes with configurable "At Boot" behavi
 - **Configuration**: Set networks via web interface (primary + 4 additional in collapsible section)
 - **Intelligent Connection Logic**:
   - Scans for configured networks every 15 seconds when not found
-  - Up to 5 password retries, then tries next SSID (if configured)
+  - Up to 5 attempts per network, then the next visible SSID; when all have used their attempts, a new round starts from the highest priority
   - Distinguishes between authentication failures and network unavailability
   - Unlimited reconnection attempts after successful initial connection
   - Automatic recovery from temporary network outages
@@ -233,9 +233,10 @@ The device implements intelligent connection management with different behaviors
 1. **Network Scanning**: Scans for configured SSID every 15 seconds
    - **LED**: Orange slow blink (2 second intervals)
    - Continues until network is found or mode is changed
-2. **Connection Attempts**: When network found, up to 5 password retries
+2. **Connection Attempts**: When network found, up to 5 attempts
    - **LED**: Orange slow blink continues during attempts
-   - On failure, tries next configured SSID (if available)
+   - On failure, tries the next visible configured SSID (if available)
+   - When every visible network has used its attempts, a new round starts from the highest priority
 3. **Success**: Connection established and IP address obtained
    - **LED**: Green solid (connected)
    - Device ready for remote access
@@ -243,6 +244,7 @@ The device implements intelligent connection management with different behaviors
    - **LED**: Red fast blink (500ms intervals)
    - **Recovery**: Requires device restart or mode change
    - Only occurs after trying all SSIDs (5 retries each)
+   - A network that has connected once since boot is never marked as wrong password
 
 #### Network Loss Recovery
 1. **Connection Monitoring**: Detects when established connection is lost

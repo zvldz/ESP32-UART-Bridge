@@ -7,6 +7,7 @@
 #include "diagnostics.h"
 #include "scheduler_tasks.h"
 #include "../web/web_interface.h"
+#include "wifi_network_select.h"
 
 // ESP-IDF headers
 #include "esp_wifi.h"
@@ -37,14 +38,14 @@ static unsigned long lastScanTime = 0;
 static unsigned long lastConnectAttempt = 0;
 static bool scanInProgress = false;
 static bool connectInProgress = false;
-static bool wasConnectedBefore = false;
 static bool targetNetworkFound = false;
 static int scanFailureCount = 0;
 
 // Multi-network support
 static int currentNetworkIndex = -1;                      // Which network we're trying (-1 = none)
 static bool networkAuthFailed[MAX_WIFI_NETWORKS] = {};    // Auth failed flags (session only)
-static int perNetworkRetryCount[MAX_WIFI_NETWORKS] = {};  // Retry count per network
+static int perNetworkRetryCount[MAX_WIFI_NETWORKS] = {};  // Consecutive failed attempts per network
+static bool networkProven[MAX_WIFI_NETWORKS] = {};        // Connected at least once (session only)
 
 // Internal state for client mode
 static String targetSSID;
@@ -67,6 +68,7 @@ void wifiResetAuthFlags() {
     for (int i = 0; i < MAX_WIFI_NETWORKS; i++) {
         networkAuthFailed[i] = false;
         perNetworkRetryCount[i] = 0;
+        networkProven[i] = false;
     }
     currentNetworkIndex = -1;
 }
@@ -260,8 +262,12 @@ static void wifi_event_handler(void* arg, esp_event_base_t event_base,
                                     currentNetworkIndex + 1, targetSSID.c_str(),
                                     perNetworkRetryCount[currentNetworkIndex]);
 
-                            // Check if this network has reached max retries for auth errors
-                            if (isAuthError && perNetworkRetryCount[currentNetworkIndex] >= WIFI_CLIENT_MAX_RETRIES) {
+                            // Check if this network has reached max retries for auth errors.
+                            // A network that has connected in this session has proven its
+                            // credentials: auth-class reasons there (handshake timeouts on a
+                            // weak link) never mark it - it keeps being retried in rotation
+                            if (isAuthError && !networkProven[currentNetworkIndex] &&
+                                perNetworkRetryCount[currentNetworkIndex] >= WIFI_CLIENT_MAX_RETRIES) {
                                 // Mark this network as auth failed
                                 networkAuthFailed[currentNetworkIndex] = true;
                                 log_msg(LOG_WARNING, "Network #%d '%s' marked as auth failed",
@@ -329,23 +335,21 @@ static void wifi_event_handler(void* arg, esp_event_base_t event_base,
                     esp_wifi_scan_get_ap_num(&networksFound);
                     log_msg(LOG_DEBUG, "WiFi scan complete, found %d networks", networksFound);
 
-                    // Find first available network from our list (by priority)
-                    int foundNetworkIndex = -1;
+                    // Mark which configured networks are in the scan results
+                    bool configured[MAX_WIFI_NETWORKS] = {};
+                    bool visible[MAX_WIFI_NETWORKS] = {};
                     if (networksFound > 0) {
                         wifi_ap_record_t* ap_records = static_cast<wifi_ap_record_t*>(malloc(networksFound * sizeof(wifi_ap_record_t)));
                         if (ap_records) {
                             esp_wifi_scan_get_ap_records(&networksFound, ap_records);
 
-                            // Check each configured network in priority order
-                            for (int cfgIdx = 0; cfgIdx < MAX_WIFI_NETWORKS && foundNetworkIndex < 0; cfgIdx++) {
+                            for (int cfgIdx = 0; cfgIdx < MAX_WIFI_NETWORKS; cfgIdx++) {
                                 if (config.wifi_networks[cfgIdx].ssid.isEmpty()) continue;
-                                if (networkAuthFailed[cfgIdx]) continue;  // Skip networks with auth failures
-
-                                // Check if this network is in scan results
+                                configured[cfgIdx] = true;
                                 for (int scanIdx = 0; scanIdx < networksFound; scanIdx++) {
                                     if (strcmp(reinterpret_cast<char*>(ap_records[scanIdx].ssid),
                                                config.wifi_networks[cfgIdx].ssid.c_str()) == 0) {
-                                        foundNetworkIndex = cfgIdx;
+                                        visible[cfgIdx] = true;
                                         break;
                                     }
                                 }
@@ -354,6 +358,11 @@ static void wifi_event_handler(void* arg, esp_event_base_t event_base,
                             free(ap_records);
                         }
                     }
+
+                    // Priority order, rotating past networks that used up their attempts
+                    int foundNetworkIndex = wifiSelectNetwork(configured, visible, networkAuthFailed,
+                                                              perNetworkRetryCount, MAX_WIFI_NETWORKS,
+                                                              WIFI_CLIENT_MAX_RETRIES);
 
                     if (foundNetworkIndex >= 0 && !connectInProgress &&
                         systemState.wifiClientState != CLIENT_WRONG_PASSWORD) {
@@ -445,8 +454,17 @@ static void wifi_event_handler(void* arg, esp_event_base_t event_base,
                     systemState.wifiClientConnected = true;
                     systemState.wifiRetryCount = 0;
                     scanFailureCount = 0;
-                    wasConnectedBefore = true;
                     targetNetworkFound = true;
+
+                    // A successful connection ends the rotation round: only
+                    // consecutive failures count, and the next outage starts
+                    // again from the highest-priority network
+                    for (int i = 0; i < MAX_WIFI_NETWORKS; i++) {
+                        perNetworkRetryCount[i] = 0;
+                    }
+                    if (currentNetworkIndex >= 0 && currentNetworkIndex < MAX_WIFI_NETWORKS) {
+                        networkProven[currentNetworkIndex] = true;
+                    }
                     connectInProgress = false;
 
                     // Set flag and IP to initialize mDNS outside of event handler
@@ -581,7 +599,6 @@ esp_err_t wifiStartClient() {
 
     // Reset multi-network state
     wifiResetAuthFlags();
-    wasConnectedBefore = false;
 
     // Use first network for initial config (will be updated on scan)
     targetSSID = config.wifi_networks[0].ssid;
