@@ -23,6 +23,18 @@ void test_advance_micros(uint32_t us);
 inline void delay(uint32_t ms) { test_advance_millis(ms); }
 inline void yield() {}
 
+// Minimal Print base (only declarations reference it, e.g. config_to_json_stream)
+class Print {
+public:
+    virtual ~Print() {}
+    virtual size_t write(uint8_t c) = 0;
+    virtual size_t write(const uint8_t* buf, size_t n) {
+        size_t i = 0;
+        while (i < n && write(buf[i])) i++;
+        return i;
+    }
+};
+
 // Minimal Arduino String on top of std::string (enough for log/diag signatures)
 class String : public std::string {
 public:
