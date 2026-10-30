@@ -32,6 +32,7 @@ static Task tDroppedDataStats(5000, TASK_FOREVER, nullptr);
 static Task tWiFiTimeout(WIFI_TIMEOUT, TASK_ONCE, nullptr);
 static Task tDnsProcess(150, TASK_FOREVER, nullptr);
 static Task tRebootDevice(TASK_IMMEDIATE, TASK_ONCE, nullptr);
+static Task tTestCrash(TASK_IMMEDIATE, TASK_ONCE, nullptr);
 static Task tUdpLoggerTask(100, TASK_FOREVER, nullptr);
 Task tLedMonitor(50, TASK_FOREVER, nullptr);  // 50ms interval for LED monitoring - exported for external control
 static Task tBroadcastUpdate(3000, TASK_FOREVER, nullptr);  // Update broadcast IP every 3s
@@ -88,6 +89,14 @@ void initializeScheduler() {
     tRebootDevice.set(TASK_IMMEDIATE, TASK_ONCE, []{
         log_msg(LOG_INFO, "Executing scheduled reboot");
         ESP.restart();
+    });
+
+    // Intentional crash for coredump testing (LoadProhibited exception)
+    tTestCrash.set(TASK_IMMEDIATE, TASK_ONCE, []{
+        log_msg(LOG_WARNING, "Executing test crash");
+        // cppcheck-suppress nullPointer
+        volatile int* null_ptr = nullptr;
+        *null_ptr = 42;
     });
 
     // LED activity monitor - blinks LEDs on data RX/TX in standalone mode
@@ -264,6 +273,7 @@ void initializeScheduler() {
     taskScheduler.addTask(tWiFiTimeout);
     taskScheduler.addTask(tDnsProcess);
     taskScheduler.addTask(tRebootDevice);
+    taskScheduler.addTask(tTestCrash);
     taskScheduler.addTask(tUdpLoggerTask);
     taskScheduler.addTask(tLedMonitor);
     taskScheduler.addTask(tBroadcastUpdate);
@@ -368,4 +378,9 @@ void scheduleReboot(unsigned long delayMs) {
 
     // Start reboot task with delay
     tRebootDevice.restartDelayed(delayMs);
+}
+
+void scheduleTestCrash(unsigned long delayMs) {
+    log_msg(LOG_WARNING, "Test crash scheduled in %lums", delayMs);
+    tTestCrash.restartDelayed(delayMs);
 }

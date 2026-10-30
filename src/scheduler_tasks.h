@@ -31,5 +31,7 @@ void resetWiFiTimeout();  // Reset timeout on web activity (Client mode)
 
 // Scheduled reboot
 void scheduleReboot(unsigned long delayMs = 3000);
+// Deferred like scheduleReboot so a web handler can return and its response go out
+void scheduleTestCrash(unsigned long delayMs);
 
 #endif // SCHEDULER_TASKS_H

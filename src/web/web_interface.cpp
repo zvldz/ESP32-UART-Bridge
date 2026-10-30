@@ -347,6 +347,6 @@ void handleNotFound(AsyncWebServerRequest *request) {
 void handleReboot(AsyncWebServerRequest *request) {
     log_msg(LOG_INFO, "Device reboot requested via web interface");
     request->send(200, "text/html", "<h1>Rebooting...</h1>");
-    vTaskDelay(pdMS_TO_TICKS(1000));
-    ESP.restart();
+    // The response goes out only after this handler returns
+    scheduleReboot(1000);
 }

@@ -961,13 +961,9 @@ void handleTestCrash(AsyncWebServerRequest *request) {
     log_msg(LOG_WARNING, "Test crash requested via web interface");
     request->send(200, "text/plain", "Triggering test crash in 2 seconds...\nDevice will reboot and crash log will be available after restart.");
 
-    // Give time for response to be sent
-    delay(2000);
-
-    // Trigger null pointer dereference (LoadProhibited exception)
-    // cppcheck-suppress nullPointer
-    volatile int* null_ptr = nullptr;
-    *null_ptr = 42;  // Intentional crash for coredump testing
+    // The response goes out only after this handler returns: crash later
+    // from the scheduler instead of blocking async_tcp here
+    scheduleTestCrash(2000);
 }
 
 // Export configuration as downloadable JSON file
@@ -1008,12 +1004,10 @@ void handleFactoryReset(AsyncWebServerRequest *request) {
 
     log_msg(LOG_INFO, "Configuration reset to factory defaults");
 
-    // Send response before reboot
+    // The response goes out only after this handler returns: reboot from
+    // the scheduler instead of restarting here
     sendJsonOk(request, "Factory reset complete");
-
-    // Schedule reboot
-    delay(500);
-    ESP.restart();
+    scheduleReboot(1000);
 }
 
 // Import configuration from uploaded JSON file
