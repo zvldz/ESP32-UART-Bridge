@@ -51,6 +51,18 @@ private:
         }
     }
 
+    // Sign prefix for fixed-point text output. Integer and fraction parts are
+    // printed from the magnitude, so values in (-1, 0) keep their '-' (a plain
+    // "x / scale" integer part is 0 there and the sign would be lost)
+    static const char* signPrefix(long long v) { return (v < 0) ? "-" : ""; }
+
+    // CRSF attitude (radians * 10000) to degrees * 10, rounded half away from zero:
+    // deg10 = v * (180 / pi) / 1000 = v * 0.0573
+    static int radX10000ToDeg10(int16_t v) {
+        long p = (long)v * 573L;
+        return (int)((p + (p < 0 ? -5000L : 5000L)) / 10000L);
+    }
+
     // Binary outputs: raw CRSF frames forwarded without conversion (no rate limiting)
     std::vector<PacketSender*> binaryOutputs;
 
@@ -141,10 +153,15 @@ private:
         uint16_t heading = (payload[10] << 8) | payload[11];
         int16_t alt = ((payload[12] << 8) | payload[13]) - 1000;
 
+        // Integer and fraction from the magnitude, sign printed separately:
+        // lat / 1e7 alone loses the '-' for coordinates in (-1, 0)
+        long long alat = (lat < 0) ? -(long long)lat : lat;
+        long long alon = (lon < 0) ? -(long long)lon : lon;
+
         int len = snprintf(textBuf, sizeof(textBuf),
-            "GPS %ld.%07ld,%ld.%07ld,%d.%d,%d.%02d,%d,%d\r\n",
-            (long)(lat / 10000000L), (long)(abs(lat) % 10000000L),
-            (long)(lon / 10000000L), (long)(abs(lon) % 10000000L),
+            "GPS %s%ld.%07ld,%s%ld.%07ld,%d.%d,%d.%02d,%d,%d\r\n",
+            signPrefix(lat), (long)(alat / 10000000LL), (long)(alat % 10000000LL),
+            signPrefix(lon), (long)(alon / 10000000LL), (long)(alon % 10000000LL),
             speed / 10, speed % 10,
             heading / 100, heading % 100,
             alt, payload[14]);
@@ -164,16 +181,15 @@ private:
         int16_t roll  = (int16_t)((payload[2] << 8) | payload[3]);
         int16_t yaw   = (int16_t)((payload[4] << 8) | payload[5]);
 
-        // Convert radians*10000 to degrees*10 (rad * 180/pi * 10000 ≈ 5729.6)
-        int pitchDeg10 = (int)(pitch * 573L / 1000);
-        int rollDeg10  = (int)(roll * 573L / 1000);
-        int yawDeg10   = (int)(yaw * 573L / 1000);
+        int pitchDeg10 = radX10000ToDeg10(pitch);
+        int rollDeg10  = radX10000ToDeg10(roll);
+        int yawDeg10   = radX10000ToDeg10(yaw);
 
         int len = snprintf(textBuf, sizeof(textBuf),
-            "ATT %d.%d,%d.%d,%d.%d\r\n",
-            pitchDeg10 / 10, abs(pitchDeg10) % 10,
-            rollDeg10 / 10, abs(rollDeg10) % 10,
-            yawDeg10 / 10, abs(yawDeg10) % 10);
+            "ATT %s%d.%d,%s%d.%d,%s%d.%d\r\n",
+            signPrefix(pitchDeg10), abs(pitchDeg10) / 10, abs(pitchDeg10) % 10,
+            signPrefix(rollDeg10),  abs(rollDeg10) / 10,  abs(rollDeg10) % 10,
+            signPrefix(yawDeg10),   abs(yawDeg10) / 10,   abs(yawDeg10) % 10);
 
         return (len > 0 && (size_t)len < sizeof(textBuf)) ? len : 0;
     }
@@ -209,9 +225,9 @@ private:
         int16_t varioCms = (int16_t)((payload[2] << 8) | payload[3]);
 
         int len = snprintf(textBuf, sizeof(textBuf),
-            "ALT %d.%d,%d.%02d\r\n",
-            altDm / 10, abs(altDm) % 10,
-            varioCms / 100, abs(varioCms) % 100);
+            "ALT %s%d.%d,%s%d.%02d\r\n",
+            signPrefix(altDm),    abs(altDm) / 10,     abs(altDm) % 10,
+            signPrefix(varioCms), abs(varioCms) / 100, abs(varioCms) % 100);
 
         return (len > 0 && (size_t)len < sizeof(textBuf)) ? len : 0;
     }
