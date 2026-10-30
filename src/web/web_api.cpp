@@ -1032,18 +1032,20 @@ void handleImportConfig(AsyncWebServerRequest *request) {
     // Create String from buffer for compatibility with existing config_load_from_json
     String jsonString(importData->ptr);
 
-    if (!config_load_from_json(&tempConfig, jsonString)) {
-        log_msg(LOG_ERROR, "Import failed: JSON parsing error");
-        heap_caps_free(importData->ptr);
-        delete importData;
-        sendJsonError(request, 400, "Invalid configuration file");
-        return;
-    }
+    bool parsed = config_load_from_json(&tempConfig, jsonString);
 
-    // Clean up PSRAM buffer
+    // Release the upload buffer on BOTH paths and clear the request's pointer:
+    // the library free()s a non-null _tempObject in the request destructor,
+    // so leaving it set after delete would be a double free
     heap_caps_free(importData->ptr);
     delete importData;
     request->_tempObject = nullptr;
+
+    if (!parsed) {
+        log_msg(LOG_ERROR, "Import failed: JSON parsing error");
+        sendJsonError(request, 400, "Invalid configuration file");
+        return;
+    }
 
     // Persist the imported configuration WITHOUT touching the live config:
     // other tasks read the global Config concurrently (bridge core, logging,
