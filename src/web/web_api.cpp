@@ -424,19 +424,25 @@ void handleSaveJson(AsyncWebServerRequest *request) {
         return;
     }
 
+    // Apply the request to a copy: validation below may still reject it, and
+    // the live config must stay untouched either way - other tasks read it
+    // concurrently and reassigning its String members frees buffers under
+    // them. The copy is written to flash; the device loads it on the reboot.
+    Config cfg = config;
     bool configChanged = false;
+    bool wifiNetworksChanged = false;
 
     // UART settings
-    if (doc.containsKey("baudrate") && doc["baudrate"] != config.baudrate) {
-        config.baudrate = doc["baudrate"];
+    if (doc.containsKey("baudrate") && doc["baudrate"] != cfg.baudrate) {
+        cfg.baudrate = doc["baudrate"];
         configChanged = true;
-        log_msg(LOG_INFO, "UART baudrate: %u", config.baudrate);
+        log_msg(LOG_INFO, "UART baudrate: %u", cfg.baudrate);
     }
 
     if (doc.containsKey("databits")) {
         uart_word_length_t newWordLength = string_to_word_length(doc["databits"]);
-        if (newWordLength != config.databits) {
-            config.databits = newWordLength;
+        if (newWordLength != cfg.databits) {
+            cfg.databits = newWordLength;
             configChanged = true;
             log_msg(LOG_INFO, "UART data bits: %d", (int)doc["databits"]);
         }
@@ -445,8 +451,8 @@ void handleSaveJson(AsyncWebServerRequest *request) {
     if (doc.containsKey("parity")) {
         const char* parityStr = doc["parity"];
         uart_parity_t newParity = string_to_parity(parityStr);
-        if (newParity != config.parity) {
-            config.parity = newParity;
+        if (newParity != cfg.parity) {
+            cfg.parity = newParity;
             configChanged = true;
             log_msg(LOG_INFO, "UART parity: %s", parityStr);
         }
@@ -454,8 +460,8 @@ void handleSaveJson(AsyncWebServerRequest *request) {
 
     if (doc.containsKey("stopbits")) {
         uart_stop_bits_t newStopBits = string_to_stop_bits(doc["stopbits"]);
-        if (newStopBits != config.stopbits) {
-            config.stopbits = newStopBits;
+        if (newStopBits != cfg.stopbits) {
+            cfg.stopbits = newStopBits;
             configChanged = true;
             log_msg(LOG_INFO, "UART stop bits: %d", (int)doc["stopbits"]);
         }
@@ -463,8 +469,8 @@ void handleSaveJson(AsyncWebServerRequest *request) {
 
     if (doc.containsKey("flowcontrol")) {
         bool newFlowcontrol = doc["flowcontrol"];
-        if (newFlowcontrol != config.flowcontrol) {
-            config.flowcontrol = newFlowcontrol;
+        if (newFlowcontrol != cfg.flowcontrol) {
+            cfg.flowcontrol = newFlowcontrol;
             configChanged = true;
             log_msg(LOG_INFO, "Flow control %s", newFlowcontrol ? "enabled" : "disabled");
         }
@@ -472,8 +478,8 @@ void handleSaveJson(AsyncWebServerRequest *request) {
 
     if (doc.containsKey("uart1InvertRx")) {
         bool newInvert = doc["uart1InvertRx"];
-        if (newInvert != config.uart1InvertRx) {
-            config.uart1InvertRx = newInvert;
+        if (newInvert != cfg.uart1InvertRx) {
+            cfg.uart1InvertRx = newInvert;
             configChanged = true;
             log_msg(LOG_INFO, "UART1 RX inversion %s", newInvert ? "enabled" : "disabled");
         }
@@ -495,8 +501,8 @@ void handleSaveJson(AsyncWebServerRequest *request) {
         }
         #endif
 
-        if (newMode != config.usb_mode) {
-            config.usb_mode = newMode;
+        if (newMode != cfg.usb_mode) {
+            cfg.usb_mode = newMode;
             configChanged = true;
             log_msg(LOG_INFO, "USB mode: %s", newMode == USB_MODE_HOST ? "host" : "device");
         }
@@ -505,8 +511,8 @@ void handleSaveJson(AsyncWebServerRequest *request) {
     // Device roles
     if (doc.containsKey("device1_role")) {
         int role = doc["device1_role"];
-        if (role >= D1_UART1 && role <= D1_CRSF_IN && role != config.device1.role) {
-            config.device1.role = role;
+        if (role >= D1_UART1 && role <= D1_CRSF_IN && role != cfg.device1.role) {
+            cfg.device1.role = role;
             configChanged = true;
             log_msg(LOG_INFO, "Device 1 role: %d", role);
         }
@@ -514,8 +520,8 @@ void handleSaveJson(AsyncWebServerRequest *request) {
 
     if (doc.containsKey("device2_role")) {
         int role = doc["device2_role"];
-        if (role >= D2_NONE && role <= D2_USB_CRSF_BRIDGE && role != config.device2.role) {
-            config.device2.role = role;
+        if (role >= D2_NONE && role <= D2_USB_CRSF_BRIDGE && role != cfg.device2.role) {
+            cfg.device2.role = role;
             configChanged = true;
             log_msg(LOG_INFO, "Device 2 role: %d", role);
         }
@@ -523,8 +529,8 @@ void handleSaveJson(AsyncWebServerRequest *request) {
 
     if (doc.containsKey("device2_out_rate")) {
         int rate = doc["device2_out_rate"];
-        if (rate >= 10 && rate <= 70 && rate != config.device2.outRate) {
-            config.device2.outRate = rate;
+        if (rate >= 10 && rate <= 70 && rate != cfg.device2.outRate) {
+            cfg.device2.outRate = rate;
             configChanged = true;
             log_msg(LOG_INFO, "Device 2 output rate: %d Hz", rate);
         }
@@ -532,8 +538,8 @@ void handleSaveJson(AsyncWebServerRequest *request) {
 
     if (doc.containsKey("device2_crsf_filter")) {
         uint8_t filter = doc["device2_crsf_filter"];
-        if ((filter & ~CRSF_FILTER_ALL) == 0 && filter != config.device2.crsfFilter) {
-            config.device2.crsfFilter = filter;
+        if ((filter & ~CRSF_FILTER_ALL) == 0 && filter != cfg.device2.crsfFilter) {
+            cfg.device2.crsfFilter = filter;
             configChanged = true;
             log_msg(LOG_INFO, "Device 2 CRSF filter: 0x%02X", filter);
         }
@@ -541,8 +547,8 @@ void handleSaveJson(AsyncWebServerRequest *request) {
 
     if (doc.containsKey("device2_sbus_format")) {
         uint8_t fmt = doc["device2_sbus_format"];
-        if (fmt <= 2 && fmt != config.device2.sbusOutputFormat) {
-            config.device2.sbusOutputFormat = fmt;
+        if (fmt <= 2 && fmt != cfg.device2.sbusOutputFormat) {
+            cfg.device2.sbusOutputFormat = fmt;
             configChanged = true;
             log_msg(LOG_INFO, "Device 2 SBUS format: %d", fmt);
         }
@@ -550,8 +556,8 @@ void handleSaveJson(AsyncWebServerRequest *request) {
 
     if (doc.containsKey("device3_role")) {
         int role = doc["device3_role"];
-        if (role >= D3_NONE && role <= D3_CRSF_BRIDGE && role != config.device3.role) {
-            config.device3.role = role;
+        if (role >= D3_NONE && role <= D3_CRSF_BRIDGE && role != cfg.device3.role) {
+            cfg.device3.role = role;
             configChanged = true;
             log_msg(LOG_INFO, "Device 3 role: %d", role);
         }
@@ -559,8 +565,8 @@ void handleSaveJson(AsyncWebServerRequest *request) {
 
     if (doc.containsKey("device3_sbus_format")) {
         uint8_t fmt = doc["device3_sbus_format"];
-        if (fmt <= 2 && fmt != config.device3.sbusOutputFormat) {
-            config.device3.sbusOutputFormat = fmt;
+        if (fmt <= 2 && fmt != cfg.device3.sbusOutputFormat) {
+            cfg.device3.sbusOutputFormat = fmt;
             configChanged = true;
             log_msg(LOG_INFO, "Device 3 SBUS format: %d", fmt);
         }
@@ -568,8 +574,8 @@ void handleSaveJson(AsyncWebServerRequest *request) {
 
     if (doc.containsKey("device3_out_rate")) {
         int rate = doc["device3_out_rate"];
-        if (rate >= 10 && rate <= 70 && rate != config.device3.outRate) {
-            config.device3.outRate = rate;
+        if (rate >= 10 && rate <= 70 && rate != cfg.device3.outRate) {
+            cfg.device3.outRate = rate;
             configChanged = true;
             log_msg(LOG_INFO, "Device 3 output rate: %d Hz", rate);
         }
@@ -577,8 +583,8 @@ void handleSaveJson(AsyncWebServerRequest *request) {
 
     if (doc.containsKey("device4_role")) {
         int role = doc["device4_role"];
-        if (role >= D4_NONE && role <= D4_CRSF_TEXT && role != config.device4.role) {
-            config.device4.role = role;
+        if (role >= D4_NONE && role <= D4_CRSF_TEXT && role != cfg.device4.role) {
+            cfg.device4.role = role;
             configChanged = true;
             log_msg(LOG_INFO, "Device 4 role: %d", role);
         }
@@ -586,8 +592,8 @@ void handleSaveJson(AsyncWebServerRequest *request) {
 
     if (doc.containsKey("device4_sbus_format")) {
         uint8_t fmt = doc["device4_sbus_format"];
-        if (fmt <= 2 && fmt != config.device4_config.sbusOutputFormat) {
-            config.device4_config.sbusOutputFormat = fmt;
+        if (fmt <= 2 && fmt != cfg.device4_config.sbusOutputFormat) {
+            cfg.device4_config.sbusOutputFormat = fmt;
             configChanged = true;
             log_msg(LOG_INFO, "Device 4 SBUS format: %d", fmt);
         }
@@ -596,9 +602,9 @@ void handleSaveJson(AsyncWebServerRequest *request) {
     // Device 4 network config
     if (doc.containsKey("device4_target_ip")) {
         const char* ip = doc["device4_target_ip"];
-        if (strcmp(ip, config.device4_config.target_ip) != 0) {
-            strncpy(config.device4_config.target_ip, ip, IP_BUFFER_SIZE);
-            config.device4_config.target_ip[IP_BUFFER_SIZE] = '\0';
+        if (strcmp(ip, cfg.device4_config.target_ip) != 0) {
+            strncpy(cfg.device4_config.target_ip, ip, IP_BUFFER_SIZE);
+            cfg.device4_config.target_ip[IP_BUFFER_SIZE] = '\0';
             configChanged = true;
             log_msg(LOG_INFO, "Device 4 target IP: %s", ip);
         }
@@ -606,8 +612,8 @@ void handleSaveJson(AsyncWebServerRequest *request) {
 
     if (doc.containsKey("device4_port")) {
         uint16_t port = doc["device4_port"];
-        if (port != config.device4_config.port) {
-            config.device4_config.port = port;
+        if (port != cfg.device4_config.port) {
+            cfg.device4_config.port = port;
             configChanged = true;
             log_msg(LOG_INFO, "Device 4 port: %u", port);
         }
@@ -615,8 +621,8 @@ void handleSaveJson(AsyncWebServerRequest *request) {
 
     if (doc.containsKey("device4_auto_broadcast")) {
         bool newVal = doc["device4_auto_broadcast"];
-        if (newVal != config.device4_config.auto_broadcast) {
-            config.device4_config.auto_broadcast = newVal;
+        if (newVal != cfg.device4_config.auto_broadcast) {
+            cfg.device4_config.auto_broadcast = newVal;
             configChanged = true;
             log_msg(LOG_INFO, "Device 4 auto broadcast: %s", newVal ? "enabled" : "disabled");
         }
@@ -624,8 +630,8 @@ void handleSaveJson(AsyncWebServerRequest *request) {
 
     if (doc.containsKey("device4_udp_timeout")) {
         uint16_t timeout = doc["device4_udp_timeout"];
-        if (timeout >= 100 && timeout <= 5000 && timeout != config.device4_config.udpSourceTimeout) {
-            config.device4_config.udpSourceTimeout = timeout;
+        if (timeout >= 100 && timeout <= 5000 && timeout != cfg.device4_config.udpSourceTimeout) {
+            cfg.device4_config.udpSourceTimeout = timeout;
             configChanged = true;
             log_msg(LOG_INFO, "Device 4 UDP timeout: %u ms", timeout);
         }
@@ -633,8 +639,8 @@ void handleSaveJson(AsyncWebServerRequest *request) {
 
     if (doc.containsKey("device4_out_rate")) {
         uint8_t rate = doc["device4_out_rate"];
-        if (rate >= 10 && rate <= 70 && rate != config.device4_config.udpSendRate) {
-            config.device4_config.udpSendRate = rate;
+        if (rate >= 10 && rate <= 70 && rate != cfg.device4_config.udpSendRate) {
+            cfg.device4_config.udpSendRate = rate;
             configChanged = true;
             log_msg(LOG_INFO, "Device 4 send rate: %u Hz", rate);
         }
@@ -642,8 +648,8 @@ void handleSaveJson(AsyncWebServerRequest *request) {
 
     if (doc.containsKey("device4_crsf_filter")) {
         uint8_t filter = doc["device4_crsf_filter"];
-        if ((filter & ~CRSF_FILTER_ALL) == 0 && filter != config.device4_config.crsfFilter) {
-            config.device4_config.crsfFilter = filter;
+        if ((filter & ~CRSF_FILTER_ALL) == 0 && filter != cfg.device4_config.crsfFilter) {
+            cfg.device4_config.crsfFilter = filter;
             configChanged = true;
             log_msg(LOG_INFO, "Device 4 CRSF filter: 0x%02X", filter);
         }
@@ -652,8 +658,8 @@ void handleSaveJson(AsyncWebServerRequest *request) {
 #if defined(MINIKIT_BT_ENABLED) || defined(BLE_ENABLED)
     if (doc.containsKey("device5_role")) {
         int role = doc["device5_role"];
-        if (role >= D5_NONE && role <= D5_BT_CRSF_TEXT && role != config.device5_config.role) {
-            config.device5_config.role = role;
+        if (role >= D5_NONE && role <= D5_BT_CRSF_TEXT && role != cfg.device5_config.role) {
+            cfg.device5_config.role = role;
             configChanged = true;
             log_msg(LOG_INFO, "Device 5 role: %d", role);
         }
@@ -661,8 +667,8 @@ void handleSaveJson(AsyncWebServerRequest *request) {
 
     if (doc.containsKey("bt_send_rate")) {
         int rate = doc["bt_send_rate"];
-        if (rate >= 10 && rate <= 70 && rate != config.device5_config.btSendRate) {
-            config.device5_config.btSendRate = rate;
+        if (rate >= 10 && rate <= 70 && rate != cfg.device5_config.btSendRate) {
+            cfg.device5_config.btSendRate = rate;
             configChanged = true;
             log_msg(LOG_INFO, "BT send rate: %d Hz", rate);
         }
@@ -670,8 +676,8 @@ void handleSaveJson(AsyncWebServerRequest *request) {
 
     if (doc.containsKey("device5_crsf_filter")) {
         uint8_t filter = doc["device5_crsf_filter"];
-        if ((filter & ~CRSF_FILTER_ALL) == 0 && filter != config.device5_config.crsfFilter) {
-            config.device5_config.crsfFilter = filter;
+        if ((filter & ~CRSF_FILTER_ALL) == 0 && filter != cfg.device5_config.crsfFilter) {
+            cfg.device5_config.crsfFilter = filter;
             configChanged = true;
             log_msg(LOG_INFO, "Device 5 CRSF filter: 0x%02X", filter);
         }
@@ -679,7 +685,7 @@ void handleSaveJson(AsyncWebServerRequest *request) {
 #endif
 
     // Validate SBUS configuration
-    if (!validateSbusConfig(config)) {
+    if (!validateSbusConfig(cfg)) {
         sendJsonError(request, 400, "Invalid SBUS configuration. Check device roles.");
         return;
     }
@@ -687,8 +693,8 @@ void handleSaveJson(AsyncWebServerRequest *request) {
     // Log levels
     if (doc.containsKey("log_level_web")) {
         int level = doc["log_level_web"];
-        if (level >= LOG_OFF && level <= LOG_DEBUG && level != config.log_level_web) {
-            config.log_level_web = (LogLevel)level;
+        if (level >= LOG_OFF && level <= LOG_DEBUG && level != cfg.log_level_web) {
+            cfg.log_level_web = (LogLevel)level;
             configChanged = true;
             log_msg(LOG_INFO, "Web log level: %s", getLogLevelName((LogLevel)level));
         }
@@ -696,8 +702,8 @@ void handleSaveJson(AsyncWebServerRequest *request) {
 
     if (doc.containsKey("log_level_uart")) {
         int level = doc["log_level_uart"];
-        if (level >= LOG_OFF && level <= LOG_DEBUG && level != config.log_level_uart) {
-            config.log_level_uart = (LogLevel)level;
+        if (level >= LOG_OFF && level <= LOG_DEBUG && level != cfg.log_level_uart) {
+            cfg.log_level_uart = (LogLevel)level;
             configChanged = true;
             log_msg(LOG_INFO, "UART log level: %s", getLogLevelName((LogLevel)level));
         }
@@ -705,8 +711,8 @@ void handleSaveJson(AsyncWebServerRequest *request) {
 
     if (doc.containsKey("log_level_network")) {
         int level = doc["log_level_network"];
-        if (level >= LOG_OFF && level <= LOG_DEBUG && level != config.log_level_network) {
-            config.log_level_network = (LogLevel)level;
+        if (level >= LOG_OFF && level <= LOG_DEBUG && level != cfg.log_level_network) {
+            cfg.log_level_network = (LogLevel)level;
             configChanged = true;
             log_msg(LOG_INFO, "Network log level: %s", getLogLevelName((LogLevel)level));
         }
@@ -715,12 +721,12 @@ void handleSaveJson(AsyncWebServerRequest *request) {
     // Protocol optimization
     if (doc.containsKey("protocol_optimization")) {
         uint8_t newProtocol = doc["protocol_optimization"];
-        if (newProtocol != config.protocolOptimization) {
-            config.protocolOptimization = newProtocol;
+        if (newProtocol != cfg.protocolOptimization) {
+            cfg.protocolOptimization = newProtocol;
             configChanged = true;
             log_msg(LOG_INFO, "Protocol optimization: %d", newProtocol);
             // Takes effect after the reboot this save schedules: the pipeline
-            // is rebuilt at boot from the saved config. It must NOT be swapped
+            // is rebuilt at boot from the saved cfg. It must NOT be swapped
             // here - this runs on async_tcp while uartBridgeTask executes the
             // pipeline and senderTask holds its own copy of the pointer
         }
@@ -728,8 +734,8 @@ void handleSaveJson(AsyncWebServerRequest *request) {
 
     if (doc.containsKey("udp_batching")) {
         bool newVal = doc["udp_batching"];
-        if (newVal != config.udpBatchingEnabled) {
-            config.udpBatchingEnabled = newVal;
+        if (newVal != cfg.udpBatchingEnabled) {
+            cfg.udpBatchingEnabled = newVal;
             configChanged = true;
             log_msg(LOG_INFO, "UDP batching: %s", newVal ? "enabled" : "disabled");
         }
@@ -737,8 +743,8 @@ void handleSaveJson(AsyncWebServerRequest *request) {
 
     if (doc.containsKey("mavlink_routing")) {
         bool newVal = doc["mavlink_routing"];
-        if (newVal != config.mavlinkRouting) {
-            config.mavlinkRouting = newVal;
+        if (newVal != cfg.mavlinkRouting) {
+            cfg.mavlinkRouting = newVal;
             configChanged = true;
             log_msg(LOG_INFO, "MAVLink routing: %s", newVal ? "enabled" : "disabled");
         }
@@ -747,8 +753,8 @@ void handleSaveJson(AsyncWebServerRequest *request) {
     // WiFi settings
     if (doc.containsKey("ssid")) {
         String newSSID = doc["ssid"].as<String>();
-        if (newSSID.length() > 0 && newSSID != config.ssid) {
-            config.ssid = newSSID;
+        if (newSSID.length() > 0 && newSSID != cfg.ssid) {
+            cfg.ssid = newSSID;
             configChanged = true;
             log_msg(LOG_INFO, "WiFi SSID: %s", newSSID.c_str());
         }
@@ -756,8 +762,8 @@ void handleSaveJson(AsyncWebServerRequest *request) {
 
     if (doc.containsKey("password")) {
         String newPassword = doc["password"].as<String>();
-        if (newPassword.length() >= 8 && newPassword != config.password) {
-            config.password = newPassword;
+        if (newPassword.length() >= 8 && newPassword != cfg.password) {
+            cfg.password = newPassword;
             configChanged = true;
             log_msg(LOG_INFO, "WiFi password updated");
         }
@@ -765,8 +771,8 @@ void handleSaveJson(AsyncWebServerRequest *request) {
 
     if (doc.containsKey("wifi_ap_mode")) {
         int newVal = doc["wifi_ap_mode"];
-        if (newVal >= WIFI_AP_DISABLED && newVal <= WIFI_AP_ALWAYS_ON && newVal != config.wifi_ap_mode) {
-            config.wifi_ap_mode = (WifiApMode)newVal;
+        if (newVal >= WIFI_AP_DISABLED && newVal <= WIFI_AP_ALWAYS_ON && newVal != cfg.wifi_ap_mode) {
+            cfg.wifi_ap_mode = (WifiApMode)newVal;
             configChanged = true;
             const char* modeNames[] = {"Disabled", "Temporary", "Always On"};
             log_msg(LOG_INFO, "WiFi AP mode: %s", modeNames[newVal]);
@@ -775,8 +781,8 @@ void handleSaveJson(AsyncWebServerRequest *request) {
 
     if (doc.containsKey("wifi_mode")) {
         int mode = doc["wifi_mode"];
-        if (mode >= BRIDGE_WIFI_MODE_AP && mode <= BRIDGE_WIFI_MODE_CLIENT && mode != config.wifi_mode) {
-            config.wifi_mode = (BridgeWiFiMode)mode;
+        if (mode >= BRIDGE_WIFI_MODE_AP && mode <= BRIDGE_WIFI_MODE_CLIENT && mode != cfg.wifi_mode) {
+            cfg.wifi_mode = (BridgeWiFiMode)mode;
             configChanged = true;
             log_msg(LOG_INFO, "WiFi mode: %s", mode == BRIDGE_WIFI_MODE_AP ? "AP" : "Client");
         }
@@ -785,7 +791,6 @@ void handleSaveJson(AsyncWebServerRequest *request) {
     // WiFi networks array
     if (doc.containsKey("wifi_networks")) {
         JsonArray networks = doc["wifi_networks"];
-        bool wifiNetworksChanged = false;
 
         for (int i = 0; i < MAX_WIFI_NETWORKS && i < (int)networks.size(); i++) {
             JsonObject net = networks[i];
@@ -795,13 +800,13 @@ void handleSaveJson(AsyncWebServerRequest *request) {
                 newSSID.trim();
 
                 // Validate primary network in Client mode
-                if (i == 0 && config.wifi_mode == BRIDGE_WIFI_MODE_CLIENT && newSSID.isEmpty()) {
+                if (i == 0 && cfg.wifi_mode == BRIDGE_WIFI_MODE_CLIENT && newSSID.isEmpty()) {
                     sendJsonError(request, 400, "Primary network SSID cannot be empty");
                     return;
                 }
 
-                if (newSSID != config.wifi_networks[i].ssid) {
-                    config.wifi_networks[i].ssid = newSSID;
+                if (newSSID != cfg.wifi_networks[i].ssid) {
+                    cfg.wifi_networks[i].ssid = newSSID;
                     wifiNetworksChanged = true;
                 }
             }
@@ -812,8 +817,8 @@ void handleSaveJson(AsyncWebServerRequest *request) {
                     sendJsonError(request, 400, "WiFi password must be at least 8 characters or empty");
                     return;
                 }
-                if (newPassword != config.wifi_networks[i].password) {
-                    config.wifi_networks[i].password = newPassword;
+                if (newPassword != cfg.wifi_networks[i].password) {
+                    cfg.wifi_networks[i].password = newPassword;
                     wifiNetworksChanged = true;
                 }
             }
@@ -821,7 +826,6 @@ void handleSaveJson(AsyncWebServerRequest *request) {
 
         if (wifiNetworksChanged) {
             configChanged = true;
-            wifiResetAuthFlags();
             log_msg(LOG_INFO, "WiFi networks updated");
         }
     }
@@ -833,8 +837,8 @@ void handleSaveJson(AsyncWebServerRequest *request) {
             sendJsonError(request, 400, "WiFi TX Power must be between 8 and 80");
             return;
         }
-        if (newTxPower != config.wifi_tx_power) {
-            config.wifi_tx_power = newTxPower;
+        if (newTxPower != cfg.wifi_tx_power) {
+            cfg.wifi_tx_power = newTxPower;
             configChanged = true;
             log_msg(LOG_INFO, "WiFi TX Power: %d", newTxPower);
         }
@@ -847,8 +851,8 @@ void handleSaveJson(AsyncWebServerRequest *request) {
             sendJsonError(request, 400, "WiFi AP Channel must be between 1 and 13");
             return;
         }
-        if (newChannel != config.wifi_ap_channel) {
-            config.wifi_ap_channel = newChannel;
+        if (newChannel != cfg.wifi_ap_channel) {
+            cfg.wifi_ap_channel = newChannel;
             configChanged = true;
             log_msg(LOG_INFO, "WiFi AP Channel: %d", newChannel);
         }
@@ -878,8 +882,8 @@ void handleSaveJson(AsyncWebServerRequest *request) {
             return;
         }
 
-        if (newHostname != config.mdns_hostname) {
-            config.mdns_hostname = newHostname;
+        if (newHostname != cfg.mdns_hostname) {
+            cfg.mdns_hostname = newHostname;
             configChanged = true;
             log_msg(LOG_INFO, "mDNS hostname: %s", newHostname.c_str());
         }
@@ -888,10 +892,13 @@ void handleSaveJson(AsyncWebServerRequest *request) {
     if (configChanged) {
         // A failed save (flash full / write error - config_save restores the
         // backup) must not be reported as success or trigger the reboot
-        if (!config_save(&config)) {
+        if (!config_save(&cfg)) {
             log_msg(LOG_ERROR, "Save failed: could not write configuration");
             sendJsonError(request, 500, "Failed to save configuration");
             return;
+        }
+        if (wifiNetworksChanged) {
+            wifiResetAuthFlags();
         }
         cancelWiFiTimeout();
 
