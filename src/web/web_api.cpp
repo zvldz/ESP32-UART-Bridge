@@ -1021,15 +1021,40 @@ void handleFactoryReset(AsyncWebServerRequest *request) {
 }
 
 // Import configuration from uploaded JSON file
+// Release the upload state and clear the request's pointer: the library
+// free()s a non-null _tempObject in the request destructor
+static void releaseImportData(AsyncWebServerRequest *request) {
+    ImportData* importData = static_cast<ImportData*>(request->_tempObject);
+    if (!importData) return;
+    if (importData->ptr) heap_caps_free(importData->ptr);
+    free(importData);
+    request->_tempObject = nullptr;
+}
+
 void handleImportConfig(AsyncWebServerRequest *request) {
-    // Check if file data was uploaded
-    if (!request->_tempObject) {
-        log_msg(LOG_ERROR, "Import failed: No file uploaded");
-        sendJsonError(request, 400, "No file uploaded");
+    ImportData* importData = static_cast<ImportData*>(request->_tempObject);
+
+    // Upload problems recorded by the upload handler, answered once here
+    const char* uploadError = nullptr;
+    int uploadStatus = 400;
+    if (!importData) {
+        uploadError = "No file uploaded";
+    } else if (importData->allocFailed) {
+        uploadError = "Memory allocation failed";
+        uploadStatus = 507;
+    } else if (importData->tooLarge) {
+        uploadError = "Config too large";
+        uploadStatus = 413;
+    } else if (!importData->complete || !importData->ptr) {
+        uploadError = "Incomplete upload";
+    }
+    if (uploadError) {
+        log_msg(LOG_ERROR, "Import failed: %s", uploadError);
+        releaseImportData(request);
+        sendJsonError(request, uploadStatus, uploadError);
         return;
     }
 
-    ImportData* importData = static_cast<ImportData*>(request->_tempObject);
     log_msg(LOG_INFO, "Configuration import requested, content length: %zu", importData->len);
 
     // Log first 100 characters for debugging (safe for display)
@@ -1048,12 +1073,8 @@ void handleImportConfig(AsyncWebServerRequest *request) {
 
     bool parsed = config_load_from_json(&tempConfig, jsonString);
 
-    // Release the upload buffer on BOTH paths and clear the request's pointer:
-    // the library free()s a non-null _tempObject in the request destructor,
-    // so leaving it set after delete would be a double free
-    heap_caps_free(importData->ptr);
-    delete importData;
-    request->_tempObject = nullptr;
+    // Release the upload buffer on BOTH paths
+    releaseImportData(request);
 
     if (!parsed) {
         log_msg(LOG_ERROR, "Import failed: JSON parsing error");

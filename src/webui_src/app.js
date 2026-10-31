@@ -2215,7 +2215,9 @@ document.addEventListener('alpine:init', () => {
             formData.append('config', file);
 
             fetch('/config/import', { method: 'POST', body: formData })
-                .then(r => r.ok ? r.json() : Promise.reject(new Error('Import failed')))
+                .then(r => r.ok ? r.json() : r.json()
+                    .catch(() => ({}))
+                    .then(data => Promise.reject(new Error(data.message || `HTTP ${r.status}`))))
                 .then(data => {
                     if (data.status === 'ok') {
                         this.importStatus = data.message + ' Please refresh the page.';

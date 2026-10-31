@@ -117,63 +117,58 @@ void webserver_init(Config* config, SystemState* state) {
             handleImportConfig(request);
         },
         [](AsyncWebServerRequest *request, const String& filename, size_t index, uint8_t *data, size_t len, bool final) {
-            // Handle file upload data with PSRAM buffer
-            static char* g_importBuf = nullptr;
-            static size_t g_importLen = 0;
+            // Per-request upload state; errors are only recorded here and
+            // answered once by handleImportConfig() (each send() would replace
+            // the previous, still unsent response)
+            ImportData* importData = static_cast<ImportData*>(request->_tempObject);
 
-            if (index == 0) {
-                // Clean up any previous buffer
-                if (g_importBuf) {
-                    free(g_importBuf);
-                    g_importBuf = nullptr;
-                }
+            if (index == 0 && !importData) {
+                importData = static_cast<ImportData*>(calloc(1, sizeof(ImportData)));
+                if (!importData) return;  // Completion reports "No file uploaded"
+                request->_tempObject = importData;
 
-                // Try PSRAM first, fallback to internal RAM
-                g_importBuf = static_cast<char*>(heap_caps_malloc(MAX_IMPORT + 1, MALLOC_CAP_SPIRAM));
-                if (!g_importBuf) {
-                    // PSRAM not available (e.g., MiniKit), try internal RAM
-                    g_importBuf = static_cast<char*>(malloc(MAX_IMPORT + 1));
+                // An aborted upload never reaches the completion handler:
+                // release the buffer here, the library frees the struct
+                request->onDisconnect([request]() {
+                    ImportData* d = static_cast<ImportData*>(request->_tempObject);
+                    if (d && d->ptr) {
+                        heap_caps_free(d->ptr);
+                        d->ptr = nullptr;
+                    }
+                });
+
+                // Try PSRAM first, fallback to internal RAM (e.g., MiniKit)
+                importData->ptr = static_cast<char*>(heap_caps_malloc(MAX_IMPORT + 1, MALLOC_CAP_SPIRAM));
+                if (!importData->ptr) {
+                    importData->ptr = static_cast<char*>(malloc(MAX_IMPORT + 1));
                 }
-                if (!g_importBuf) {
-                    request->send(507, "application/json", "{\"status\":\"error\",\"message\":\"Memory allocation failed\"}");
+                if (!importData->ptr) {
+                    importData->allocFailed = true;
                     return;
                 }
-                g_importLen = 0;
             }
 
-            if (!g_importBuf) {
-                request->send(500, "application/json", "{\"status\":\"error\",\"message\":\"import buffer not initialized\"}");
-                return;
-            }
+            if (!importData || !importData->ptr) return;  // Failed earlier, reported at completion
 
             // ASCII filter and bounds check
-            for (size_t i = 0; i < len && g_importLen < MAX_IMPORT; i++) {
+            for (size_t i = 0; i < len && importData->len < MAX_IMPORT; i++) {
                 char c = (char)data[i];
                 if (c >= ASCII_PRINTABLE_THRESHOLD || c == '\n' || c == '\r' || c == '\t') {
-                    g_importBuf[g_importLen++] = c;
+                    importData->ptr[importData->len++] = c;
                 }
             }
 
             // Hard limit check
-            if (g_importLen >= MAX_IMPORT) {
-                free(g_importBuf);
-                g_importBuf = nullptr;
-                request->send(413, "application/json", "{\"status\":\"error\",\"message\":\"config too large\"}");
+            if (importData->len >= MAX_IMPORT) {
+                heap_caps_free(importData->ptr);
+                importData->ptr = nullptr;
+                importData->tooLarge = true;
                 return;
             }
 
             if (final) {
-                // Null-terminate and pass to handler
-                g_importBuf[g_importLen] = '\0';
-
-                ImportData* importData = new ImportData;
-                importData->ptr = g_importBuf;
-                importData->len = g_importLen;
-                request->_tempObject = importData;
-
-                // Reset static variables (buffer ownership transferred)
-                g_importBuf = nullptr;
-                g_importLen = 0;
+                importData->ptr[importData->len] = '\0';
+                importData->complete = true;
             }
         }
     );

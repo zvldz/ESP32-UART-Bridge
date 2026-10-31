@@ -12,10 +12,15 @@
 #define ASCII_PRINTABLE_THRESHOLD   32
 #define MAX_IMPORT                  (32 * 1024)  // 32 KiB limit for config import
 
-// Structure for passing PSRAM import data
+// Config import upload state, kept in the request's _tempObject. The library
+// free()s _tempObject with the request, so it is allocated with calloc();
+// the buffer itself is released by the import handlers
 struct ImportData {
-    char* ptr;
+    char* ptr;          // MAX_IMPORT + 1 buffer (PSRAM if available)
     size_t len;
+    bool complete;      // Final chunk received
+    bool tooLarge;      // Exceeded MAX_IMPORT (buffer already released)
+    bool allocFailed;   // Buffer could not be allocated
 };
 
 // Web server interface
