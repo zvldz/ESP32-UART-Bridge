@@ -128,6 +128,11 @@ static void setWifiCredentials(wifi_config_t* config, bool isAP, const String& s
     char* passPtr = isAP ? reinterpret_cast<char*>(config->ap.password) : reinterpret_cast<char*>(config->sta.password);
     strncpy(ssidPtr, ssid.c_str(), WIFI_SSID_MAX_LEN);
     strncpy(passPtr, password.c_str(), WIFI_PASSWORD_MAX_LEN);
+    if (isAP) {
+        // A 32-character SSID fills the field without a terminator: give the
+        // length explicitly instead of letting the driver strlen() it
+        config->ap.ssid_len = (uint8_t)min((size_t)ssid.length(), (size_t)WIFI_SSID_MAX_LEN);
+    }
 }
 
 // Generate unique device hostname (lowercase, DNS-compatible)

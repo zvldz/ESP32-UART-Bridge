@@ -385,15 +385,16 @@ bool UsbHost::findCDCInterface(const usb_config_desc_t* config_desc) {
 
   log_msg(LOG_DEBUG, "USB Host: Searching for CDC interface");
 
-  for (int offset = 0; offset < config_desc->wTotalLength; offset += descriptor_length, descriptor_ptr += descriptor_length) {
+  for (int offset = 0; offset + 2 <= config_desc->wTotalLength; offset += descriptor_length, descriptor_ptr += descriptor_length) {
     descriptor_length = descriptor_ptr[0];
-    if (descriptor_length == 0) {
+    // A descriptor must fit in the configuration (malformed device otherwise)
+    if (descriptor_length < 2 || offset + descriptor_length > config_desc->wTotalLength) {
       break;
     }
 
     uint8_t descriptor_type = descriptor_ptr[1];
 
-    if (descriptor_type == USB_B_DESCRIPTOR_TYPE_INTERFACE) {
+    if (descriptor_type == USB_B_DESCRIPTOR_TYPE_INTERFACE && descriptor_length >= 9) {
       uint8_t interface_number = descriptor_ptr[2];
       uint8_t interface_class = descriptor_ptr[5];
 
@@ -422,15 +423,15 @@ bool UsbHost::findBulkEndpoints(const usb_config_desc_t* config_desc, const uint
   bulk_in_endpoint = 0;
   bulk_out_endpoint = 0;
 
-  while (offset < config_desc->wTotalLength) {
+  while (offset + 2 <= config_desc->wTotalLength) {
     uint8_t descriptor_length = descriptor_ptr[0];
-    if (descriptor_length == 0) {
+    if (descriptor_length < 2 || offset + descriptor_length > config_desc->wTotalLength) {
       break;
     }
 
     uint8_t descriptor_type = descriptor_ptr[1];
 
-    if (descriptor_type == USB_B_DESCRIPTOR_TYPE_ENDPOINT) {
+    if (descriptor_type == USB_B_DESCRIPTOR_TYPE_ENDPOINT && descriptor_length >= 7) {
       uint8_t endpoint_address = descriptor_ptr[2];
       uint8_t endpoint_attributes = descriptor_ptr[3];
 

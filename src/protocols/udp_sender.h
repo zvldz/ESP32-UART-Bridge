@@ -386,7 +386,8 @@ public:
     
     void processSendQueue(bool bulkMode = false) override {
         // Queue is shared with the bridge task (enqueue) - hold the lock for
-        // the whole pass (UDP writes are non-blocking)
+        // the whole pass. UDP writes (AsyncUDP::writeTo) wait for the tcpip
+        // thread, so enqueue on the bridge task may wait up to the lock timeout
         QueueLock lock(queueMutex, pdMS_TO_TICKS(5));
         if (!lock.locked()) return;  // Try again next cycle
 

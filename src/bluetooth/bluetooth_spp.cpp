@@ -214,7 +214,7 @@ bool BluetoothSPP::init(const char* name, const char* pin) {
     ret = esp_spp_register_callback(spp_callback);
     if (ret != ESP_OK) {
         log_msg(LOG_ERROR, "SPP callback register failed: %s", esp_err_to_name(ret));
-        end();
+        releaseStack();
         return false;
     }
 
@@ -227,13 +227,22 @@ bool BluetoothSPP::init(const char* name, const char* pin) {
     ret = esp_spp_enhanced_init(&spp_cfg);
     if (ret != ESP_OK) {
         log_msg(LOG_ERROR, "SPP init failed: %s", esp_err_to_name(ret));
-        end();
+        releaseStack();
         return false;
     }
 
     initialized = true;
     log_msg(LOG_INFO, "Bluetooth SPP started: %s (PIN: %s)", deviceName, pinCode);
     return true;
+}
+
+// Undo Bluedroid + controller bring-up after a failed init (end() returns
+// early there because initialized is still false)
+void BluetoothSPP::releaseStack() {
+    esp_bluedroid_disable();
+    esp_bluedroid_deinit();
+    esp_bt_controller_disable();
+    esp_bt_controller_deinit();
 }
 
 void BluetoothSPP::end() {

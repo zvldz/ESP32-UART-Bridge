@@ -36,6 +36,8 @@ private:
     // Device info
     char deviceName[32];
 
+    void releaseStack();  // Tear down Bluedroid + controller after a failed init
+
 public:
     // PIN code - public for GAP callback access
     char pinCode[17];
