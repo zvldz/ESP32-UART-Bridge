@@ -90,6 +90,17 @@ void test_wrong_password_network_never_picked() {
     TEST_ASSERT_EQUAL(MAX, retries[0]);      // Marked network untouched
 }
 
+void test_hidden_network_rotation_S5_034() {
+    // A hidden network is passed in as visible (the scan never shows it by
+    // name): it is tried in priority order and, when absent, rotates out
+    // after its attempts like any failing network
+    net(0, true);                            // Hidden #1, empty scan
+    net(1, true);                            // Visible #2
+    TEST_ASSERT_EQUAL(0, pick());
+    retries[0] = MAX;                        // Absent: attempts used up
+    TEST_ASSERT_EQUAL(1, pick());
+}
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_priority_order);
@@ -99,5 +110,6 @@ int main() {
     RUN_TEST(test_all_exhausted_starts_new_round_S5_032);
     RUN_TEST(test_single_network_retried_forever_S5_032);
     RUN_TEST(test_wrong_password_network_never_picked);
+    RUN_TEST(test_hidden_network_rotation_S5_034);
     return UNITY_END();
 }

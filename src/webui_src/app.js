@@ -18,6 +18,7 @@ const TRACKED_FIELDS = [
     'wifiNetwork0Ssid', 'wifiNetwork0Pass', 'wifiNetwork1Ssid', 'wifiNetwork1Pass',
     'wifiNetwork2Ssid', 'wifiNetwork2Pass', 'wifiNetwork3Ssid', 'wifiNetwork3Pass',
     'wifiNetwork4Ssid', 'wifiNetwork4Pass',
+    'wifiNetwork0Hidden', 'wifiNetwork1Hidden', 'wifiNetwork2Hidden', 'wifiNetwork3Hidden', 'wifiNetwork4Hidden',
     'protocolOptimization', 'mavlinkRouting', 'sbusTimingKeeper',
     'device4TargetIP', 'device4TargetPort', 'device4SbusFormat',
     'device4AutoBroadcast', 'device4UdpTimeout', 'udpBatching',
@@ -96,6 +97,11 @@ document.addEventListener('alpine:init', () => {
         wifiNetwork3Pass: '',
         wifiNetwork4Ssid: '',
         wifiNetwork4Pass: '',
+        wifiNetwork0Hidden: false,
+        wifiNetwork1Hidden: false,
+        wifiNetwork2Hidden: false,
+        wifiNetwork3Hidden: false,
+        wifiNetwork4Hidden: false,
 
         // Protocol
         protocolOptimization: '0',
@@ -987,6 +993,9 @@ document.addEventListener('alpine:init', () => {
                 this.wifiNetwork3Pass = networks[3]?.password || '';
                 this.wifiNetwork4Ssid = networks[4]?.ssid || '';
                 this.wifiNetwork4Pass = networks[4]?.password || '';
+                for (let i = 0; i < 5; i++) {
+                    this[`wifiNetwork${i}Hidden`] = networks[i]?.hidden ?? false;
+                }
 
                 // Protocol (convert to string for x-model select compatibility)
                 this.protocolOptimization = String(data.protocolOptimization ?? 0);
@@ -1096,11 +1105,11 @@ document.addEventListener('alpine:init', () => {
 
                 // WiFi networks (client mode)
                 wifi_networks: [
-                    { ssid: this.wifiNetwork0Ssid, password: this.wifiNetwork0Pass },
-                    { ssid: this.wifiNetwork1Ssid, password: this.wifiNetwork1Pass },
-                    { ssid: this.wifiNetwork2Ssid, password: this.wifiNetwork2Pass },
-                    { ssid: this.wifiNetwork3Ssid, password: this.wifiNetwork3Pass },
-                    { ssid: this.wifiNetwork4Ssid, password: this.wifiNetwork4Pass }
+                    { ssid: this.wifiNetwork0Ssid, password: this.wifiNetwork0Pass, hidden: this.wifiNetwork0Hidden },
+                    { ssid: this.wifiNetwork1Ssid, password: this.wifiNetwork1Pass, hidden: this.wifiNetwork1Hidden },
+                    { ssid: this.wifiNetwork2Ssid, password: this.wifiNetwork2Pass, hidden: this.wifiNetwork2Hidden },
+                    { ssid: this.wifiNetwork3Ssid, password: this.wifiNetwork3Pass, hidden: this.wifiNetwork3Hidden },
+                    { ssid: this.wifiNetwork4Ssid, password: this.wifiNetwork4Pass, hidden: this.wifiNetwork4Hidden }
                 ],
 
                 // Protocol

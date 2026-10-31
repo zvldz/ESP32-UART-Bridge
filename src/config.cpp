@@ -123,6 +123,7 @@ void config_init(Config* config) {
     for (int i = 0; i < MAX_WIFI_NETWORKS; i++) {
         config->wifi_networks[i].ssid = "";
         config->wifi_networks[i].password = "";
+        config->wifi_networks[i].hidden = false;
     }
     config->wifi_tx_power = DEFAULT_WIFI_TX_POWER;
     config->wifi_ap_channel = 1;  // Default AP channel
@@ -178,6 +179,7 @@ void config_reset_wifi(Config* config) {
     for (int i = 0; i < MAX_WIFI_NETWORKS; i++) {
         config->wifi_networks[i].ssid = "";
         config->wifi_networks[i].password = "";
+        config->wifi_networks[i].hidden = false;
     }
     config->mdns_hostname = "";  // Empty = auto-generate on startup
     config->wifi_tx_power = DEFAULT_WIFI_TX_POWER;
@@ -337,20 +339,24 @@ bool config_load_from_json(Config* config, const String& jsonString, uint16_t* f
                 if (i >= MAX_WIFI_NETWORKS) break;
                 config->wifi_networks[i].ssid = net["ssid"] | "";
                 config->wifi_networks[i].password = net["password"] | "";
+                config->wifi_networks[i].hidden = net["hidden"] | false;  // Absent in older configs
                 i++;
             }
             // Clear remaining slots
             for (; i < MAX_WIFI_NETWORKS; i++) {
                 config->wifi_networks[i].ssid = "";
                 config->wifi_networks[i].password = "";
+                config->wifi_networks[i].hidden = false;
             }
         } else {
             // Migration from old format: client_ssid/client_password → networks[0]
             config->wifi_networks[0].ssid = doc["wifi"]["client_ssid"] | "";
             config->wifi_networks[0].password = doc["wifi"]["client_password"] | "";
+            config->wifi_networks[0].hidden = false;
             for (int i = 1; i < MAX_WIFI_NETWORKS; i++) {
                 config->wifi_networks[i].ssid = "";
                 config->wifi_networks[i].password = "";
+                config->wifi_networks[i].hidden = false;
             }
         }
 
@@ -523,6 +529,9 @@ static void populateConfigExportJson(JsonDocument& doc, const Config* config) {
             JsonObject net = networks.add<JsonObject>();
             net["ssid"] = config->wifi_networks[i].ssid;
             net["password"] = config->wifi_networks[i].password;
+            if (config->wifi_networks[i].hidden) {
+                net["hidden"] = true;  // Written only when set (keeps the file small)
+            }
         }
     }
     doc["wifi"]["tx_power"] = config->wifi_tx_power;

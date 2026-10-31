@@ -149,6 +149,7 @@ struct Device5Config {
 struct WiFiNetwork {
     String ssid;
     String password;
+    bool hidden = false;  // SSID not broadcast: try to connect without a scan hit
 };
 
 

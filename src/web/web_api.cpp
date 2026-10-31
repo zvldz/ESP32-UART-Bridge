@@ -162,6 +162,7 @@ static void populateApiConfig(JsonDocument& doc) {
         JsonObject net = networks.add<JsonObject>();
         net["ssid"] = config.wifi_networks[i].ssid;
         net["password"] = config.wifi_networks[i].password;
+        net["hidden"] = config.wifi_networks[i].hidden;
     }
 
     // USB mode
@@ -820,6 +821,14 @@ void handleSaveJson(AsyncWebServerRequest *request) {
                 }
                 if (newPassword != cfg.wifi_networks[i].password) {
                     cfg.wifi_networks[i].password = newPassword;
+                    wifiNetworksChanged = true;
+                }
+            }
+
+            if (net["hidden"].is<bool>()) {
+                bool newHidden = net["hidden"];
+                if (newHidden != cfg.wifi_networks[i].hidden) {
+                    cfg.wifi_networks[i].hidden = newHidden;
                     wifiNetworksChanged = true;
                 }
             }

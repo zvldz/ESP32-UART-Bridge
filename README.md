@@ -190,6 +190,10 @@ The device supports two WiFi connection modes with configurable "At Boot" behavi
   - Distinguishes between authentication failures and network unavailability
   - Unlimited reconnection attempts after successful initial connection
   - Automatic recovery from temporary network outages
+- **Hidden Networks**: Tick "Hidden network" for an SSID that is not broadcast
+  - A hidden network never appears in a scan: the device tries it directly in its priority turn
+  - If it is out of range, its attempts fail quickly and the next network gets its turn
+  - Untick it for normal networks: they are tried only when the scan sees them
 
 ### WiFi "At Boot" Options
 

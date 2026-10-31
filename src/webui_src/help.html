@@ -53,7 +53,8 @@
                     - Connects to existing WiFi networks (up to 5 with priority)<br>
                     - Remote access using assigned IP or mDNS hostname<br>
                     - Automatic fallback to next network on connection failure<br>
-                    - <strong>Smart Connection:</strong> Scans every 15s, 5 password retries then tries next SSID (if configured)<br>
+                    - <strong>Smart Connection:</strong> Scans every 15s, 5 attempts per network then the next visible SSID; when all are used up, a new round from the highest priority<br>
+                    - <strong>Hidden networks:</strong> tick "Hidden network" for an SSID that is not broadcast - it is tried directly in its priority turn (a scan never shows it)<br>
                     - Unlimited reconnection after successful initial connection<br><br>
                     <strong>WiFi "At Boot" Options:</strong><br>
                     - <strong>Disabled:</strong> WiFi off at startup (activate via triple-click)<br>

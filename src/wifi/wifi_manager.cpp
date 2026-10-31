@@ -335,17 +335,23 @@ static void wifi_event_handler(void* arg, esp_event_base_t event_base,
                     esp_wifi_scan_get_ap_num(&networksFound);
                     log_msg(LOG_DEBUG, "WiFi scan complete, found %d networks", networksFound);
 
-                    // Mark which configured networks are in the scan results
+                    // Mark which configured networks are in the scan results. A hidden
+                    // network never appears there by name: it counts as visible and is
+                    // tried directly (esp_wifi_connect probes for its SSID)
                     bool configured[MAX_WIFI_NETWORKS] = {};
                     bool visible[MAX_WIFI_NETWORKS] = {};
+                    for (int cfgIdx = 0; cfgIdx < MAX_WIFI_NETWORKS; cfgIdx++) {
+                        if (config.wifi_networks[cfgIdx].ssid.isEmpty()) continue;
+                        configured[cfgIdx] = true;
+                        visible[cfgIdx] = config.wifi_networks[cfgIdx].hidden;
+                    }
                     if (networksFound > 0) {
                         wifi_ap_record_t* ap_records = static_cast<wifi_ap_record_t*>(malloc(networksFound * sizeof(wifi_ap_record_t)));
                         if (ap_records) {
                             esp_wifi_scan_get_ap_records(&networksFound, ap_records);
 
                             for (int cfgIdx = 0; cfgIdx < MAX_WIFI_NETWORKS; cfgIdx++) {
-                                if (config.wifi_networks[cfgIdx].ssid.isEmpty()) continue;
-                                configured[cfgIdx] = true;
+                                if (!configured[cfgIdx] || visible[cfgIdx]) continue;
                                 for (int scanIdx = 0; scanIdx < networksFound; scanIdx++) {
                                     if (strcmp(reinterpret_cast<char*>(ap_records[scanIdx].ssid),
                                                config.wifi_networks[cfgIdx].ssid.c_str()) == 0) {
