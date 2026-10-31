@@ -100,7 +100,12 @@ void UsbHost::init() {
     log_msg(LOG_INFO, "USB Host: Initialized");
 }
 
-// Shutdown USB Host interface
+// Shutdown USB Host interface - NOT a safe runtime shutdown: it closes the
+// device without the client handle, deletes the host task wherever it is in
+// its event loop and uninstalls the driver with the device open. Only reached
+// from the destructor, and the UsbHost instance lives until reboot. A real
+// stop would need: signal the task to exit and wait, release the interface,
+// close the device with client_handle, deregister, then uninstall
 void UsbHost::end() {
     log_msg(LOG_INFO, "USB Host: Shutting down...");
 
