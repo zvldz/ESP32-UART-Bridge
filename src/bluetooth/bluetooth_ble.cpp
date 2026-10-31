@@ -330,9 +330,6 @@ bool BluetoothBLE::init(const char* name) {
     nimble_port_freertos_init(ble_host_task);
     log_msg(LOG_DEBUG, "BLE: nimble_port_freertos_init done");
 
-    // Store TX handle for notifications (from C file)
-    txAttrHandle = g_nus_tx_attr_handle;
-
     initialized = true;
     log_msg(LOG_INFO, "BLE: init() completed");
 
@@ -400,6 +397,10 @@ void BluetoothBLE::onRxData(const uint8_t* data, size_t len) {
 }
 
 size_t BluetoothBLE::write(const uint8_t* data, size_t len) {
+    // The TX attribute handle is assigned by ble_gatts_start() on the NimBLE
+    // host task: read it here rather than copying it once in init(), which
+    // would race the host task if it ever ran in parallel (another core)
+    uint16_t txAttrHandle = g_nus_tx_attr_handle;
     if (!initialized || !connected || txAttrHandle == 0) return 0;
 
     // Chunk to the MTU negotiated for this connection: NimBLE silently

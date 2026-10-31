@@ -25,7 +25,7 @@ void test_logs_clear();
 static std::vector<uint8_t> g_air;
 static int g_notifyBudget = 1000;
 
-BluetoothBLE::BluetoothBLE() { connected = true; initialized = true; txAttrHandle = 1; }
+BluetoothBLE::BluetoothBLE() { connected = true; initialized = true; }
 BluetoothBLE::~BluetoothBLE() {}
 
 size_t BluetoothBLE::write(const uint8_t* data, size_t len) {
