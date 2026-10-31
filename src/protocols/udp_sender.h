@@ -231,6 +231,11 @@ public:
         }
 
         // --- SBUS-specific path: format conversion + batching ---
+        // The atomicBatch* / sbusBatch* state is used here on the bridge task
+        // WITHOUT a lock. That is safe only because processSendQueue() never
+        // runs for a sender fed this way (ProtocolPipeline::processSenders skips
+        // D4_SBUS_UDP_TX). A role that feeds SBUS frames here AND gets queue
+        // processing needs that skip or a lock around this state
         const uint8_t* sendData = data;
         size_t sendSize = size;
 
@@ -395,7 +400,9 @@ public:
             }
 
             // Reset batch buffers for slow path only (MAVLink/Log)
-            // NOTE: Do NOT reset atomicBatchPackets here - it's used by sendDirect() fast path
+            // NOTE: Do NOT reset atomicBatchPackets here - it's used by sendDirect() fast path.
+            // This runs on the sender task; it never meets the SBUS fast path
+            // only because processSenders() skips SBUS UDP senders (see sendDirect)
             atomicBatchSize = 0;
             rawBatchSize = 0;
             atomicBatchStartMs = 0;
