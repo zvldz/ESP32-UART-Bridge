@@ -14,6 +14,20 @@
 #define UART_BAUDRATE_MIN 300
 #define UART_BAUDRATE_MAX 5000000
 
+// Device hostname rule (mDNS name, AP SSID, BT name, export filename):
+// empty (= auto-generate) or 1-63 of a-z A-Z 0-9 '-', not starting or ending with '-'
+inline bool hostname_is_valid(const char* s, size_t len) {
+    if (len == 0) return true;
+    if (len > 63 || s[0] == '-' || s[len - 1] == '-') return false;
+    for (size_t i = 0; i < len; i++) {
+        char c = s[i];
+        if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-')) {
+            return false;
+        }
+    }
+    return true;
+}
+
 inline uint8_t clamp_u8(const char* name, int v, int lo, int hi, int def) {
     if (v < lo || v > hi) {
         log_msg(LOG_WARNING, "Config: %s=%d out of range [%d..%d], using %d", name, v, lo, hi, def);

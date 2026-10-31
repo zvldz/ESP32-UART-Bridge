@@ -366,6 +366,13 @@ bool config_load_from_json(Config* config, const String& jsonString, uint16_t* f
         // 0 = auto (resolved to channel 1 at AP start)
         config->wifi_ap_channel = clamp_u8("wifi.ap_channel", doc["wifi"]["ap_channel"] | 1, 0, 13, 1);
         config->mdns_hostname = doc["wifi"]["mdns_hostname"] | "";
+        // Same rule as /save: an imported or hand-edited name feeds the mDNS
+        // name, AP SSID, BT name and the export file header
+        if (!hostname_is_valid(config->mdns_hostname.c_str(), config->mdns_hostname.length())) {
+            log_msg(LOG_WARNING, "Config: invalid mdns_hostname '%s', using auto-generated name",
+                    config->mdns_hostname.c_str());
+            config->mdns_hostname = "";
+        }
 
         // Safety check: AP SSID should not match any client network
         // (could happen due to config corruption or old migration bugs)

@@ -93,6 +93,21 @@ void test_baudrate_and_protocol_read_sites_S5_012() {
     TEST_ASSERT_EQUAL_UINT8(4, clamp_u8("protocol.optimization", doc["pok"] | 0, 0, 4, 0));
 }
 
+void test_hostname_rule_S5_019() {
+    TEST_ASSERT_TRUE(hostname_is_valid("", 0));                   // Empty = auto-generate
+    TEST_ASSERT_TRUE(hostname_is_valid("esp-bridge-A1", 13));
+    TEST_ASSERT_FALSE(hostname_is_valid("-esp", 4));
+    TEST_ASSERT_FALSE(hostname_is_valid("esp-", 4));
+    TEST_ASSERT_FALSE(hostname_is_valid("esp bridge", 10));
+    TEST_ASSERT_FALSE(hostname_is_valid("a\"b", 3));             // Would break Content-Disposition
+    TEST_ASSERT_FALSE(hostname_is_valid("a\r\nX: y", 7));       // Header injection
+    char longName[65];
+    memset(longName, 'a', 64);
+    longName[64] = 0;
+    TEST_ASSERT_TRUE(hostname_is_valid(longName, 63));
+    TEST_ASSERT_FALSE(hostname_is_valid(longName, 64));
+}
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_clamp_u8_passes_valid_values);
@@ -103,5 +118,6 @@ int main() {
     RUN_TEST(test_read_site_pattern_on_missing_keys);
     RUN_TEST(test_read_site_pattern_on_wrong_type);
     RUN_TEST(test_baudrate_and_protocol_read_sites_S5_012);
+    RUN_TEST(test_hostname_rule_S5_019);
     return UNITY_END();
 }

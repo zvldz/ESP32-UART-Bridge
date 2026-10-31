@@ -150,7 +150,8 @@ void webserver_init(Config* config, SystemState* state) {
 
             if (!importData || !importData->ptr) return;  // Failed earlier, reported at completion
 
-            // ASCII filter and bounds check
+            // Strip control characters (except tab / CR / LF) and bound the size.
+            // char is unsigned on Xtensa: bytes >= 0x80 (UTF-8) pass the check
             for (size_t i = 0; i < len && importData->len < MAX_IMPORT; i++) {
                 char c = (char)data[i];
                 if (c >= ASCII_PRINTABLE_THRESHOLD || c == '\n' || c == '\r' || c == '\t') {

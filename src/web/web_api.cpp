@@ -910,20 +910,7 @@ void handleSaveJson(AsyncWebServerRequest *request) {
         newHostname.trim();
 
         // Validate hostname (case-insensitive per RFC 1123)
-        bool valid = newHostname.length() <= 63;
-        if (valid && newHostname.length() > 0) {
-            if (newHostname.charAt(0) == '-' || newHostname.charAt(newHostname.length() - 1) == '-') {
-                valid = false;
-            }
-            for (size_t i = 0; i < newHostname.length() && valid; i++) {
-                char c = newHostname.charAt(i);
-                if (!((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-')) {
-                    valid = false;
-                }
-            }
-        }
-
-        if (!valid) {
+        if (!hostname_is_valid(newHostname.c_str(), newHostname.length())) {
             sendJsonError(request, 400, "Invalid hostname: use a-z, A-Z, 0-9, - only, max 63 chars");
             return;
         }
