@@ -292,6 +292,12 @@ void terminal_ws_poll() {
     terminalWs->cleanupClients();
     if (terminalWs->count() == 0) return;
 
+    // A full client queue would discard the chunk after it was taken from the
+    // ring (gaps in the view and in binary recordings): leave the data in the
+    // ring until the clients catch up; only a lag beyond the whole ring drops
+    // the oldest bytes (TerminalBuffer::write)
+    if (!terminalWs->availableForWriteAll()) return;
+
     TerminalBuffer* termBuf = TerminalBuffer::getInstance();
     size_t avail = termBuf->available();
     if (avail == 0) return;
