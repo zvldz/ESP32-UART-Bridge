@@ -364,8 +364,11 @@ void cancelWiFiTimeout() {
 }
 
 void resetWiFiTimeout() {
-    // Restart timeout on web activity (browser polling keeps WiFi alive)
-    if (config.wifi_ap_mode == WIFI_AP_TEMPORARY) {
+    // Restart timeout on activity (Client mode: web polling, IP obtained) for
+    // any temporary network - boot-time Temporary and button / quick-reset
+    // activated alike; startWiFiTimeout() picks the duration
+    extern SystemState systemState;
+    if (systemState.isTemporaryNetwork) {
         startWiFiTimeout();
     }
 }

@@ -195,7 +195,7 @@ The device supports two WiFi connection modes with configurable "At Boot" behavi
 
 **Disabled**
 - WiFi does not start automatically at boot
-- Activate via triple-click BOOT button when needed
+- Activate via triple-click BOOT button when needed (MiniKit: triple RESET)
 - Returns to standalone mode after timeout or manual disable
 
 **Temporary (Default)**
@@ -212,6 +212,9 @@ The device supports two WiFi connection modes with configurable "At Boot" behavi
 - **From Standalone**: Activates saved WiFi mode (AP or Client)
 - **From WiFi Client**: Forces temporary AP mode for reconfiguration
 - Useful when can't access current network or need to change settings
+- WiFi activated this way (or by MiniKit triple RESET) is always temporary: it auto-disables after
+  20 minutes without activity (AP: no clients connected, Client: no web access); 5 minutes when
+  "At Boot" is Temporary
 
 ### Mode Switching
 - **Standalone → Network**: Triple-click BOOT button (uses saved WiFi mode)

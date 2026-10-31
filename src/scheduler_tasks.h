@@ -27,7 +27,7 @@ void disableNetworkTasks();           // Disable network-only tasks before WiFi 
 // WiFi timeout control
 void startWiFiTimeout();
 void cancelWiFiTimeout();
-void resetWiFiTimeout();  // Reset timeout on web activity (Client mode)
+void resetWiFiTimeout();  // Restart the timeout of a temporary network (Client-mode activity)
 
 // Scheduled reboot
 void scheduleReboot(unsigned long delayMs = 3000);

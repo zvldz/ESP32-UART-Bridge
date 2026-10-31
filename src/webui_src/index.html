@@ -820,7 +820,7 @@
                             <div style="display: flex; align-items: center; gap: 8px;">
                                 <label for="wifi_ap_mode" style="margin: 0; white-space: nowrap;">At Boot:</label>
                                 <select name="wifi_ap_mode" id="wifi_ap_mode" x-model="$store.app.wifiApMode"
-                                        title="Disabled: WiFi only via button. Temporary: WiFi on for 5 min then off. Always On: WiFi always active.">
+                                        title="Disabled: WiFi only via button. Temporary: WiFi on at boot, off after 5 min without clients (AP) or web access (Client). Always On: WiFi always active.">
                                     <option value="0">Disabled</option>
                                     <option value="1">Temporary (5 min)</option>
                                     <option value="2">Always On</option>

@@ -428,8 +428,9 @@ static void wifi_event_handler(void* arg, esp_event_base_t event_base,
                             event->mac[0], event->mac[1], event->mac[2],
                             event->mac[3], event->mac[4], event->mac[5]);
 
-                    // Restart auto-disable timer if no clients left (TEMPORARY mode)
-                    if (config.wifi_ap_mode == WIFI_AP_TEMPORARY) {
+                    // Restart auto-disable timer if no clients left (any temporary
+                    // network: connecting a client cancelled it unconditionally)
+                    if (systemState.isTemporaryNetwork) {
                         wifi_sta_list_t sta_list;
                         esp_wifi_ap_get_sta_list(&sta_list);
                         if (sta_list.num == 0) {

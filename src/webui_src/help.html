@@ -57,13 +57,14 @@
                     - Unlimited reconnection after successful initial connection<br><br>
                     <strong>WiFi "At Boot" Options:</strong><br>
                     - <strong>Disabled:</strong> WiFi off at startup (activate via triple-click)<br>
-                    - <strong>Temporary:</strong> WiFi starts, auto-disables after 5 min if no activity<br>
+                    - <strong>Temporary:</strong> WiFi starts, auto-disables after 5 min if no activity (AP: no clients, Client: no web access)<br>
                     - <strong>Always On:</strong> WiFi remains active indefinitely
                 </div>
                 <div class="warning">
                     <strong>💡 WiFi Mode Tips:</strong><br>
                     - <strong>LED Indicators:</strong> Blue (AP), Orange blink (Client searching), Green solid (connected), Red blink (wrong password)<br>
                     - <strong>Triple-click logic:</strong> Standalone→saved mode, Client→temporary AP<br>
+                    - <strong>Button-activated WiFi</strong> (triple-click / MiniKit triple RESET) is temporary: off after 20 min without activity (5 min if "At Boot" is Temporary)<br>
                     - <strong>Recovery:</strong> Hold BOOT 5s to reset (S3), or Factory Reset via web UI (MiniKit)<br>
                     - <strong>Remote access:</strong> Use "Always On" boot mode for always-on connectivity
                 </div>
@@ -378,7 +379,7 @@
                     <li><strong>Device Settings:</strong> Configure UART protocol and baud rate on your device</li>
                     <li><strong>Bridge Settings:</strong> Use this web interface to configure UART speed</li>
                     <li><strong>USB Mode:</strong> Select Device or Host mode based on your setup</li>
-                    <li><strong>Network Mode:</strong> Choose temporary (triple-click) or permanent (web checkbox)</li>
+                    <li><strong>Network Mode:</strong> Choose temporary (triple-click) or permanent ("At Boot" = Always On)</li>
                     <li><strong>USB Connection:</strong> Connect USB cable and select COM port in your application</li>
                 </ol>
             </div>
@@ -469,7 +470,7 @@
                     - Hold during power-on for firmware update mode<br><br>
                     <strong>Mode Selection Summary:</strong><br>
                     - <strong>Temporary WiFi:</strong> Triple-click from any mode<br>
-                    - <strong>Permanent WiFi:</strong> Enable checkbox in web interface<br>
+                    - <strong>Permanent WiFi:</strong> "At Boot" = Always On in web interface<br>
                     - <strong>WiFi Recovery:</strong> Hold 5s to reset, then triple-click
                 </div>
                 <div class="warning" style="margin-top: 15px;">
