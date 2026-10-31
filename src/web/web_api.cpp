@@ -1084,14 +1084,16 @@ void handleSbusSetSource(AsyncWebServerRequest *request) {
     }
 
     String sourceStr = request->getParam("source")->value();
-    uint8_t source = sourceStr.toInt();
+    SbusRouter* router = SbusRouter::getInstance();
 
-    if (source > 2) {
+    // Exactly one digit, and a source the router actually has: an unconfigured
+    // one would stop all SBUS output in manual mode
+    if (sourceStr.length() != 1 || !isDigit(sourceStr[0]) ||
+        !router->isSourceConfigured(sourceStr[0] - '0')) {
         sendJsonError(request, 400, "Invalid source");
         return;
     }
-
-    SbusRouter* router = SbusRouter::getInstance();
+    uint8_t source = sourceStr[0] - '0';
 
     // Switch to manual mode and set source
     router->setMode(SbusRouter::MODE_MANUAL);
