@@ -200,8 +200,10 @@ void UsbHost::handleDeviceConnection(uint8_t device_address) {
         return;
     }
 
+    // The interface is claimed and a transfer may be allocated: full cleanup,
+    // device_close alone is refused while the interface is claimed
     if (!setupTransfers()) {
-        closeDevice();
+        cleanup();
         return;
     }
 
