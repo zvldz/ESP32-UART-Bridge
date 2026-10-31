@@ -14,7 +14,7 @@ extern UsbMode usbMode;
 UsbHost* UsbHost::instance = nullptr;
 
 // Constructor
-UsbHost::UsbHost(uint32_t baudrate) : UsbBase(baudrate), device_handle(nullptr), interface_num(0), client_handle(nullptr), bulk_in_endpoint(0), bulk_out_endpoint(0), in_transfer(nullptr), out_transfer(nullptr), out_transfer_busy(false) {
+UsbHost::UsbHost(uint32_t baudrate) : UsbBase(baudrate), device_handle(nullptr), interface_num(0), client_handle(nullptr), bulk_in_endpoint(0), bulk_out_endpoint(0), in_transfer(nullptr), out_transfer(nullptr), out_transfer_busy(false), in_recovery_needed(false), out_recovery_needed(false), recovery_attempts(0), next_recovery_ms(0), current_device_address(0) {
     instance = this;
 }
 
@@ -142,6 +142,8 @@ void UsbHost::usbHostTask(void* parameter) {
         uint32_t event_flags;
         usb_host_lib_handle_events(pdMS_TO_TICKS(10), &event_flags);
 
+        usb_host->processRecovery();
+
         if (usb_host->is_connected && usb_host->availableForWrite() < TX_BUFFER_SIZE) {
             usb_host->transmitPendingData();
         }
@@ -171,6 +173,9 @@ void UsbHost::clientEventCallback(const usb_host_client_event_msg_t* event_msg, 
 // Handle new device connection - main coordination method
 void UsbHost::handleDeviceConnection(uint8_t device_address) {
     log_msg(LOG_INFO, "USB Host: Processing device connection");
+
+    resetRecovery();
+    current_device_address = device_address;
 
     if (!openDevice(device_address)) {
         return;
@@ -294,7 +299,72 @@ void UsbHost::closeDevice() {
 
 void UsbHost::handleDeviceDisconnection() {
   is_connected = false;
+  resetRecovery();
   cleanup();
+}
+
+void UsbHost::resetRecovery() {
+  in_recovery_needed = false;
+  out_recovery_needed = false;
+  recovery_attempts = 0;
+}
+
+// The pipe is halted after a transfer error: halt (no-op if already halted),
+// flush, then clear the halt so transfers are accepted again
+bool UsbHost::recoverEndpoint(uint8_t endpoint_address) {
+  usb_host_endpoint_halt(device_handle, endpoint_address);
+  usb_host_endpoint_flush(device_handle, endpoint_address);
+  return usb_host_endpoint_clear(device_handle, endpoint_address) == ESP_OK;
+}
+
+// Recover halted pipes of an attached device. Runs on the host task (the
+// endpoint commands can block, so not from the transfer callbacks). After
+// USB_RECOVERY_MAX_ATTEMPTS failures the device is re-opened from scratch;
+// a device that left the bus is handled by DEV_GONE / NEW_DEV instead
+void UsbHost::processRecovery() {
+  if (!in_recovery_needed && !out_recovery_needed) return;
+  if (!is_connected || !device_handle) {
+    resetRecovery();
+    return;
+  }
+
+  uint32_t now = millis();
+  if (recovery_attempts > 0 && (int32_t)(now - next_recovery_ms) < 0) return;
+
+  bool ok = true;
+  if (in_recovery_needed) {
+    if (recoverEndpoint(bulk_in_endpoint) && submitInTransfer()) {
+      in_recovery_needed = false;
+    } else {
+      ok = false;
+    }
+  }
+  if (out_recovery_needed) {
+    if (recoverEndpoint(bulk_out_endpoint)) {
+      out_transfer_busy = false;
+      out_recovery_needed = false;
+    } else {
+      ok = false;
+    }
+  }
+
+  if (ok) {
+    log_msg(LOG_INFO, "USB Host: Transfer pipe recovered");
+    recovery_attempts = 0;
+    return;
+  }
+
+  if (++recovery_attempts < USB_RECOVERY_MAX_ATTEMPTS) {
+    next_recovery_ms = now + USB_RECOVERY_RETRY_MS;
+    return;
+  }
+
+  log_msg(LOG_ERROR, "USB Host: Pipe recovery failed, re-opening the device");
+  uint8_t address = current_device_address;
+  is_connected = false;
+  cleanup();
+  resetRecovery();
+  handleDeviceConnection(address);  // On failure: wait for re-plug (NEW_DEV)
 }
 // Find CDC Data interface and extract bulk endpoints
 // Searches configuration descriptor for CDC Data interface (class 0x0A)
@@ -382,23 +452,33 @@ bool UsbHost::findBulkEndpoints(const usb_config_desc_t* config_desc, const uint
 void UsbHost::inTransferCallback(usb_transfer_t* transfer) {
   UsbHost* usb_host = static_cast<UsbHost*>(transfer->context);
 
-  if (transfer->status == USB_TRANSFER_STATUS_COMPLETED) {
-    if (!usb_host->addToRxBuffer(transfer->data_buffer, transfer->actual_num_bytes)) {
-      log_msg(LOG_WARNING, "USB Host: RX buffer overflow");
-    }
-
-    if (usb_host->is_connected) {
-      transfer->num_bytes = USB_TRANSFER_SIZE;
-      esp_err_t err = usb_host_transfer_submit(transfer);
-      if (err != ESP_OK) {
-        usb_host->is_connected = false;
+  switch (transfer->status) {
+    case USB_TRANSFER_STATUS_COMPLETED:
+      if (!usb_host->addToRxBuffer(transfer->data_buffer, transfer->actual_num_bytes)) {
+        log_msg(LOG_WARNING, "USB Host: RX buffer overflow");
       }
-    }
+      if (usb_host->is_connected) {
+        transfer->num_bytes = USB_TRANSFER_SIZE;
+        if (usb_host_transfer_submit(transfer) != ESP_OK) {
+          usb_host->in_recovery_needed = true;
+        }
+      }
+      break;
+
+    case USB_TRANSFER_STATUS_NO_DEVICE:
+    case USB_TRANSFER_STATUS_CANCELED:
+      break;  // Device gone or pipe flushed - DEV_GONE / recovery handles it
+
+    default:
+      // Error / stall / overflow: the pipe is halted, resubmitting would fail
+      log_msg(LOG_WARNING, "USB Host: IN transfer failed (status %d), recovering", (int)transfer->status);
+      usb_host->in_recovery_needed = true;
+      break;
   }
 }
 // Transmit pending data from TX buffer
 void UsbHost::transmitPendingData() {
-  if (!out_transfer || !is_connected) {
+  if (!out_transfer || !is_connected || out_recovery_needed) {
     return;
   }
 
@@ -424,17 +504,22 @@ void UsbHost::transmitPendingData() {
     if (err != ESP_OK) {
       log_msg(LOG_DEBUG, "USB Host: Failed to submit OUT transfer: %s", esp_err_to_name(err));
       out_transfer_busy = false;  // Clear flag on error
-      is_connected = false;
+      out_recovery_needed = true;
     }
   }
 }
 // OUT transfer callback - handles transmission completion
 void UsbHost::outTransferCallback(usb_transfer_t* transfer) {
-  // Clear busy flag when transfer completes
-  if (instance) {
-    instance->out_transfer_busy = false;
+  if (!instance) return;
+  instance->out_transfer_busy = false;
+
+  if (transfer->status != USB_TRANSFER_STATUS_COMPLETED &&
+      transfer->status != USB_TRANSFER_STATUS_NO_DEVICE &&
+      transfer->status != USB_TRANSFER_STATUS_CANCELED) {
+    // The pipe is halted: the next submit would fail
+    log_msg(LOG_WARNING, "USB Host: OUT transfer failed (status %d), recovering", (int)transfer->status);
+    instance->out_recovery_needed = true;
   }
-  // OUT transfer completed successfully - no additional processing needed
 }
 // Cleanup USB resources and reset state
 void UsbHost::cleanup() {

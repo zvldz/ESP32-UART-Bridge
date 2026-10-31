@@ -38,6 +38,16 @@ private:
     // Transfer state tracking
     volatile bool out_transfer_busy;  // Track if OUT transfer is in progress
 
+    // Halted-pipe recovery: a transfer error halts the pipe while the device
+    // stays attached; the callbacks set the flags, the host task recovers
+    volatile bool in_recovery_needed;
+    volatile bool out_recovery_needed;
+    uint8_t recovery_attempts;
+    uint32_t next_recovery_ms;
+    uint8_t current_device_address;  // To re-open the device if recovery fails
+    static constexpr uint8_t USB_RECOVERY_MAX_ATTEMPTS = 5;
+    static constexpr uint32_t USB_RECOVERY_RETRY_MS = 100;
+
     // Static instance for callbacks
     static UsbHost* instance;
 
@@ -66,6 +76,11 @@ private:
     void handleDeviceConnection(uint8_t device_address);
     void handleDeviceDisconnection();
     
+    // Halted-pipe recovery (host task only)
+    void processRecovery();
+    bool recoverEndpoint(uint8_t endpoint_address);
+    void resetRecovery();
+
     // Transfer management methods  
     void transmitPendingData();
     bool submitInTransfer();
