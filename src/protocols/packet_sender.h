@@ -5,6 +5,7 @@
 #include "../types.h"
 #include "../logging.h"
 #include "sbus_text.h"
+#include "rate_limit.h"
 #ifdef SBUS_MAVLINK_SUPPORT
 #include "sbus_mavlink.h"
 #endif

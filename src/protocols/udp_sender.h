@@ -76,7 +76,7 @@ private:
     // Rate limiting for SBUS output (configurable via Web UI)
     // Only active for SBUS Output roles (D4_SBUS_UDP_TX, D4_SBUS_MULTICAST)
     uint32_t sendRateIntervalMs = 0;  // 0 = disabled (no rate limit)
-    uint32_t lastSendMs = 0;
+    uint32_t nextRateSendMs = 0;  // Rate limiter schedule (rateLimitAllow)
 
     void flushBatch() {
         if (atomicBatchSize > 0) {
@@ -215,12 +215,8 @@ public:
         if (!udpTransport || !wifiIsReady()) return 0;
 
         // Rate limiting (SBUS output roles only, disabled for CRSF)
-        if (sendRateIntervalMs > 0) {
-            uint32_t now = millis();
-            if ((now - lastSendMs) < sendRateIntervalMs) {
-                return 0;
-            }
-            lastSendMs = now;
+        if (!rateLimitAllow(nextRateSendMs, sendRateIntervalMs, millis())) {
+            return 0;
         }
 
         // Generic path: send immediately (CRSF text, future binary streams, etc.)

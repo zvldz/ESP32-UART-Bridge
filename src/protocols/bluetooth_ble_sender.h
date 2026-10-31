@@ -20,7 +20,7 @@ private:
     uint32_t lastSendAttempt;
     uint32_t backoffDelay;
     uint32_t sendRateIntervalMs = 0;  // 0 = disabled (no rate limit)
-    uint32_t lastRateSendMs = 0;
+    uint32_t nextRateSendMs = 0;  // Rate limiter schedule (rateLimitAllow)
 
     void applyBackoff(uint32_t delayUs = 1000) {
         lastSendAttempt = micros();
@@ -65,12 +65,8 @@ public:
         if (!bluetoothBLE || !bluetoothBLE->hasClient()) return 0;
 
         // Rate limiting check (if enabled via setSendRate)
-        if (sendRateIntervalMs > 0) {
-            uint32_t now = millis();
-            if ((now - lastRateSendMs) < sendRateIntervalMs) {
-                return 0;  // Skip frame (rate limited)
-            }
-            lastRateSendMs = now;
+        if (!rateLimitAllow(nextRateSendMs, sendRateIntervalMs, millis())) {
+            return 0;  // Skip frame (rate limited)
         }
 
         const uint8_t* sendData = data;

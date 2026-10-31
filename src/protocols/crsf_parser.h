@@ -32,7 +32,7 @@ private:
     struct CrsfOutput {
         PacketSender* sender;
         uint32_t rateIntervalMs;
-        uint32_t lastRcSendMs;
+        uint32_t nextRcSendMs;  // Rate limiter schedule (rateLimitAllow)
         uint8_t crsfFilter;      // Bitmask: which frame groups to output
     };
     std::vector<CrsfOutput> textOutputs;
@@ -250,10 +250,9 @@ private:
         uint32_t now = millis();
         for (auto& out : textOutputs) {
             if (!(out.crsfFilter & CRSF_FILTER_RC)) continue;
-            if (out.rateIntervalMs > 0 && (now - out.lastRcSendMs) < out.rateIntervalMs) {
+            if (!rateLimitAllow(out.nextRcSendMs, out.rateIntervalMs, now)) {
                 continue;
             }
-            out.lastRcSendMs = now;
             out.sender->sendDirect((const uint8_t*)textBuf, textLen);
         }
     }
@@ -324,7 +323,7 @@ public:
         CrsfOutput out;
         out.sender = sender;
         out.rateIntervalMs = (rateHz > 0 && rateHz <= 100) ? (1000 / rateHz) : 0;
-        out.lastRcSendMs = 0;
+        out.nextRcSendMs = 0;
         out.crsfFilter = filter;
         textOutputs.push_back(out);
         log_msg(LOG_INFO, "CRSF text output: %s (%d Hz, filter: 0x%02X, total: %zu)", sender->getName(), rateHz, filter, textOutputs.size());

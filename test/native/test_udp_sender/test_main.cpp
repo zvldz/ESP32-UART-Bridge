@@ -164,12 +164,12 @@ static void check_rate(uint8_t rate, size_t minFrames, size_t maxFrames) {
 }
 
 void test_sbus_rate_limited_sends_every_frame_S5_001() {
-    // Router frames arrive every 14 ms, so the limiter passes every 2nd frame
-    // at 50 Hz (28 ms -> ~36/s), every 4th at 20 Hz (~18/s), etc.
-    check_rate(50, 30, 50);   // default rate
-    check_rate(30, 20, 30);
-    check_rate(20, 15, 20);
-    check_rate(10, 8, 10);
+    // Router frames arrive every 14 ms; the scheduled limiter keeps the
+    // configured average (50 Hz -> 5 of 7 frames, ~50/s; see test_rate_limit)
+    check_rate(50, 47, 52);   // default rate
+    check_rate(30, 28, 32);
+    check_rate(20, 18, 21);
+    check_rate(10, 9, 11);
 }
 
 void test_sbus_stale_measured_from_last_frame() {

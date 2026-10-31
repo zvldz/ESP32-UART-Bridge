@@ -18,7 +18,7 @@ private:
 
     // Rate limiting for SBUS output
     uint32_t sendRateIntervalMs = 0;  // 0 = disabled (no rate limit)
-    uint32_t lastRateSendMs = 0;
+    uint32_t nextRateSendMs = 0;  // Rate limiter schedule (rateLimitAllow)
     
     // Batch buffer (keep existing)
     static constexpr size_t BATCH_BUFFER_SIZE = 2048;
@@ -126,12 +126,8 @@ public:
         if (!usbInterface) return 0;
 
         // Rate limiting check (if enabled via setSendRate)
-        if (sendRateIntervalMs > 0) {
-            uint32_t now = millis();
-            if ((now - lastRateSendMs) < sendRateIntervalMs) {
-                return 0;  // Skip frame (rate limited)
-            }
-            lastRateSendMs = now;
+        if (!rateLimitAllow(nextRateSendMs, sendRateIntervalMs, millis())) {
+            return 0;  // Skip frame (rate limited)
         }
 
         const uint8_t* sendData = data;
