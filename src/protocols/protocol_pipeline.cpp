@@ -14,6 +14,10 @@
 #include "bluetooth_ble_sender.h"
 #endif
 
+// MavlinkParser channel numbers below index the MAVLink library's static
+// per-channel arrays (no bounds check there); the highest one used is 5
+static_assert(MAVLINK_COMM_NUM_BUFFERS >= 6, "MAVLINK_COMM_NUM_BUFFERS must cover MavlinkParser channels 0..5");
+
 ProtocolPipeline::ProtocolPipeline(BridgeContext* context) :
     activeFlows(0),
     ctx(context),
