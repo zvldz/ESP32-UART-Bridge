@@ -1136,6 +1136,17 @@ document.addEventListener('alpine:init', () => {
         // Validate form before submission
         // Returns null if valid, error message string if invalid
         validate() {
+            const baud = Number(this.baudrate);
+            if (!Number.isInteger(baud) || baud < 300 || baud > 5000000) {
+                return 'Baudrate: whole number 300-5000000';
+            }
+            if (this.device4Role !== '0') {
+                const port = Number(this.device4TargetPort);
+                if (!Number.isInteger(port) || port < 1 || port > 65535) {
+                    return 'UDP port: 1-65535';
+                }
+            }
+
             // AP mode validation (AP SSID = mdnsHostname)
             if (this.wifiMode === '0') {
                 if (!this.mdnsHostname || this.mdnsHostname.trim() === '') {

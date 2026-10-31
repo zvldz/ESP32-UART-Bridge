@@ -4,6 +4,7 @@
 #include "esp_heap_caps.h"
 #include "logging.h"
 #include "config.h"
+#include "config_clamps.h"
 #include "../device_stats.h"
 #include "../uart/uartbridge.h"
 #include "defines.h"
@@ -434,10 +435,18 @@ void handleSaveJson(AsyncWebServerRequest *request) {
     bool wifiNetworksChanged = false;
 
     // UART settings
-    if (doc.containsKey("baudrate") && doc["baudrate"] != cfg.baudrate) {
-        cfg.baudrate = doc["baudrate"];
-        configChanged = true;
-        log_msg(LOG_INFO, "UART baudrate: %u", cfg.baudrate);
+    if (doc.containsKey("baudrate")) {
+        // A non-number (e.g. garbage in the custom field -> null) would read as 0
+        uint32_t newBaud = doc["baudrate"].is<uint32_t>() ? doc["baudrate"].as<uint32_t>() : 0;
+        if (newBaud < UART_BAUDRATE_MIN || newBaud > UART_BAUDRATE_MAX) {
+            sendJsonError(request, 400, "Invalid baudrate");
+            return;
+        }
+        if (newBaud != cfg.baudrate) {
+            cfg.baudrate = newBaud;
+            configChanged = true;
+            log_msg(LOG_INFO, "UART baudrate: %u", cfg.baudrate);
+        }
     }
 
     if (doc.containsKey("databits")) {
@@ -612,8 +621,14 @@ void handleSaveJson(AsyncWebServerRequest *request) {
         }
     }
 
-    if (doc.containsKey("device4_port")) {
-        uint16_t port = doc["device4_port"];
+    // Sent even while Device 4 is disabled (an empty field arrives as null):
+    // only a number out of range is an error, a non-number keeps the port
+    if (doc["device4_port"].is<int>()) {
+        int port = doc["device4_port"];
+        if (port < 1 || port > 65535) {
+            sendJsonError(request, 400, "Invalid UDP port (1-65535)");
+            return;
+        }
         if (port != cfg.device4_config.port) {
             cfg.device4_config.port = port;
             configChanged = true;
@@ -722,7 +737,11 @@ void handleSaveJson(AsyncWebServerRequest *request) {
 
     // Protocol optimization
     if (doc.containsKey("protocol_optimization")) {
-        uint8_t newProtocol = doc["protocol_optimization"];
+        int newProtocol = doc["protocol_optimization"] | -1;
+        if (newProtocol < PROTOCOL_RAW || newProtocol > PROTOCOL_TERMINAL) {
+            sendJsonError(request, 400, "Invalid protocol optimization");
+            return;
+        }
         if (newProtocol != cfg.protocolOptimization) {
             cfg.protocolOptimization = newProtocol;
             configChanged = true;
@@ -755,6 +774,10 @@ void handleSaveJson(AsyncWebServerRequest *request) {
     // WiFi settings
     if (doc.containsKey("ssid")) {
         String newSSID = doc["ssid"].as<String>();
+        if (newSSID.length() > WIFI_SSID_MAX_LEN) {
+            sendJsonError(request, 400, "AP SSID: max 32 characters");
+            return;
+        }
         if (newSSID.length() > 0 && newSSID != cfg.ssid) {
             cfg.ssid = newSSID;
             configChanged = true;
@@ -764,6 +787,12 @@ void handleSaveJson(AsyncWebServerRequest *request) {
 
     if (doc.containsKey("password")) {
         String newPassword = doc["password"].as<String>();
+        // Empty keeps the current password; otherwise WPA2 needs 8-64
+        if (newPassword.length() > 0 &&
+            (newPassword.length() < 8 || newPassword.length() > WIFI_PASSWORD_MAX_LEN)) {
+            sendJsonError(request, 400, "AP password must be 8-64 characters or empty");
+            return;
+        }
         if (newPassword.length() >= 8 && newPassword != cfg.password) {
             cfg.password = newPassword;
             configChanged = true;

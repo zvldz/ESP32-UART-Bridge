@@ -296,7 +296,8 @@ bool config_load_from_json(Config* config, const String& jsonString, uint16_t* f
 
     // Load UART settings
     if (doc["uart"].is<JsonObject>()) {
-        config->baudrate = doc["uart"]["baudrate"] | DEFAULT_BAUDRATE;
+        config->baudrate = clamp_int("uart.baudrate", doc["uart"]["baudrate"] | DEFAULT_BAUDRATE,
+            UART_BAUDRATE_MIN, UART_BAUDRATE_MAX, DEFAULT_BAUDRATE);
 
         // Load string values (current format)
         String databits = doc["uart"]["databits"] | "8";
@@ -381,11 +382,11 @@ bool config_load_from_json(Config* config, const String& jsonString, uint16_t* f
     // Load USB settings
     if (doc["usb"].is<JsonObject>()) {
         String mode = doc["usb"]["mode"] | "device";
-#if defined(BOARD_MINIKIT_ESP32)
-        // MiniKit has no USB Host support (no native USB peripheral)
+#if defined(BOARD_MINIKIT_ESP32) || defined(BOARD_ESP32_S3_SUPER_MINI)
+        // No USB Host on this board (MiniKit: no native USB; Super Mini: Device only)
         config->usb_mode = USB_MODE_DEVICE;
         if (mode == "host") {
-            log_msg(LOG_WARNING, "USB Host mode not supported on MiniKit, using Device mode");
+            log_msg(LOG_WARNING, "USB Host mode not supported on this board, using Device mode");
         }
 #else
         if (mode == "host") {
@@ -475,7 +476,8 @@ bool config_load_from_json(Config* config, const String& jsonString, uint16_t* f
 
     // Load protocol optimization (new in v7)
     if (doc["protocol"].is<JsonObject>()) {
-        config->protocolOptimization = doc["protocol"]["optimization"] | PROTOCOL_NONE;
+        config->protocolOptimization = clamp_u8("protocol.optimization",
+            doc["protocol"]["optimization"] | (int)PROTOCOL_NONE, PROTOCOL_RAW, PROTOCOL_TERMINAL, PROTOCOL_NONE);
         config->udpBatchingEnabled = doc["protocol"]["udp_batching"] | true;
         config->mavlinkRouting = doc["protocol"]["mavlink_routing"] | false;
         config->sbusTimingKeeper = doc["protocol"]["sbus_timing_keeper"] | false;

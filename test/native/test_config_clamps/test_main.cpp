@@ -78,6 +78,21 @@ void test_read_site_pattern_on_wrong_type() {
     TEST_ASSERT_EQUAL_UINT8(60, tx_power);
 }
 
+void test_baudrate_and_protocol_read_sites_S5_012() {
+    // Same read-site pattern as config.cpp for uart.baudrate and
+    // protocol.optimization: non-numbers and out-of-range values -> default
+    JsonDocument doc;
+    deserializeJson(doc, "{\"b0\":0,\"bneg\":-9600,\"bbig\":99000000,\"bstr\":\"abc\",\"bok\":420000,"
+                         "\"p9\":9,\"pok\":4}");
+    TEST_ASSERT_EQUAL(115200, clamp_int("uart.baudrate", doc["b0"] | 115200, UART_BAUDRATE_MIN, UART_BAUDRATE_MAX, 115200));
+    TEST_ASSERT_EQUAL(115200, clamp_int("uart.baudrate", doc["bneg"] | 115200, UART_BAUDRATE_MIN, UART_BAUDRATE_MAX, 115200));
+    TEST_ASSERT_EQUAL(115200, clamp_int("uart.baudrate", doc["bbig"] | 115200, UART_BAUDRATE_MIN, UART_BAUDRATE_MAX, 115200));
+    TEST_ASSERT_EQUAL(115200, clamp_int("uart.baudrate", doc["bstr"] | 115200, UART_BAUDRATE_MIN, UART_BAUDRATE_MAX, 115200));
+    TEST_ASSERT_EQUAL(420000, clamp_int("uart.baudrate", doc["bok"] | 115200, UART_BAUDRATE_MIN, UART_BAUDRATE_MAX, 115200));
+    TEST_ASSERT_EQUAL_UINT8(0, clamp_u8("protocol.optimization", doc["p9"] | 0, 0, 4, 0));
+    TEST_ASSERT_EQUAL_UINT8(4, clamp_u8("protocol.optimization", doc["pok"] | 0, 0, 4, 0));
+}
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_clamp_u8_passes_valid_values);
@@ -87,5 +102,6 @@ int main() {
     RUN_TEST(test_read_site_pattern_on_hostile_json);
     RUN_TEST(test_read_site_pattern_on_missing_keys);
     RUN_TEST(test_read_site_pattern_on_wrong_type);
+    RUN_TEST(test_baudrate_and_protocol_read_sites_S5_012);
     return UNITY_END();
 }
