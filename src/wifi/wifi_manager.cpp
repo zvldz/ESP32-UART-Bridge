@@ -50,7 +50,10 @@ static bool networkProven[MAX_WIFI_NETWORKS] = {};        // Connected at least 
 // Internal state for client mode
 static String targetSSID;
 static String targetPassword;
-static bool mdnsInitNeeded = false;
+// mDNS is started and freed only on the loop task (wifiProcess); the WiFi
+// event handler (sys_evt) just requests it
+static volatile bool mdnsInitNeeded = false;
+static volatile bool mdnsFreeNeeded = false;
 static String clientIP;
 
 // Deferred WiFi reconnect (avoid blocking event handler)
@@ -321,10 +324,10 @@ static void wifi_event_handler(void* arg, esp_event_base_t event_base,
                     systemState.wifiClientConnected = false;
                     xEventGroupClearBits(networkEventGroup, NETWORK_CONNECTED_BIT);
 
-                    // Clean up mDNS when disconnected
-                    mdns_free();
-                    mdnsInitialized = false;
-                    log_msg(LOG_DEBUG, "mDNS freed on disconnect");
+                    // Clean up mDNS when disconnected - deferred to wifiProcess(),
+                    // which may be running initMdnsService() right now
+                    mdnsInitNeeded = false;
+                    mdnsFreeNeeded = true;
                 }
                 break;
 
@@ -727,9 +730,11 @@ void wifiStop() {
         dnsServer = nullptr;
     }
 
-    // 5. Clean up mDNS
+    // 5. Clean up mDNS (and drop pending requests: they belong to this session)
     mdns_free();
     mdnsInitialized = false;
+    mdnsFreeNeeded = false;
+    mdnsInitNeeded = false;
 
     // 6. Stop WiFi radio
     esp_err_t ret = esp_wifi_stop();
@@ -786,7 +791,14 @@ void wifiProcess() {
     // Skip if WiFi is not running
     if (!wifi_initialized || wifiStopping) return;
 
-    // Initialize mDNS if needed (safely outside event handler)
+    // Free / initialize mDNS if requested (safely outside event handler;
+    // free first so a quick disconnect + reconnect restarts it cleanly)
+    if (mdnsFreeNeeded) {
+        mdnsFreeNeeded = false;
+        mdns_free();
+        mdnsInitialized = false;
+        log_msg(LOG_DEBUG, "mDNS freed on disconnect");
+    }
     initMdnsService();
 
     // Only process in client mode, skip when connected or inactive
