@@ -496,9 +496,16 @@ bool config_load_from_json(Config* config, const String& jsonString, uint16_t* f
 
     // Board-specific role validation
 #ifdef DEVICE2_UART_NOT_AVAILABLE
+    // Device 2 UART pins do not exist here (MiniKit: GPIO8/9 are SPI flash
+    // lines) - e.g. a config imported from an S3 board. The UART bridge maps
+    // to the USB bridge (same data, other port); SBUS roles have no
+    // equivalent and are disabled
     if (config->device2.role == D2_UART2) {
         log_msg(LOG_WARNING, "D2_UART2 not available on this board, switching to D2_USB");
         config->device2.role = D2_USB;
+    } else if (config->device2.role == D2_SBUS_IN || config->device2.role == D2_SBUS_OUT) {
+        log_msg(LOG_WARNING, "Device 2 SBUS role not available on this board (no UART2 pins), disabling Device 2");
+        config->device2.role = D2_NONE;
     }
 #endif
 

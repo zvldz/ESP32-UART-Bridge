@@ -531,6 +531,13 @@ void handleSaveJson(AsyncWebServerRequest *request) {
 
     if (doc.containsKey("device2_role")) {
         int role = doc["device2_role"];
+#ifdef DEVICE2_UART_NOT_AVAILABLE
+        // No Device 2 UART pins on this board (MiniKit: GPIO8/9 are SPI flash)
+        if (role == D2_UART2 || role == D2_SBUS_IN || role == D2_SBUS_OUT) {
+            sendJsonError(request, 400, "Device 2 UART roles are not available on this board");
+            return;
+        }
+#endif
         if (role >= D2_NONE && role <= D2_USB_CRSF_BRIDGE && role != cfg.device2.role) {
             cfg.device2.role = role;
             configChanged = true;

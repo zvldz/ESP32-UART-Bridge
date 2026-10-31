@@ -1,0 +1,6 @@
+{
+  "config_version": 10,
+  "devices": { "device1": 1, "device2": 4 },
+  "logging": { "web": 3, "uart": 3, "network": -1 },
+  "wifi": { "ap_mode": 0 }
+}
