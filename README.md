@@ -406,7 +406,7 @@ Device name matches mDNS hostname. Modes:
 ### Network Configuration for Device 4
 When Device 4 is enabled, additional settings appear:
 - **Target IP**: Destination for UDP packets (supports up to 4 comma-separated IPs)
-  - Use x.x.x.255 for broadcast (reaches all devices on network)
+  - Use the subnet broadcast address to reach all devices on the network (x.x.x.255 on a typical /24 network; iPhone hotspot: 172.20.10.15)
   - Use specific IP for unicast (single destination)
   - Multiple targets: `192.168.1.10,192.168.1.20` sends to both
 - **Port**: UDP port number (1-65535)

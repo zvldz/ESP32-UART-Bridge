@@ -873,10 +873,12 @@ String wifiGetBroadcastIP() {
 
     esp_netif_ip_info_t ip_info;
     if (esp_netif_get_ip_info(sta_netif, &ip_info) == ESP_OK && ip_info.ip.addr != 0) {
-        // Take local IP and set last octet to 255
+        // Subnet broadcast: host bits of the local address set to 1
+        // (not always x.x.x.255 - e.g. iPhone hotspot is /28)
+        uint32_t bcast = ip_info.ip.addr | ~ip_info.netmask.addr;
         char ip_str[16];
-        uint8_t* ip = (uint8_t*)&ip_info.ip.addr;
-        sprintf(ip_str, "%d.%d.%d.255", ip[0], ip[1], ip[2]);
+        uint8_t* ip = (uint8_t*)&bcast;
+        sprintf(ip_str, "%d.%d.%d.%d", ip[0], ip[1], ip[2], ip[3]);
         return String(ip_str);
     }
     return "0.0.0.0";
