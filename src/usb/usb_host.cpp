@@ -36,6 +36,11 @@ void UsbHost::init() {
 
     vTaskDelay(pdMS_TO_TICKS(100));
 
+    // Board-specific PHY setup, required for device detection in host mode:
+    // override the pad pulls (this also drops the 15k host-side D+/D-
+    // pulldowns IDF installs for host mode) and set the VBUS sense
+    // thresholds. Host mode does not detect devices on our boards without
+    // it - do not remove; check clean connect/disconnect events if changed
     USB_WRAP.otg_conf.pad_pull_override = 1;
     USB_WRAP.otg_conf.dp_pullup = 0;
     USB_WRAP.otg_conf.dp_pulldown = 0;
