@@ -714,7 +714,7 @@ void wifiStop() {
     // 1. Disable network tasks (prevents race conditions with senders/listeners)
     disableNetworkTasks();
 
-    // 2. Stop web server and free memory (~15-30 KB)
+    // 2. Stop the web server (object kept alive for its open connections)
     webserver_stop();
 
     // 3. Close UDP transport (stop listener, UdpSender has wifiIsReady() guard)

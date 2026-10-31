@@ -276,11 +276,13 @@ void webserver_stop() {
     log_msg(LOG_INFO, "Stopping web server");
     if (terminalWs) {
         terminalWs->closeAll();
-        terminalWs = nullptr;  // Owned by server, deleted with it
+        terminalWs = nullptr;  // Owned by server; no more pushes after this
     }
+    // Stop listening but keep the server object: open requests and WebSocket
+    // clients still have TCP callbacks bound to it and its handlers, and they
+    // fire later (peer close, or the network teardown that follows in
+    // wifiStop). WiFi is not restarted without a reboot, so it is never reused
     server->end();
-    delete server;
-    server = nullptr;
     webServerInitialized = false;
 }
 
