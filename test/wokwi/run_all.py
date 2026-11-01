@@ -51,6 +51,13 @@ CASES = [
         "scenario": C("scenarios", "sbus_failover.yaml"),
         "timeout": 40000,
     },
+    {   # S6-005: D1 keeps streaming with the failsafe flag (radio link lost) -> router leaves it
+        "name": "sbus_failsafe_failover_S6-005",
+        "config": C("configs", "minikit_sbus_failover.json"),
+        "diagram": C("diagrams", "sbus_failover.json"),
+        "scenario": C("scenarios", "sbus_failsafe_failover.yaml"),
+        "timeout": 40000,
+    },
 ]
 
 

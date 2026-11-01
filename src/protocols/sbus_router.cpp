@@ -237,25 +237,26 @@ uint8_t SbusRouter::selectBestSource() {
     }
 
     uint8_t bestSource = SBUS_SOURCE_NONE;
-    uint8_t bestPriority = 255;
     uint8_t bestQuality = 0;
 
-    // Find best source by priority, then quality
-    for (int i = 0; i < 4; i++) {
-        uint8_t src = priorities[i];
-        if (!sourceConfigured[src]) continue;
+    // First pass: fresh sources that do not report failsafe, by priority.
+    // Second pass (only if the first found nothing): fresh sources that do.
+    // A receiver that lost its radio link keeps streaming frames with the
+    // failsafe flag set, so freshness alone cannot tell it from a healthy
+    // one - but it must not win over a healthy backup
+    for (int pass = 0; pass < 2 && bestSource == SBUS_SOURCE_NONE; pass++) {
+        bool wantFailsafe = (pass == 1);
+        for (int i = 0; i < 4; i++) {
+            uint8_t src = priorities[i];
+            if (!sourceConfigured[src]) continue;
+            if (sources[src].hasFailsafe != wantFailsafe) continue;
 
-        uint8_t quality = getSourceQuality(src);
-
-        // Skip sources with failsafe flag
-        if (sources[src].hasFailsafe) {
-            quality = quality / 2;  // Reduce trust
-        }
-
-        if (quality > 25 && i < bestPriority) {
-            bestSource = src;
-            bestPriority = i;
-            bestQuality = quality;
+            uint8_t quality = getSourceQuality(src);
+            if (quality > 25) {
+                bestSource = src;
+                bestQuality = quality;
+                break;
+            }
         }
     }
 

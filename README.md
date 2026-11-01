@@ -449,7 +449,7 @@ SBUS is a digital RC protocol used by FrSky, Futaba, and compatible receivers. S
 - Device 2: SBUS Input (secondary source)
 - Device 3: SBUS Input (tertiary source)
 - Device 4: SBUS UDP RX (WiFi backup)
-- Automatic failover based on signal quality and priority
+- Automatic failover based on signal quality and priority; a source that keeps streaming with the SBUS failsafe flag (receiver alive, radio link lost) yields to a healthy backup
 
 ### CRSF/ELRS Features
 - **Device 1 CRSF Input**: 420000 baud, 8N1, single RX wire from ELRS receiver

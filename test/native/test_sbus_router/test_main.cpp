@@ -149,6 +149,81 @@ void test_anti_flap_blocks_immediate_return() {
     TEST_ASSERT_EQUAL(SBUS_SOURCE_DEVICE1, r->getActiveSource());
 }
 
+void test_failsafe_source_yields_to_healthy_backup_S6_005() {
+    // A receiver that lost its radio link keeps streaming FRESH frames with
+    // the failsafe bit; freshness alone must not keep it active
+    SbusRouter* r = SbusRouter::getInstance();
+    r->registerSource(SBUS_SOURCE_DEVICE1, 0);
+    r->registerSource(SBUS_SOURCE_UDP, 3);
+
+    uint8_t f[25];
+    make_frame(f, 1);
+    r->routeFrame(f, SBUS_SOURCE_DEVICE1);
+    make_frame(f, 2);
+    r->routeFrame(f, SBUS_SOURCE_UDP);
+    TEST_ASSERT_EQUAL(SBUS_SOURCE_DEVICE1, r->getActiveSource());
+
+    // D1 starts reporting failsafe but keeps streaming every 14 ms; UDP stays healthy
+    for (int i = 0; i < 10; i++) {
+        test_advance_millis(14);
+        make_frame(f, 3, 0x08);
+        r->routeFrame(f, SBUS_SOURCE_DEVICE1);
+        make_frame(f, 4);
+        r->routeFrame(f, SBUS_SOURCE_UDP);
+        TEST_ASSERT_EQUAL(SBUS_SOURCE_UDP, r->getActiveSource());
+    }
+    TEST_ASSERT_EQUAL(4, out->lastFrame[1]);       // The healthy UDP frame went out
+    TEST_ASSERT_EQUAL(0, out->lastFrame[23]);      // ... without failsafe bits
+
+    // D1 clears the flag: higher priority wins again, but only after the
+    // anti-flap window of the earlier switch
+    make_frame(f, 5);
+    TEST_ASSERT_FALSE(r->routeFrame(f, SBUS_SOURCE_DEVICE1));
+    TEST_ASSERT_EQUAL(SBUS_SOURCE_UDP, r->getActiveSource());
+    test_advance_millis(600);
+    make_frame(f, 6);
+    r->routeFrame(f, SBUS_SOURCE_UDP);             // UDP stays fresh
+    make_frame(f, 7);
+    TEST_ASSERT_TRUE(r->routeFrame(f, SBUS_SOURCE_DEVICE1));
+    TEST_ASSERT_EQUAL(SBUS_SOURCE_DEVICE1, r->getActiveSource());
+}
+
+void test_all_sources_failsafe_keeps_priority_order_S6_005() {
+    // Nothing healthy: the output keeps receiving frames (with the failsafe
+    // bit, so the flight controller reacts) from the highest-priority source
+    SbusRouter* r = SbusRouter::getInstance();
+    r->registerSource(SBUS_SOURCE_DEVICE1, 0);
+    r->registerSource(SBUS_SOURCE_UDP, 3);
+
+    uint8_t f[25];
+    make_frame(f, 1, 0x08);
+    TEST_ASSERT_TRUE(r->routeFrame(f, SBUS_SOURCE_DEVICE1));
+    make_frame(f, 2, 0x08);
+    TEST_ASSERT_FALSE(r->routeFrame(f, SBUS_SOURCE_UDP));
+    TEST_ASSERT_EQUAL(SBUS_SOURCE_DEVICE1, r->getActiveSource());
+
+    test_advance_millis(14);
+    make_frame(f, 3, 0x08);
+    TEST_ASSERT_TRUE(r->routeFrame(f, SBUS_SOURCE_DEVICE1));
+    TEST_ASSERT_EQUAL(3, out->lastFrame[1]);
+    TEST_ASSERT_EQUAL(0x08, out->lastFrame[23]);
+}
+
+void test_failsafe_source_stays_without_alternative_S6_005() {
+    // The only live source reports failsafe and the backup is silent: no switch
+    SbusRouter* r = SbusRouter::getInstance();
+    r->registerSource(SBUS_SOURCE_DEVICE1, 0);
+    r->registerSource(SBUS_SOURCE_UDP, 3);
+
+    uint8_t f[25];
+    for (int i = 0; i < 5; i++) {
+        make_frame(f, 1, 0x08);
+        TEST_ASSERT_TRUE(r->routeFrame(f, SBUS_SOURCE_DEVICE1));
+        test_advance_millis(14);
+    }
+    TEST_ASSERT_EQUAL(SBUS_SOURCE_DEVICE1, r->getActiveSource());
+}
+
 void test_failsafe_state_machine() {
     SbusRouter* r = SbusRouter::getInstance();
     r->registerSource(SBUS_SOURCE_DEVICE1, 0);
@@ -255,6 +330,9 @@ int main() {
     RUN_TEST(test_single_source_passes_failsafe_bits_through);
     RUN_TEST(test_auto_failover_to_fresh_source);
     RUN_TEST(test_anti_flap_blocks_immediate_return);
+    RUN_TEST(test_failsafe_source_yields_to_healthy_backup_S6_005);
+    RUN_TEST(test_all_sources_failsafe_keeps_priority_order_S6_005);
+    RUN_TEST(test_failsafe_source_stays_without_alternative_S6_005);
     RUN_TEST(test_failsafe_state_machine);
     RUN_TEST(test_timing_keeper_repeats_and_stops_on_timeout);
     RUN_TEST(test_timing_keeper_silent_on_healthy_link_R3);

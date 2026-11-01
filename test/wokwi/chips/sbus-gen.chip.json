@@ -4,6 +4,7 @@
   "pins": ["TX", "RX", "GND", "VCC"],
   "controls": [
     { "id": "enabled", "label": "Enabled", "type": "range", "min": 0, "max": 1, "step": 1 },
+    { "id": "failsafe", "label": "Failsafe flag", "type": "range", "min": 0, "max": 1, "step": 1 },
     { "id": "value", "label": "Channel value (raw 11-bit)", "type": "range", "min": 172, "max": 1811, "step": 1 }
   ]
 }

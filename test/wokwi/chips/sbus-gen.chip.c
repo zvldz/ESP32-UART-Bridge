@@ -4,6 +4,8 @@
 // Controls (diagram attrs / scenario set-control):
 //   value   - raw 11-bit value written to all 16 channels (172..1811)
 //   enabled - 1 = transmit, 0 = silent (simulates a source failure)
+//   failsafe - 1 = keep transmitting with the SBUS failsafe flag set
+//              (receiver alive, radio link lost)
 #include "wokwi-api.h"
 #include <stdlib.h>
 #include <string.h>
@@ -15,6 +17,7 @@ typedef struct {
     uart_dev_t uart;
     uint32_t value_attr;
     uint32_t enabled_attr;
+    uint32_t failsafe_attr;
     uint8_t frame[SBUS_FRAME_SIZE];
 } chip_state_t;
 
@@ -42,7 +45,7 @@ static void on_tick(void* user_data) {
 
     chip->frame[0] = 0x0F;                                   // Start byte
     pack_channels(&chip->frame[1], (uint16_t)attr_read(chip->value_attr));
-    chip->frame[23] = 0x00;                                  // Flags: no failsafe
+    chip->frame[23] = attr_read(chip->failsafe_attr) ? 0x08 : 0x00;  // Flags: failsafe bit
     chip->frame[24] = 0x00;                                  // End byte
     uart_write(chip->uart, chip->frame, SBUS_FRAME_SIZE);
 }
@@ -51,6 +54,7 @@ void chip_init(void) {
     chip_state_t* chip = (chip_state_t*)malloc(sizeof(chip_state_t));
     chip->value_attr = attr_init("value", 992);
     chip->enabled_attr = attr_init("enabled", 1);
+    chip->failsafe_attr = attr_init("failsafe", 0);
 
     // A real RX pin is required: with rx = NO_PIN (allowed by the docs) the
     // UART silently never transmits and uart_write stops chip_init
