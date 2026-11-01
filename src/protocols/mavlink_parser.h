@@ -288,7 +288,10 @@ private:
             return;
         }
         
-        // Serialize message to buffer
+        // Serialize message to buffer. A v2 frame is re-trimmed of trailing zero
+        // payload bytes while keeping the received checksum, so a sender that
+        // does not trim (all standard MAVLink libraries do) would produce a
+        // frame that fails the CRC at the receiver
         uint16_t len = mavlink_msg_to_send_buffer(packetData, msg);
         
         // Fill packet structure
