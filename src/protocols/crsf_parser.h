@@ -216,18 +216,29 @@ private:
 
     // Format Baro Altitude: "ALT altitude,vario\r\n"
     size_t formatBaroAlt(const uint8_t* payload, size_t payloadLen) {
-        if (payloadLen < 4) return 0;
+        if (payloadLen < 2) return 0;
 
-        // Baro altitude payload (4 bytes, big-endian):
-        // [0-1] altitude (dm + 10000dm offset)
-        // [2-3] vario (cm/s, signed)
-        int16_t altDm = ((payload[0] << 8) | payload[1]) - 10000;
-        int16_t varioCms = (int16_t)((payload[2] << 8) | payload[3]);
+        // Baro altitude payload (big-endian), vario part is optional:
+        // [0-1] altitude: bit15=0 -> dm + 10000 offset, bit15=1 -> metres
+        // [2]   vario as int8, log-packed (Betaflight, ArduPilot; 3-byte payload)
+        // [2-3] vario as int16, cm/s (4-byte payload variant)
+        uint16_t altRaw = (payload[0] << 8) | payload[1];
+        int32_t altDm = (altRaw & 0x8000) ? (int32_t)(altRaw & 0x7FFF) * 10
+                                          : (int32_t)altRaw - 10000;
+        int32_t varioCms = 0;
+        if (payloadLen >= 4) {
+            varioCms = (int16_t)((payload[2] << 8) | payload[3]);
+        } else if (payloadLen == 3) {
+            // Inverse of the sender's compression: |v| = Kl * (e^(|b| * Kr) - 1)
+            int8_t packed = (int8_t)payload[2];
+            int32_t mag = lroundf(100.0f * (expf(abs((int)packed) * 0.026f) - 1.0f));
+            varioCms = (packed < 0) ? -mag : mag;
+        }
 
         int len = snprintf(textBuf, sizeof(textBuf),
             "ALT %s%d.%d,%s%d.%02d\r\n",
-            signPrefix(altDm),    abs(altDm) / 10,     abs(altDm) % 10,
-            signPrefix(varioCms), abs(varioCms) / 100, abs(varioCms) % 100);
+            signPrefix(altDm),    (int)(abs(altDm) / 10),     (int)(abs(altDm) % 10),
+            signPrefix(varioCms), (int)(abs(varioCms) / 100), (int)(abs(varioCms) % 100));
 
         return (len > 0 && (size_t)len < sizeof(textBuf)) ? len : 0;
     }

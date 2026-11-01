@@ -220,8 +220,33 @@ void test_format_baro_alt_negative_vario() {
     TEST_ASSERT_EQUAL_STRING("ALT 123.4,-0.50\r\n", text_of(CRSF_TYPE_BARO_ALT, p).c_str());
 }
 
+void test_format_baro_alt_packed_vario_3byte_S6_006() {
+    // Betaflight / ArduPilot layout: altitude + int8 log-packed vario.
+    // 50 -> 100 * (e^(50*0.026) - 1) = 267 cm/s
+    std::vector<uint8_t> p; be16(p, 10000 + 1234); p.push_back(50);
+    TEST_ASSERT_EQUAL_STRING("ALT 123.4,2.67\r\n", text_of(CRSF_TYPE_BARO_ALT, p).c_str());
+    p.back() = (uint8_t)-50;
+    TEST_ASSERT_EQUAL_STRING("ALT 123.4,-2.67\r\n", text_of(CRSF_TYPE_BARO_ALT, p).c_str());
+    p.back() = 0;
+    TEST_ASSERT_EQUAL_STRING("ALT 123.4,0.00\r\n", text_of(CRSF_TYPE_BARO_ALT, p).c_str());
+}
+
+void test_format_baro_alt_altitude_only_S6_006() {
+    std::vector<uint8_t> p; be16(p, 10000 - 55);
+    TEST_ASSERT_EQUAL_STRING("ALT -5.5,0.00\r\n", text_of(CRSF_TYPE_BARO_ALT, p).c_str());
+}
+
+void test_format_baro_alt_metre_resolution_S6_006() {
+    // Bit 15 set: the value is whole metres (2500 m), not decimetres
+    std::vector<uint8_t> p; be16(p, 0x8000 | 2500); p.push_back(0);
+    TEST_ASSERT_EQUAL_STRING("ALT 2500.0,0.00\r\n", text_of(CRSF_TYPE_BARO_ALT, p).c_str());
+}
+
 int main() {
     UNITY_BEGIN();
+    RUN_TEST(test_format_baro_alt_packed_vario_3byte_S6_006);
+    RUN_TEST(test_format_baro_alt_altitude_only_S6_006);
+    RUN_TEST(test_format_baro_alt_metre_resolution_S6_006);
     RUN_TEST(test_crc8_dvb_s2_reference_vector);
     RUN_TEST(test_rc_frame_text_binary_and_monitor);
     RUN_TEST(test_crc_error_rejected_then_recovers);
