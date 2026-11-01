@@ -158,10 +158,18 @@ public:
                 &rxStatus
             );
             
-            // Count detection errors (CRC, signature failures)
-            if (parseResult == MAVLINK_FRAMING_BAD_CRC ||
-                parseResult == MAVLINK_FRAMING_BAD_SIGNATURE) {
-                if (stats) stats->onDetectionError();
+            // Count detection errors (CRC, signature, bad length / flags).
+            // mavlink_parse_char() hides BAD_CRC / BAD_SIGNATURE by returning 0,
+            // but the library publishes the number of parse errors seen since the
+            // previous call in packet_rx_drop_count (a CRC error shows up with
+            // the next byte). Clear it so a stale value is never counted twice
+            if (rxStatus.packet_rx_drop_count) {
+                if (stats) {
+                    for (uint16_t e = 0; e < rxStatus.packet_rx_drop_count; e++) {
+                        stats->onDetectionError();
+                    }
+                }
+                rxStatus.packet_rx_drop_count = 0;
             }
 
             if (parseResult == MAVLINK_FRAMING_OK) {

@@ -119,6 +119,25 @@ void test_bad_crc_rejected() {
     TEST_ASSERT_EQUAL(1, c.packets);           // Only the good frame
 }
 
+void test_bad_crc_counted_as_detection_error_S6_009() {
+    ProtocolStats stats;
+    parser->setStats(&stats);
+    auto hb = heartbeat();
+    hb[hb.size() - 1] ^= 0xFF;                 // Corrupt CRC
+    feed(hb);
+    feed(heartbeat());
+    Collected c = parse_all();
+    TEST_ASSERT_EQUAL(1, c.packets);
+    TEST_ASSERT_EQUAL(1, stats.detectionErrors);
+    TEST_ASSERT_EQUAL(0, stats.consecutiveErrors);  // The good frame ended the streak
+    TEST_ASSERT_EQUAL(1, stats.maxConsecutiveErrors);
+
+    // A clean stream adds no errors
+    feed(heartbeat());
+    parse_all();
+    TEST_ASSERT_EQUAL(1, stats.detectionErrors);
+}
+
 void test_routing_targets_extracted_when_enabled() {
     parser->setRoutingEnabled(true);
     feed(command_long(1, 1));
@@ -224,6 +243,7 @@ int main() {
     RUN_TEST(test_fragmented_frame_completes_on_later_call);
     RUN_TEST(test_garbage_then_frame);
     RUN_TEST(test_bad_crc_rejected);
+    RUN_TEST(test_bad_crc_counted_as_detection_error_S6_009);
     RUN_TEST(test_routing_targets_extracted_when_enabled);
     RUN_TEST(test_rc_channels_update_monitor);
     RUN_TEST(test_bulk_mode_on_param_burst_and_decay);
