@@ -140,14 +140,14 @@ void test_invalid_end_byte_rejected_then_recovers() {
 }
 
 void test_all_valid_end_bytes_accepted() {
-    const uint8_t ends[] = {0x00, 0x04, 0x14, 0x24};
+    const uint8_t ends[] = {0x00, 0x04, 0x14, 0x24, 0x34};
     for (uint8_t e : ends) {
         uint8_t f[25];
         make_frame(f, 500, e);
         feed(f, 25);
     }
     drain();
-    TEST_ASSERT_EQUAL(4, out->frames);
+    TEST_ASSERT_EQUAL(5, out->frames);
     TEST_ASSERT_EQUAL(0, parser->getInvalidFrames());
 }
 

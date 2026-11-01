@@ -49,9 +49,10 @@ public:
             return true;  // Handled
         }
 
-        // Validate end byte (all 4 valid SBUS end bytes)
+        // Validate end byte: SBUS 0x00 or one of the four S.BUS2 slot footers
         if (view.ptr[24] != 0x00 && view.ptr[24] != 0x04 &&
-            view.ptr[24] != 0x14 && view.ptr[24] != 0x24) {
+            view.ptr[24] != 0x14 && view.ptr[24] != 0x24 &&
+            view.ptr[24] != 0x34) {
             // Invalid end byte - resync by consuming only 1 byte
             buffer->consume(1);  // Slide window
             invalidFrames++;

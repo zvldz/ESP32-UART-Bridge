@@ -17,7 +17,7 @@ struct SbusFrame {
     uint8_t startByte;           // 0x0F
     uint8_t channelData[22];     // Packed 16 channels (11 bits each)
     uint8_t flags;               // Flags and channels 17-18
-    uint8_t endByte;             // 0x00 or 0x04 or 0x14 or 0x24
+    uint8_t endByte;             // 0x00 or S.BUS2 footer 0x04/0x14/0x24/0x34
 };
 #pragma pack(pop)
 
