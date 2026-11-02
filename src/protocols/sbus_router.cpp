@@ -47,8 +47,8 @@ bool SbusRouter::routeFrame(const uint8_t* frame, uint8_t sourceId) {
     src.framesReceived++;
 
     // Check source failsafe bit
-    bool sourceInFailsafe = (frame[23] & 0x08) != 0;
-    bool frameLost = (frame[23] & 0x04) != 0;
+    bool sourceInFailsafe = (frame[23] & SBUS_FLAG_FAILSAFE) != 0;
+    bool frameLost = (frame[23] & SBUS_FLAG_FRAME_LOST) != 0;
 
     if (sourceInFailsafe || frameLost) {
         // Source itself reports failsafe - reduce trust
@@ -202,8 +202,8 @@ void SbusRouter::updateFailsafeState() {
                 // Degradation to failsafe
                 currentState = State::FAILSAFE;
                 recoveryFrameCount = 0;
-                lastValidFrame[23] |= 0x08;  // Set failsafe bit
-                lastValidFrame[23] |= 0x04;  // Set frame lost bit
+                lastValidFrame[23] |= SBUS_FLAG_FAILSAFE;  // Set failsafe bit
+                lastValidFrame[23] |= SBUS_FLAG_FRAME_LOST;  // Set frame lost bit
                 log_msg(LOG_ERROR, "SBUS Router: HOLD → FAILSAFE (age=%ums)", age);
             }
             break;
@@ -214,7 +214,7 @@ void SbusRouter::updateFailsafeState() {
                 if (++recoveryFrameCount >= 2) {
                     currentState = State::OK;
                     recoveryFrameCount = 0;
-                    lastValidFrame[23] &= ~0x0C;  // Clear failsafe and frame lost bits
+                    lastValidFrame[23] &= ~(SBUS_FLAG_FAILSAFE | SBUS_FLAG_FRAME_LOST);  // Clear failsafe and frame lost bits
                     log_msg(LOG_INFO, "SBUS Router: FAILSAFE → OK (after %d valid frames)",
                             recoveryFrameCount);
                 }

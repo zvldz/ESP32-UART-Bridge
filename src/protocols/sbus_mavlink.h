@@ -37,8 +37,8 @@ inline size_t sbusFrameToMavlink(const uint8_t* frame, uint8_t* buffer, size_t b
     }
     // CH17 and CH18 from flags (digital channels)
     uint8_t flags = frame[23];
-    ch_us[16] = (flags & 0x80) ? 2000 : 1000;  // CH17
-    ch_us[17] = (flags & 0x40) ? 2000 : 1000;  // CH18
+    ch_us[16] = (flags & SBUS_FLAG_CH17) ? 2000 : 1000;  // CH17
+    ch_us[17] = (flags & SBUS_FLAG_CH18) ? 2000 : 1000;  // CH18
 
     // Build MAVLink message
     mavlink_message_t msg;

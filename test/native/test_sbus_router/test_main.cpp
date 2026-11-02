@@ -224,6 +224,22 @@ void test_failsafe_source_stays_without_alternative_S6_005() {
     TEST_ASSERT_EQUAL(SBUS_SOURCE_DEVICE1, r->getActiveSource());
 }
 
+void test_flag_byte_layout_S6_014() {
+    // SBUS byte 23: bit0 CH17, bit1 CH18, bit2 frame lost, bit3 failsafe
+    SbusFlags f = extractSbusFlags(0x01);
+    TEST_ASSERT_TRUE(f.ch17);
+    TEST_ASSERT_FALSE(f.ch18 || f.frameLost || f.failsafe);
+    f = extractSbusFlags(0x02);
+    TEST_ASSERT_TRUE(f.ch18);
+    TEST_ASSERT_FALSE(f.ch17 || f.frameLost || f.failsafe);
+    f = extractSbusFlags(0x04);
+    TEST_ASSERT_TRUE(f.frameLost);
+    TEST_ASSERT_FALSE(f.ch17 || f.ch18 || f.failsafe);
+    f = extractSbusFlags(0x08);
+    TEST_ASSERT_TRUE(f.failsafe);
+    TEST_ASSERT_FALSE(f.ch17 || f.ch18 || f.frameLost);
+}
+
 void test_failsafe_state_machine() {
     SbusRouter* r = SbusRouter::getInstance();
     r->registerSource(SBUS_SOURCE_DEVICE1, 0);
@@ -333,6 +349,7 @@ int main() {
     RUN_TEST(test_failsafe_source_yields_to_healthy_backup_S6_005);
     RUN_TEST(test_all_sources_failsafe_keeps_priority_order_S6_005);
     RUN_TEST(test_failsafe_source_stays_without_alternative_S6_005);
+    RUN_TEST(test_flag_byte_layout_S6_014);
     RUN_TEST(test_failsafe_state_machine);
     RUN_TEST(test_timing_keeper_repeats_and_stops_on_timeout);
     RUN_TEST(test_timing_keeper_silent_on_healthy_link_R3);

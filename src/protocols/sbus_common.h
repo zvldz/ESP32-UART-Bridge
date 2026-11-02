@@ -21,21 +21,27 @@ struct SbusFrame {
 };
 #pragma pack(pop)
 
+// Flag byte (frame[23]) bit masks
+#define SBUS_FLAG_CH17       0x01  // digital channel 17
+#define SBUS_FLAG_CH18       0x02  // digital channel 18
+#define SBUS_FLAG_FRAME_LOST 0x04  // receiver missed a frame
+#define SBUS_FLAG_FAILSAFE   0x08  // receiver is in failsafe
+
 // SBUS flags structure
 struct SbusFlags {
-    bool ch17;        // bit 7 (0x80) - digital channel
-    bool ch18;        // bit 6 (0x40) - digital channel  
-    bool frameLost;   // bit 5 (0x20) - frame lost indicator
-    bool failsafe;    // bit 4 (0x10) - failsafe active
+    bool ch17;
+    bool ch18;
+    bool frameLost;
+    bool failsafe;
 };
 
 // Helper function to extract flags from SBUS frame
 inline SbusFlags extractSbusFlags(uint8_t flagByte) {
     SbusFlags flags;
-    flags.ch17 = (flagByte & 0x80) != 0;
-    flags.ch18 = (flagByte & 0x40) != 0;
-    flags.frameLost = (flagByte & 0x20) != 0;
-    flags.failsafe = (flagByte & 0x10) != 0;
+    flags.ch17 = (flagByte & SBUS_FLAG_CH17) != 0;
+    flags.ch18 = (flagByte & SBUS_FLAG_CH18) != 0;
+    flags.frameLost = (flagByte & SBUS_FLAG_FRAME_LOST) != 0;
+    flags.failsafe = (flagByte & SBUS_FLAG_FAILSAFE) != 0;
     return flags;
 }
 
