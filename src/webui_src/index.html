@@ -526,7 +526,7 @@
                         <template x-if="$store.status.protocolType === 0">
                             <div class="protocol-stats-grid">
                                 <div class="protocol-stats-card">
-                                    <h5>Data Processing</h5>
+                                    <h5>Summary: Data Processing</h5>
                                     <div class="stats-grid-2col">
                                         <div>Chunks Created:</div><div><strong x-text="$store.status.protocolStats.parser?.chunksCreated || 0"></strong></div>
                                         <div>Bytes Processed:</div><div><strong x-text="$store.status.formatBytes($store.status.protocolStats.parser?.bytesProcessed || 0)"></strong></div>
@@ -541,7 +541,7 @@
                         <template x-if="$store.status.protocolType === 1">
                             <div class="protocol-stats-grid">
                                 <div class="protocol-stats-card">
-                                    <h5>Packet Statistics</h5>
+                                    <h5>Summary: Packet Statistics</h5>
                                     <div class="stats-grid-2col">
                                         <div>Parsed:</div><div><strong x-text="$store.status.protocolStats.parser?.packetsParsed || 0"></strong></div>
                                         <div>Sent:</div><div><strong x-text="$store.status.protocolStats.parser?.packetsSent || 0"></strong></div>
@@ -550,7 +550,7 @@
                                     </div>
                                 </div>
                                 <div class="protocol-stats-card">
-                                    <h5>Packet Analysis</h5>
+                                    <h5>Summary: Packet Analysis</h5>
                                     <div class="stats-grid-2col">
                                         <div>Average Size:</div><div><strong x-text="($store.status.protocolStats.parser?.avgPacketSize || 0) + ' bytes'"></strong></div>
                                         <div>Size Range:</div><div><strong x-text="($store.status.protocolStats.parser?.minPacketSize || 0) + '-' + ($store.status.protocolStats.parser?.maxPacketSize || 0) + 'B'"></strong></div>

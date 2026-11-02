@@ -678,6 +678,8 @@ The bridge provides real-time protocol statistics through the web interface:
 - **Output Device Monitoring**: Real-time statistics for all active senders (USB, UART, UDP) with queue depths and drop analysis
 - **Performance Metrics**: Buffer usage, transmission rates, and last activity timing
 
+The RAW and MAVLink cards titled "Summary" combine the counters of all active inputs, so they do not describe a single input.
+
 Access protocol statistics via the web interface Status tab to monitor data flow and diagnose communication issues.
 
 ### Crash Diagnostics
