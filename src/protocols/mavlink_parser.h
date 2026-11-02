@@ -189,7 +189,7 @@ public:
                     
                     // Log first 10 gaps or every 5 seconds
                     if (gapCount <= 10 || (now - lastGapLog > 5000)) {
-                        log_msg(LOG_WARNING, "[SEQ] Gap #%u: sysid=%d jumped %d->%d (lost=%d)", 
+                        log_msg(LOG_INFO, "[SEQ] Gap #%u: sysid=%d jumped %d->%d (lost=%d)", 
                                 gapCount, sysid, lastSeq[sysid], seq, 
                                 (seq > expected) ? (seq - expected) : (256 + seq - expected));
                         lastGapLog = now;
