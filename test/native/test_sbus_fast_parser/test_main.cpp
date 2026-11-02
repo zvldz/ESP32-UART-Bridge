@@ -116,6 +116,29 @@ void test_valid_frame_routed_and_channels_converted() {
     TEST_ASSERT_EQUAL_UINT16(2012, sbusToUs(1811));
 }
 
+void test_monitor_shows_only_the_routed_source_S6_017() {
+    // Two live sources: D1 is active, D3 is a backup. The web RC monitor must
+    // follow the frames that go out, not whichever source parsed last
+    SbusRouter* r = SbusRouter::getInstance();
+    r->registerSource(SBUS_SOURCE_DEVICE3, 2);
+    CircularBuffer buf3;
+    buf3.init(256);
+    SbusFastParser parser3(SBUS_SOURCE_DEVICE3);
+
+    uint8_t f1[25], f3[25];
+    make_frame(f1, 992);    // 1500 us
+    make_frame(f3, 1811);   // 2012 us
+    for (int i = 0; i < 3; i++) {
+        feed(f1, 25);
+        drain();
+        TEST_ASSERT_EQUAL(25, buf3.write(f3, 25));
+        parser3.tryFastProcess(&buf3, nullptr);
+        TEST_ASSERT_EQUAL_UINT16(1500, rcChannels.channels[0]);
+        test_advance_millis(14);
+    }
+    TEST_ASSERT_EQUAL(SBUS_SOURCE_DEVICE1, r->getActiveSource());
+}
+
 void test_resync_after_leading_garbage() {
     const uint8_t junk[] = {0x55, 0xAA, 0x01, 0x02, 0x0F, 0x33, 0x99};  // incl. a false 0x0F
     uint8_t f[25];
@@ -200,6 +223,7 @@ int main() {
     RUN_TEST(test_resync_after_leading_garbage);
     RUN_TEST(test_invalid_end_byte_rejected_then_recovers);
     RUN_TEST(test_all_valid_end_bytes_accepted);
+    RUN_TEST(test_monitor_shows_only_the_routed_source_S6_017);
     RUN_TEST(test_partial_frame_waits_for_rest);
     RUN_TEST(test_frame_straddling_ring_wrap);
     RUN_TEST(test_back_to_back_stream);

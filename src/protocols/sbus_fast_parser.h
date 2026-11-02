@@ -67,18 +67,21 @@ public:
         validFrames++;
         lastFrameTime = millis();
 
-        // Update shared RC channel data for web UI monitor
-        uint16_t raw[16];
-        unpackSbusChannels(frame + 1, raw);
-        for (int i = 0; i < 16; i++) rcChannels.channels[i] = sbusToUs(raw[i]);
-        rcChannels.lastUpdateMs = lastFrameTime;
-
         // Route through singleton router
         // Router will handle:
         // - Source selection (Auto/Manual)
         // - Failsafe state management
         // - Writing to all registered outputs
-        router->routeFrame(frame, sourceId);
+        bool routed = router->routeFrame(frame, sourceId);
+
+        // Update shared RC channel data for web UI monitor, only from the frame
+        // that actually went out (a backup source must not overwrite the sticks)
+        if (routed) {
+            uint16_t raw[16];
+            unpackSbusChannels(frame + 1, raw);
+            for (int i = 0; i < 16; i++) rcChannels.channels[i] = sbusToUs(raw[i]);
+            rcChannels.lastUpdateMs = lastFrameTime;
+        }
 
         return true;  // Processed via fast path
     }
