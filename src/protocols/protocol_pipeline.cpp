@@ -863,7 +863,9 @@ void ProtocolPipeline::processFlow(DataFlow& flow) {
         // The view was invalidated mid-parse: packets may be torn and
         // bytesConsumed refers to bytes that no longer exist. Discard the
         // whole parse and skip consume — the next cycle re-parses from the
-        // fresh tail, so the stream never desynchronizes.
+        // fresh tail. Stateless parsers lose nothing; a byte-wise parser with
+        // internal state (MAVLink) has already advanced, so it may drop one
+        // frame on a CRC error before it resynchronizes.
         log_msg(LOG_DEBUG, "%s: parse discarded (writer-side eviction during read)", flow.name);
         result.free();
         return;
