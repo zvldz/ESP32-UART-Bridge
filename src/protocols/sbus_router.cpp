@@ -121,6 +121,10 @@ void SbusRouter::registerSource(uint8_t sourceId, uint8_t priority) {
         log_msg(LOG_ERROR, "Invalid source ID: %d", sourceId);
         return;
     }
+    if (priority >= 4) {
+        log_msg(LOG_ERROR, "Invalid source priority: %d", priority);
+        return;
+    }
     sourceConfigured[sourceId] = true;
     priorities[priority] = sourceId;
     log_msg(LOG_INFO, "SBUS source %d registered with priority %d", sourceId, priority);
