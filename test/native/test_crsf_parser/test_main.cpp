@@ -242,8 +242,19 @@ void test_format_baro_alt_metre_resolution_S6_006() {
     TEST_ASSERT_EQUAL_STRING("ALT 2500.0,0.00\r\n", text_of(CRSF_TYPE_BARO_ALT, p).c_str());
 }
 
+void test_parser_does_not_count_device1_rx_bytes_S6_013() {
+    // The UART read path already counts every byte; counting parsed frames again
+    // would double the Device 1 RX figure
+    g_deviceStats.device1.rxBytes.store(0);
+    std::vector<uint8_t> p; be16(p, 10000 + 1234);
+    feed(frame(CRSF_TYPE_BARO_ALT, p));
+    drain();
+    TEST_ASSERT_EQUAL(0, g_deviceStats.device1.rxBytes.load());
+}
+
 int main() {
     UNITY_BEGIN();
+    RUN_TEST(test_parser_does_not_count_device1_rx_bytes_S6_013);
     RUN_TEST(test_format_baro_alt_packed_vario_3byte_S6_006);
     RUN_TEST(test_format_baro_alt_altitude_only_S6_006);
     RUN_TEST(test_format_baro_alt_metre_resolution_S6_006);

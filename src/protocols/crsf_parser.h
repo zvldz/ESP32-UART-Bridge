@@ -410,8 +410,8 @@ public:
         validFrames++;
         lastFrameTime = millis();
 
-        // Update device stats
-        g_deviceStats.device1.rxBytes.fetch_add(totalSize, std::memory_order_relaxed);
+        // Device 1 rxBytes is counted when the bytes are read from the UART,
+        // so only the activity timestamp is refreshed here
         g_deviceStats.lastGlobalActivity.store(millis(), std::memory_order_relaxed);
 
         // Process and output as text
