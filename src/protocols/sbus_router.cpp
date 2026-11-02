@@ -68,6 +68,7 @@ bool SbusRouter::routeFrame(const uint8_t* frame, uint8_t sourceId) {
         // Only one source - always use it, no switching logic
         // We are a transport - pass through all data including failsafe bits
         activeSource = sourceId;
+        updateFailsafeState();
     } else {
         // Multi-source mode: intelligent failover
         if (currentMode == MODE_MANUAL) {
@@ -140,6 +141,12 @@ void SbusRouter::writeToOutputs(const uint8_t* frame) {
 }
 
 void SbusRouter::tick() {
+    // The state machine must also advance while the active source is silent,
+    // when no frame arrives to drive it
+    if (activeSource < 4 && sourceConfigured[activeSource] && sources[activeSource].hasData) {
+        updateFailsafeState(false);
+    }
+
     // Only repeat for UDP source with Timing Keeper enabled
     if (activeSource != SBUS_SOURCE_UDP || !timingKeeperEnabled) {
         return;
@@ -178,7 +185,7 @@ uint8_t SbusRouter::getSourcePriority(uint8_t sourceId) const {
     return 255;  // Not found
 }
 
-void SbusRouter::updateFailsafeState() {
+void SbusRouter::updateFailsafeState(bool frameArrived) {
     uint32_t age = millis() - sources[activeSource].lastFrameTime;
     State oldState = currentState;
 
@@ -193,7 +200,7 @@ void SbusRouter::updateFailsafeState() {
             break;
 
         case State::HOLD:
-            if (age < 40) {
+            if (frameArrived && age < 40) {
                 // Recovery
                 currentState = State::OK;
                 recoveryFrameCount = 0;
@@ -209,6 +216,7 @@ void SbusRouter::updateFailsafeState() {
             break;
 
         case State::FAILSAFE:
+            if (!frameArrived) break;  // Recovery is counted on real frames only
             if (age < 40) {
                 // Require 2 valid frames for recovery
                 if (++recoveryFrameCount >= 2) {

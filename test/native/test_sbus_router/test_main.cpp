@@ -271,6 +271,65 @@ void test_failsafe_state_machine() {
     TEST_ASSERT_EQUAL(SbusRouter::State::OK, r->getState());
 }
 
+void test_state_advances_on_tick_while_source_silent_S6_015() {
+    // Single source goes silent: no frame arrives to drive the FSM, tick() must
+    SbusRouter* r = SbusRouter::getInstance();
+    r->registerSource(SBUS_SOURCE_DEVICE1, 0);
+
+    uint8_t f[25];
+    make_frame(f, 1);
+    r->routeFrame(f, SBUS_SOURCE_DEVICE1);
+    TEST_ASSERT_EQUAL(SbusRouter::State::OK, r->getState());
+
+    test_advance_millis(60);
+    r->tick();
+    TEST_ASSERT_EQUAL(SbusRouter::State::HOLD, r->getState());
+    test_advance_millis(60);
+    r->tick();
+    TEST_ASSERT_EQUAL(SbusRouter::State::FAILSAFE, r->getState());
+
+    // One fresh frame is not enough to leave FAILSAFE, tick() must not count
+    // recovery on its own; the second real frame recovers
+    make_frame(f, 2);
+    r->routeFrame(f, SBUS_SOURCE_DEVICE1);
+    r->tick();
+    r->tick();
+    TEST_ASSERT_EQUAL(SbusRouter::State::FAILSAFE, r->getState());
+    test_advance_millis(10);
+    r->routeFrame(f, SBUS_SOURCE_DEVICE1);
+    TEST_ASSERT_EQUAL(SbusRouter::State::OK, r->getState());
+}
+
+void test_tick_before_any_frame_keeps_state_ok_S6_015() {
+    SbusRouter* r = SbusRouter::getInstance();
+    r->registerSource(SBUS_SOURCE_DEVICE1, 0);
+    test_advance_millis(5000);
+    r->tick();
+    TEST_ASSERT_EQUAL(SbusRouter::State::OK, r->getState());
+}
+
+void test_timing_keeper_repeats_carry_failsafe_after_100ms_S6_015() {
+    SbusRouter* r = SbusRouter::getInstance();
+    r->registerSource(SBUS_SOURCE_UDP, 3);
+    r->setTimingKeeper(true);
+    r->setUdpSourceTimeout(1000);
+
+    uint8_t f[25];
+    make_frame(f, 9);
+    r->routeFrame(f, SBUS_SOURCE_UDP);
+
+    // Short lag: repeats are clean
+    test_advance_millis(60);
+    r->tick();
+    TEST_ASSERT_EQUAL_HEX8(0x00, out->lastFrame[23]);
+
+    // Silence beyond 100 ms: repeats tell the FC about failsafe
+    test_advance_millis(60);
+    r->tick();
+    TEST_ASSERT_EQUAL(SbusRouter::State::FAILSAFE, r->getState());
+    TEST_ASSERT_EQUAL_HEX8(0x0C, out->lastFrame[23]);
+}
+
 void test_timing_keeper_repeats_and_stops_on_timeout() {
     SbusRouter* r = SbusRouter::getInstance();
     r->registerSource(SBUS_SOURCE_UDP, 3);
@@ -350,6 +409,9 @@ int main() {
     RUN_TEST(test_all_sources_failsafe_keeps_priority_order_S6_005);
     RUN_TEST(test_failsafe_source_stays_without_alternative_S6_005);
     RUN_TEST(test_flag_byte_layout_S6_014);
+    RUN_TEST(test_state_advances_on_tick_while_source_silent_S6_015);
+    RUN_TEST(test_tick_before_any_frame_keeps_state_ok_S6_015);
+    RUN_TEST(test_timing_keeper_repeats_carry_failsafe_after_100ms_S6_015);
     RUN_TEST(test_failsafe_state_machine);
     RUN_TEST(test_timing_keeper_repeats_and_stops_on_timeout);
     RUN_TEST(test_timing_keeper_silent_on_healthy_link_R3);

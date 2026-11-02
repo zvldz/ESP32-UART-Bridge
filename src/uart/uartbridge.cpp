@@ -169,12 +169,10 @@ void uartBridgeTask(void* parameter) {
     static uint32_t loopCounter = 0;
     static uint32_t lastReport = 0;
 
-    // SBUS Router tick (Timing Keeper: repeats the last UDP frame while WiFi lags)
-    // is driven from this loop — the same task that calls routeFrame() — so the
-    // router's shared state (lastValidFrame, output senders) has a single owner
-    // and needs no locking
-    const bool sbusRouterTickEnabled = (config.device4.role == D4_SBUS_UDP_RX);
-
+    // SBUS Router tick (failsafe state machine while the source is silent,
+    // Timing Keeper repeats of the last UDP frame) is driven from this loop - the
+    // same task that calls routeFrame() - so the router's shared state
+    // (lastValidFrame, output senders) has a single owner and needs no locking
     while (1) {
         loopCounter++;
 
@@ -227,9 +225,10 @@ void uartBridgeTask(void* parameter) {
             processDevice4UDP(&ctx);
         }
 
-        // Timing Keeper repeat (tick() rate-limits itself to its own interval)
-        if (sbusRouterTickEnabled) {
-            SbusRouter::getInstance()->tick();
+        // SBUS router tick (a no-op until an SBUS source has delivered a frame;
+        // the Timing Keeper part rate-limits itself to its own interval)
+        if (SbusRouter* sbusRouter = SbusRouter::peekInstance()) {
+            sbusRouter->tick();
         }
 
         // Process input flows through bidirectional pipeline

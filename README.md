@@ -429,7 +429,7 @@ SBUS is a digital RC protocol used by FrSky, Futaba, and compatible receivers. S
 - **Multi-source Failover**: Automatic switching between up to 4 SBUS sources (Device1, Device2, Device3, UDP)
 - **Priority System**: Device1 > Device2 > Device3 > UDP (configurable to Auto or Manual mode)
 - **WiFi Transport**: Send/receive SBUS over UDP. At the native 70 Hz send rate frames are batched 3 per datagram (~67% fewer packets); at lower send rates (10-50 Hz) each frame is sent immediately, one per datagram
-- **Timing Keeper**: Repeats last frame every 20ms when WiFi source lags (configurable)
+- **Timing Keeper**: Repeats last frame every 20ms when WiFi source lags (configurable); after 100 ms without a new frame the repeated frames carry the SBUS failsafe and frame-lost flags
 - **Web Monitoring**: Real-time source quality, failsafe state, and switching statistics
 
 ### Common Configurations
