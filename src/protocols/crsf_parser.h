@@ -147,8 +147,8 @@ private:
         // [10-11]  heading (degrees * 100)
         // [12-13]  altitude (meters + 1000m offset)
         // [14]     satellites
-        int32_t lat = (int32_t)((payload[0] << 24) | (payload[1] << 16) | (payload[2] << 8) | payload[3]);
-        int32_t lon = (int32_t)((payload[4] << 24) | (payload[5] << 16) | (payload[6] << 8) | payload[7]);
+        int32_t lat = (int32_t)(((uint32_t)payload[0] << 24) | (payload[1] << 16) | (payload[2] << 8) | payload[3]);
+        int32_t lon = (int32_t)(((uint32_t)payload[4] << 24) | (payload[5] << 16) | (payload[6] << 8) | payload[7]);
         uint16_t speed = (payload[8] << 8) | payload[9];
         uint16_t heading = (payload[10] << 8) | payload[11];
         int16_t alt = ((payload[12] << 8) | payload[13]) - 1000;

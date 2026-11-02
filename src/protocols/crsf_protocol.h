@@ -13,8 +13,8 @@
 
 // CRSF addresses (destination)
 #define CRSF_ADDRESS_FC         0xC8   // Flight controller
-#define CRSF_ADDRESS_RX         0xEE   // CRSF receiver
-#define CRSF_ADDRESS_TX         0xEA   // CRSF transmitter module
+#define CRSF_ADDRESS_RX         0xEE   // CRSF transmitter module (TX module in the radio bay)
+#define CRSF_ADDRESS_TX         0xEA   // Radio transmitter (handset)
 #define CRSF_ADDRESS_BROADCAST  0x00   // Broadcast
 
 // CRSF frame types

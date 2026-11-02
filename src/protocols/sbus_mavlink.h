@@ -14,7 +14,7 @@ static constexpr size_t SBUS_MAVLINK_BUFFER_SIZE = 64;
 
 // System/Component IDs for RC_CHANNELS_OVERRIDE
 static constexpr uint8_t RC_OVERRIDE_SYSTEM_ID = 255;      // GCS system ID
-static constexpr uint8_t RC_OVERRIDE_COMPONENT_ID = 190;   // MAV_COMP_ID_UDP_BRIDGE
+static constexpr uint8_t RC_OVERRIDE_COMPONENT_ID = 190;   // MAV_COMP_ID_MISSIONPLANNER
 static constexpr uint8_t RC_OVERRIDE_TARGET_SYSTEM = 1;    // FC system ID
 static constexpr uint8_t RC_OVERRIDE_TARGET_COMPONENT = 1; // FC component ID
 

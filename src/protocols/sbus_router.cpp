@@ -7,9 +7,9 @@ SbusRouter* SbusRouter::instance = nullptr;
 
 SbusRouter::SbusRouter() :
     activeSource(SBUS_SOURCE_DEVICE1),  // Default to Device1
+    switchDelayMs(500),
     timingKeeperEnabled(false),
     udpSourceTimeoutMs(1000),  // Default 1 second
-    switchDelayMs(500),
     framesRouted(0),
     framesRepeated(0),
     sourceSwitches(0),
@@ -224,11 +224,11 @@ void SbusRouter::updateFailsafeState(bool frameArrived) {
             if (age < 40) {
                 // Require 2 valid frames for recovery
                 if (++recoveryFrameCount >= 2) {
+                    log_msg(LOG_INFO, "SBUS Router: FAILSAFE → OK (after %d valid frames)",
+                            recoveryFrameCount);
                     currentState = State::OK;
                     recoveryFrameCount = 0;
                     lastValidFrame[23] &= ~(SBUS_FLAG_FAILSAFE | SBUS_FLAG_FRAME_LOST);  // Clear failsafe and frame lost bits
-                    log_msg(LOG_INFO, "SBUS Router: FAILSAFE → OK (after %d valid frames)",
-                            recoveryFrameCount);
                 }
             } else {
                 // Still in failsafe - reset recovery counter

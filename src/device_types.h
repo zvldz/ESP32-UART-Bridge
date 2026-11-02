@@ -60,7 +60,7 @@ enum Device3Role {
     D3_UART3_LOG = 3,
     D3_SBUS_IN = 4,    // SBUS input from RC receiver
     D3_SBUS_OUT = 5,   // SBUS output to servos
-    D3_CRSF_BRIDGE = 6 // CRSF/ELRS binary bridge via UART3 (bidirectional)
+    D3_CRSF_BRIDGE = 6 // CRSF/ELRS binary bridge via UART3
 };
 
 // Device 4 role
