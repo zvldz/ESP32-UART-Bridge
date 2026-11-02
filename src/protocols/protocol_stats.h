@@ -22,6 +22,7 @@ struct ProtocolStats {
     uint32_t minPacketSize;         // Smallest detected packet
     uint32_t maxPacketSize;         // Largest detected packet
     uint32_t avgPacketSize;         // Running average packet size
+    uint32_t sizeSamples;           // Sizes folded into avgPacketSize (parsers bump different packet counters)
     
     // Timing statistics
     uint32_t lastPacketTime;        // Timestamp of last detected packet (millis)
@@ -53,6 +54,7 @@ struct ProtocolStats {
         minPacketSize = UINT32_MAX;
         maxPacketSize = 0;
         avgPacketSize = 0;
+        sizeSamples = 0;
         lastPacketTime = 0;
         packetsPerSecond = 0;
         consecutiveErrors = 0;
@@ -71,11 +73,13 @@ struct ProtocolStats {
         if (size > maxPacketSize) maxPacketSize = size;
 
         // Simple running average (see TODO above for improvement ideas)
-        if (packetsDetected == 0) {
+        // 64-bit intermediate: the product overflows 32 bits after ~86 M packets
+        if (sizeSamples == 0) {
             avgPacketSize = size;
         } else {
-            avgPacketSize = (avgPacketSize * packetsDetected + size) / (packetsDetected + 1);
+            avgPacketSize = (uint32_t)(((uint64_t)avgPacketSize * sizeSamples + size) / (sizeSamples + 1));
         }
+        if (sizeSamples != UINT32_MAX) sizeSamples++;
     }
     
     // Update packet rate (called periodically)

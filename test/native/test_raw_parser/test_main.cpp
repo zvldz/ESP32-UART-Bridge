@@ -54,8 +54,36 @@ void test_emergency_flush_after_15ms_S6_007() {
     TEST_ASSERT_GREATER_OR_EQUAL(14, flushedAtMs); // ... and not earlier
 }
 
+void test_average_chunk_is_a_real_average_S6_023() {
+    ProtocolStats stats;
+    parser->setStats(&stats);
+    uint8_t data[30] = {0};
+    const size_t sizes[] = {10, 20, 30};
+    for (size_t sz : sizes) {
+        buf->write(data, sz);
+        test_advance_millis(100);          // past the idle timeouts
+        parse_once();
+        test_advance_millis(100);
+        TEST_ASSERT_GREATER_THAN(0, parse_once() + 1);
+    }
+    TEST_ASSERT_EQUAL(3, stats.packetsTransmitted);
+    TEST_ASSERT_EQUAL(20, stats.avgPacketSize);
+    TEST_ASSERT_EQUAL(10, stats.minPacketSize);
+    TEST_ASSERT_EQUAL(30, stats.maxPacketSize);
+}
+
+void test_average_survives_huge_sample_count_S6_023() {
+    ProtocolStats stats;
+    stats.avgPacketSize = 50;
+    stats.sizeSamples = 100000000;         // product with 50 exceeds 32 bits
+    stats.updatePacketSize(50);
+    TEST_ASSERT_EQUAL(50, stats.avgPacketSize);
+}
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_emergency_flush_after_15ms_S6_007);
+    RUN_TEST(test_average_chunk_is_a_real_average_S6_023);
+    RUN_TEST(test_average_survives_huge_sample_count_S6_023);
     return UNITY_END();
 }
