@@ -36,6 +36,12 @@ static UartInterface* logSerial = nullptr;
 // USB logger interface (for D2_USB_LOG mode)
 static UsbInterface* logUsb = nullptr;
 
+// Serialises the free-space check and the write on the UART/USB log ports:
+// log_msg() runs in several tasks, and two callers that both saw enough room
+// would make the second write block until the port drains. Taken with no
+// wait - a line that finds the port busy is skipped on that port only
+static SemaphoreHandle_t portLogMutex = nullptr;
+
 // Helper function to get short level name
 const char* getLogLevelName(LogLevel level) {
     switch(level) {
@@ -70,6 +76,9 @@ void logging_init() {
     }
     if (!udpLogMutex) {
         udpLogMutex = xSemaphoreCreateMutex();
+    }
+    if (!portLogMutex) {
+        portLogMutex = xSemaphoreCreateMutex();
     }
     udpLogHead = 0;
     udpLogTail = 0;
@@ -181,11 +190,13 @@ void log_msg(LogLevel level, const char* fmt, ...) {
                               "[%lu.%lus][%s] %s\r\n",
                               seconds, ms/100, getLogLevelName(level), msgBuf);
 
-        if (uartLen > 0 && uartLen < (int)sizeof(uartBuf)) {
-            // Non-blocking write
+        if (uartLen > 0 && uartLen < (int)sizeof(uartBuf) &&
+            portLogMutex && xSemaphoreTake(portLogMutex, 0) == pdTRUE) {
+            // Non-blocking write: only if the whole line fits
             if (logSerial->availableForWrite() > uartLen) {
                 logSerial->write(reinterpret_cast<const uint8_t*>(uartBuf), uartLen);
             }
+            xSemaphoreGive(portLogMutex);
         }
     }
     
@@ -202,10 +213,12 @@ void log_msg(LogLevel level, const char* fmt, ...) {
                               "[%lu.%lus][%s] %s\r\n",
                               seconds, ms/100, getLogLevelName(level), msgBuf);
 
-        if (usbLen > 0 && usbLen < (int)sizeof(usbBuf)) {
+        if (usbLen > 0 && usbLen < (int)sizeof(usbBuf) &&
+            portLogMutex && xSemaphoreTake(portLogMutex, 0) == pdTRUE) {
             if (logUsb->availableForWrite() > usbLen) {
                 logUsb->write(reinterpret_cast<const uint8_t*>(usbBuf), usbLen);
             }
+            xSemaphoreGive(portLogMutex);
         }
     }
 
