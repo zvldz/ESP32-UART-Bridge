@@ -230,6 +230,13 @@ void initializeScheduler() {
                 return;
             }
 
+            // Lines go out whole or not at all: wait for the pipeline to drain
+            // until a full line (up to lineBuffer size) is guaranteed to fit
+            if (inputBuffer->freeSpace() < sizeof(lineBuffer)) {
+                xSemaphoreGive(udpLogMutex);
+                return;
+            }
+
             while (udpLogTail != udpLogHead && lineLen < sizeof(lineBuffer)) {
                 uint8_t byte = udpLogBuffer[udpLogTail];
                 lineBuffer[lineLen++] = byte;
@@ -240,6 +247,8 @@ void initializeScheduler() {
                     inputBuffer->write(lineBuffer, lineLen);
                     lineLen = 0;
                     if (--lineCount == 0) break;
+                    // Same guarantee for the next line, else it waits for a later tick
+                    if (inputBuffer->freeSpace() < sizeof(lineBuffer)) break;
                 }
             }
 

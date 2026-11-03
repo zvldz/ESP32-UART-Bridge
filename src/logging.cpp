@@ -243,14 +243,14 @@ void log_msg(LogLevel level, const char* fmt, ...) {
         if (netLen > 0 && netLen < sizeof(netBuf) &&
             xSemaphoreTake(udpLogMutex, 0) == pdTRUE) {
 
-            // Copy to ring buffer
-            for (int i = 0; i < netLen; i++) {
-                int nextHead = (udpLogHead + 1) % UDP_LOG_BUFFER_SIZE;
-                if (nextHead != udpLogTail) {
+            // Copy to ring buffer - whole lines only: a partial line would be
+            // glued to the next one at the receiver. One slot stays empty to
+            // tell a full ring from an empty one
+            int freeBytes = (udpLogTail - udpLogHead - 1 + UDP_LOG_BUFFER_SIZE) % UDP_LOG_BUFFER_SIZE;
+            if (netLen <= freeBytes) {
+                for (int i = 0; i < netLen; i++) {
                     udpLogBuffer[udpLogHead] = netBuf[i];
-                    udpLogHead = nextHead;
-                } else {
-                    break;  // Buffer full
+                    udpLogHead = (udpLogHead + 1) % UDP_LOG_BUFFER_SIZE;
                 }
             }
 
