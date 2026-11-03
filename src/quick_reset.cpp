@@ -63,14 +63,21 @@ bool quickResetDetected() {
 }
 
 void quickResetUpdateUptime() {
-    // Update NVS with current uptime, but only during detection window
-    // After threshold passed, no need to keep updating
+    // Update NVS with current uptime, but only during detection window.
+    // The first call after the window writes once more, so the stored value
+    // always ends >= threshold for a long session even when setup() ran past
+    // the window; after that NVS is never touched again (millis() wrap
+    // cannot reopen the window)
+    static bool windowClosed = false;
+    if (windowClosed) return;
+
     unsigned long now = millis();
-    if (now < QUICK_RESET_THRESHOLD_MS + 500) {  // +500ms safety margin
-        prefs.begin(NVS_NAMESPACE, false);
-        prefs.putULong("uptime", now);
-        prefs.end();
+    if (now >= QUICK_RESET_THRESHOLD_MS + 500) {  // +500ms safety margin
+        windowClosed = true;
     }
+    prefs.begin(NVS_NAMESPACE, false);
+    prefs.putULong("uptime", now);
+    prefs.end();
 }
 
 #endif // BOARD_MINIKIT_ESP32
