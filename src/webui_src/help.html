@@ -498,7 +498,7 @@
                     <strong>The device automatically logs system crashes to help diagnose issues:</strong><br>
                     <br>
                     <strong>What is logged:</strong><br>
-                    - Reset reason (PANIC, TASK_WDT, etc.)<br>
+                    - Reset reason (PANIC, TASK_WDT, BROWNOUT, etc.)<br>
                     - Uptime before crash<br>
                     - Free heap memory<br>
                     - Minimum heap during session<br>
@@ -514,6 +514,7 @@
                     - Low heap values → Out of memory<br>
                     - TASK_WDT → Task blocked (often USB disconnect)<br>
                     - PANIC → Software exception<br>
+                    - BROWNOUT → Supply voltage dropped (check power source / USB cable)<br>
                 </div>
             </div>
         </div>

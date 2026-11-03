@@ -6,6 +6,7 @@
 #include "logging.h"
 #include <esp_system.h>
 #include <Preferences.h>
+#include "reset_reason.h"
 
 #define QUICK_RESET_THRESHOLD_MS  3000   // Max uptime to count as "quick"
 #define QUICK_RESET_COUNT_TARGET  2      // 2 quick resets = 3 button presses
@@ -24,11 +25,7 @@ void quickResetInit() {
 
     // MiniKit RESET button gives POWERON (not EXT), so we accept any reason
     // Crashes (PANIC, WDT, BROWNOUT) clear the counter to prevent boot loop triggers
-    bool isCrash = (reason == ESP_RST_PANIC ||
-                    reason == ESP_RST_INT_WDT ||
-                    reason == ESP_RST_TASK_WDT ||
-                    reason == ESP_RST_WDT ||
-                    reason == ESP_RST_BROWNOUT);
+    bool isCrash = isAbnormalReset(reason);
 
     // Crash - clear counter (boot loop protection)
     if (isCrash) {

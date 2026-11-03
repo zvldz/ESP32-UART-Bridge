@@ -1,6 +1,7 @@
 #include "crashlog.h"
 #include "logging.h"
 #include "defines.h"
+#include "reset_reason.h"
 #include <LittleFS.h>
 #include <ArduinoJson.h>
 
@@ -58,8 +59,7 @@ void crashlog_check_and_save() {
     esp_reset_reason_t reason = esp_reset_reason();
 
     // Only log abnormal resets
-    if (reason == ESP_RST_PANIC || reason == ESP_RST_TASK_WDT ||
-        reason == ESP_RST_INT_WDT || reason == ESP_RST_WDT) {
+    if (isAbnormalReset(reason)) {
 
         log_msg(LOG_ERROR, "System recovered from crash: %s", crashlog_get_reset_reason_string(reason).c_str());
 

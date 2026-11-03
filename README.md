@@ -685,7 +685,7 @@ Access protocol statistics via the web interface Status tab to monitor data flow
 
 ### Crash Diagnostics
 The device automatically logs system crashes including:
-- Reset reason (panic, watchdog, etc.)
+- Reset reason (panic, watchdog, supply brownout)
 - Uptime before crash
 - Free heap memory
 - Minimum heap during session

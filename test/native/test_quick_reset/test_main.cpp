@@ -8,6 +8,7 @@
 #include <Preferences.h>
 #include <esp_system.h>
 #include "quick_reset.h"
+#include "reset_reason.h"  // before the namespaced copies (include guard)
 
 #define BOARD_MINIKIT_ESP32
 namespace a1 {

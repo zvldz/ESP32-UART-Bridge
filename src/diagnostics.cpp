@@ -1,6 +1,7 @@
 #include "diagnostics.h"
 #include "logging.h"
 #include "crashlog.h"
+#include "reset_reason.h"
 #include "esp_system.h"
 #include "uart/uart_dma.h"
 #include "types.h"
@@ -27,9 +28,8 @@ void printBootInfo() {
     // Get reset reason
     esp_reset_reason_t reason = esp_reset_reason();
 
-    // Only output to Serial for critical reset reasons
-    if (reason == ESP_RST_PANIC || reason == ESP_RST_INT_WDT ||
-        reason == ESP_RST_TASK_WDT || reason == ESP_RST_BROWNOUT) {
+    // Only output to Serial for abnormal reset reasons
+    if (isAbnormalReset(reason)) {
 
 #if defined(ARDUINO_USB_CDC_ON_BOOT) && ARDUINO_USB_CDC_ON_BOOT
         // S3 boards with USB CDC - output to USB Serial (original behavior)
