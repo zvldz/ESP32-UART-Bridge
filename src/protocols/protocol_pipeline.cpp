@@ -677,6 +677,11 @@ void ProtocolPipeline::createSenders(Config* config) {
             // Note: conversion buffer allocated in device_init.cpp (earlier, before WiFi)
         }
 
+        // Register SPP sender as CRSF text output (with independent RC rate)
+        if (config->device5_config.role == D5_BT_CRSF_TEXT && crsfParser) {
+            crsfParser->registerTextOutput(btSender, config->device5_config.btSendRate, config->device5_config.crsfFilter);
+        }
+
         senders[IDX_DEVICE5] = btSender;
         log_msg(LOG_INFO, "Created Bluetooth sender at index %d for role %d",
                 IDX_DEVICE5, config->device5_config.role);

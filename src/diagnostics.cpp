@@ -123,6 +123,7 @@ const char* getDevice5RoleName(uint8_t role) {
     case D5_NONE: return "Disabled";
     case D5_BT_BRIDGE: return "Bluetooth Bridge";
     case D5_BT_SBUS_TEXT: return "BT SBUS Text";
+    case D5_BT_CRSF_TEXT: return "BT CRSF Text";
     default: return "Unknown";
   }
 }

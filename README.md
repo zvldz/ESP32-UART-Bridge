@@ -406,6 +406,7 @@ Device name matches mDNS hostname. Modes:
 - **Disabled**: Bluetooth off
 - **Bridge**: MAVLink/Raw telemetry to Android apps (QGC, Tower, Mission Planner)
 - **SBUS Text Output**: Text format `RC 1500,...\r\n` for Mission Planner RC Override plugin or [RC-Connector](https://github.com/zvldz/RC-Connector)
+- **CRSF Text Output**: CRSF channels + telemetry as text (requires Device 1 CRSF Input)
 
 ### Network Configuration for Device 4
 When Device 4 is enabled, additional settings appear:
@@ -462,7 +463,7 @@ SBUS is a digital RC protocol used by FrSky, Futaba, and compatible receivers. S
 
 **ELRS Telemetry to GCS** (ELRS RX → ESP32 → GCS):
 - Device 1: CRSF Input (from ELRS receiver)
-- Device 4: CRSF Text Output (UDP) and/or Device 5: CRSF Text Output (BLE)
+- Device 4: CRSF Text Output (UDP) and/or Device 5: CRSF Text Output (Bluetooth)
 - RC Override plugin or [RC-Connector](https://github.com/zvldz/RC-Connector) reads channel + telemetry data
 
 **ELRS via USB** (ELRS RX → ESP32 → PC):
