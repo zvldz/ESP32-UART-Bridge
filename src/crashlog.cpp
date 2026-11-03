@@ -194,6 +194,13 @@ void crashlog_check_and_save() {
         // Normal startup - just reset min heap tracking
         g_min_heap = 0xFFFFFFFF;
     }
+
+    // RTC values still describe the previous session (or are garbage after
+    // power-on). Refresh them now so a crash before the first periodic update
+    // is not logged with the old uptime/heap; wall-clock time stays unknown
+    // until a browser syncs it in this boot
+    g_last_timestamp = 0;
+    crashlog_update_variables();
 }
 
 // Get crash log as JSON string
