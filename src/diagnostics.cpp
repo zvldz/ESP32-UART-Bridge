@@ -148,18 +148,10 @@ void runBridgeActivityLog() {
 
     const char* mode = (*g_bridgeContext->system.bridgeMode == BRIDGE_NET) ? "Network" : "Standalone";
 
-    if (*g_bridgeContext->diagnostics.totalDroppedBytes > 0) {
-        log_msg(LOG_DEBUG, "UART bridge alive [%s mode]: D1 RX=%lu TX=%lu bytes, dropped=%lu",
-                mode,
-                g_deviceStats.device1.rxBytes.load(std::memory_order_relaxed),
-                g_deviceStats.device1.txBytes.load(std::memory_order_relaxed),
-                *g_bridgeContext->diagnostics.totalDroppedBytes);
-    } else {
-        log_msg(LOG_DEBUG, "UART bridge alive [%s mode]: D1 RX=%lu TX=%lu bytes",
-                mode,
-                g_deviceStats.device1.rxBytes.load(std::memory_order_relaxed),
-                g_deviceStats.device1.txBytes.load(std::memory_order_relaxed));
-    }
+    log_msg(LOG_DEBUG, "UART bridge alive [%s mode]: D1 RX=%lu TX=%lu bytes",
+            mode,
+            g_deviceStats.device1.rxBytes.load(std::memory_order_relaxed),
+            g_deviceStats.device1.txBytes.load(std::memory_order_relaxed));
 }
 
 void runStackDiagnostics() {
@@ -177,57 +169,6 @@ void runStackDiagnostics() {
     if (dma && dma->isInitialized()) {
         log_msg(LOG_DEBUG, "DMA stats: RX=%lu TX=%lu, Overruns=%lu",
                 dma->getRxBytesTotal(), dma->getTxBytesTotal(), dma->getOverrunCount());
-    }
-}
-
-void runDroppedDataStats() {
-    if (!g_bridgeContext) return;
-
-    // Only log if there's something to report
-    if (*g_bridgeContext->diagnostics.droppedBytes > 0) {
-        // For regular drops (buffer full)
-        if (*g_bridgeContext->diagnostics.maxDropSize > 0) {
-            log_msg(LOG_INFO, "USB buffer full: dropped %lu bytes in %lu events (total: %lu bytes), max packet: %d bytes",
-                    *g_bridgeContext->diagnostics.droppedBytes, *g_bridgeContext->diagnostics.dropEvents,
-                    *g_bridgeContext->diagnostics.totalDroppedBytes, *g_bridgeContext->diagnostics.maxDropSize);
-            *g_bridgeContext->diagnostics.maxDropSize = 0;  // Reset for next period
-        }
-
-        // For timeout drops
-        int* timeoutDropSizes = g_bridgeContext->diagnostics.timeoutDropSizes;
-        bool hasTimeoutDrops = false;
-        for (int i = 0; i < 10; i++) {
-            if (timeoutDropSizes[i] > 0) {
-                hasTimeoutDrops = true;
-                break;
-            }
-        }
-
-        if (hasTimeoutDrops) {
-            // Build string with last 10 timeout drop sizes
-            String sizes = "Sizes: ";
-            int sizeCount = 0;
-            for (int i = 0; i < 10; i++) {
-                if (timeoutDropSizes[i] > 0) {
-                    if (sizeCount > 0) sizes += ", ";
-                    sizes += String(timeoutDropSizes[i]);
-                    sizeCount++;
-                }
-            }
-
-            log_msg(LOG_INFO, "USB timeout: dropped %lu bytes in %lu events (total: %lu bytes). %s",
-                    *g_bridgeContext->diagnostics.droppedBytes, *g_bridgeContext->diagnostics.dropEvents,
-                    *g_bridgeContext->diagnostics.totalDroppedBytes, sizes.c_str());
-
-            // Clear timeout sizes for next period
-            for (int i = 0; i < 10; i++) {
-                timeoutDropSizes[i] = 0;
-            }
-        }
-
-        *g_bridgeContext->timing.lastDropLog = millis();
-        *g_bridgeContext->diagnostics.droppedBytes = 0;
-        *g_bridgeContext->diagnostics.dropEvents = 0;
     }
 }
 

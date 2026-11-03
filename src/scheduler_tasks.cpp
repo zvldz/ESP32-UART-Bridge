@@ -28,7 +28,6 @@ Scheduler taskScheduler;
 static Task tCrashlogUpdate(5000, TASK_FOREVER, nullptr);
 static Task tBridgeActivity(30000, TASK_FOREVER, nullptr);
 static Task tAllStacksDiagnostics(10000, TASK_FOREVER, nullptr);
-static Task tDroppedDataStats(5000, TASK_FOREVER, nullptr);
 static Task tWiFiTimeout(WIFI_TIMEOUT, TASK_ONCE, nullptr);
 static Task tDnsProcess(150, TASK_FOREVER, nullptr);
 static Task tRebootDevice(TASK_IMMEDIATE, TASK_ONCE, nullptr);
@@ -61,10 +60,6 @@ void initializeScheduler() {
 
     tAllStacksDiagnostics.set(5000, TASK_FOREVER, []{
         runAllStacksDiagnostics();  // Unified function for all stacks
-    });
-
-    tDroppedDataStats.set(5000, TASK_FOREVER, []{
-        runDroppedDataStats();
     });
 
     tWiFiTimeout.set(WIFI_TIMEOUT, TASK_ONCE, []{
@@ -269,7 +264,6 @@ void initializeScheduler() {
     taskScheduler.addTask(tCrashlogUpdate);
     taskScheduler.addTask(tBridgeActivity);
     taskScheduler.addTask(tAllStacksDiagnostics);
-    taskScheduler.addTask(tDroppedDataStats);
     taskScheduler.addTask(tWiFiTimeout);
     taskScheduler.addTask(tDnsProcess);
     taskScheduler.addTask(tRebootDevice);
@@ -288,14 +282,12 @@ void initializeScheduler() {
     // This prevents all tasks from running at t=0, t=30s, t=60s, etc.
     tBridgeActivity.delay(5000);      // Start after 5 seconds
     tAllStacksDiagnostics.delay(1000); // Start after 1 second
-    tDroppedDataStats.delay(2500);     // Start after 2.5 seconds
 }
 
 void enableStandaloneTasks() {
     // Enable tasks for standalone bridge mode
     tBridgeActivity.enable();
     tAllStacksDiagnostics.enable();
-    tDroppedDataStats.enable();
     tLedMonitor.enable();  // Enable LED monitoring in standalone mode
 
     // Disable network mode tasks
@@ -319,7 +311,6 @@ void enableNetworkTasks(bool temporaryNetwork) {
     tBridgeActivity.enable();
     tLedMonitor.disable();  // Disable LED monitoring in network mode
     tAllStacksDiagnostics.enable();
-    tDroppedDataStats.enable();
 
     // Enable UDP Logger task if Device 4 is in Logger mode
     if (config.device4.role == D4_LOG_NETWORK) {
