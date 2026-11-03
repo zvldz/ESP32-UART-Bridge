@@ -113,7 +113,7 @@ void crashlog_check_and_save() {
             entries = doc["entries"].to<JsonArray>();
         }
 
-        // Create new entry at the beginning
+        // Append new entry (array order: oldest first, newest last)
         JsonObject newEntry = entries.add<JsonObject>();
         newEntry["num"] = totalCrashes;
         newEntry["reason"] = crashlog_get_reset_reason_string(reason);
@@ -178,7 +178,7 @@ void crashlog_check_and_save() {
 
         // Keep only last CRASHLOG_MAX_ENTRIES
         while (entries.size() > CRASHLOG_MAX_ENTRIES) {
-            entries.remove(entries.size() - 1);  // Remove oldest
+            entries.remove(0);  // Remove oldest (front of the array)
         }
 
         // Save updated log
