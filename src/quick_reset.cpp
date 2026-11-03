@@ -52,9 +52,11 @@ void quickResetInit() {
         quickResetCount = 0;  // Reset for next time
     }
 
-    // Save updated count and reset uptime for this session
+    // Save updated count and mark this session as started: 1 (not 0) so a
+    // RESET before the first uptime write still counts as quick; 0 is kept
+    // for "no session recorded" (first boot, after a crash)
     prefs.putInt("count", quickResetCount);
-    prefs.putULong("uptime", 0);
+    prefs.putULong("uptime", 1);
     prefs.end();
 }
 

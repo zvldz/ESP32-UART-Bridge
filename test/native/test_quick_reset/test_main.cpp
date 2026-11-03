@@ -34,6 +34,15 @@ namespace c1 {
 namespace c2 {
 #include "quick_reset.cpp"
 }
+namespace d1 {
+#include "quick_reset.cpp"
+}
+namespace d2 {
+#include "quick_reset.cpp"
+}
+namespace d3 {
+#include "quick_reset.cpp"
+}
 
 Config config;
 DeviceStatistics g_deviceStats;
@@ -96,10 +105,20 @@ void test_millis_wrap_does_not_reopen_the_window_S7_004() {
     TEST_ASSERT_FALSE(c2::quickResetDetected());
 }
 
+void test_resets_before_first_uptime_write_count_as_quick_S7_005() {
+    // Brisk presses: every boot is cut off right after quickResetInit(),
+    // before main.cpp's first uptime write
+    test_set_millis(0); d1::quickResetInit();
+    test_set_millis(0); d2::quickResetInit();
+    test_set_millis(0); d3::quickResetInit();
+    TEST_ASSERT_TRUE(d3::quickResetDetected());
+}
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_three_quick_resets_force_network_mode);
     RUN_TEST(test_long_sessions_with_slow_setup_are_not_quick_S7_004);
     RUN_TEST(test_millis_wrap_does_not_reopen_the_window_S7_004);
+    RUN_TEST(test_resets_before_first_uptime_write_count_as_quick_S7_005);
     return UNITY_END();
 }
