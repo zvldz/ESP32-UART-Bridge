@@ -162,7 +162,7 @@ Hardware: ESP32-WROOM-32 based development board
 #define CRASHLOG_FILE_PATH          "/crashlog.json"    // Path to crash log file
 #define CRASHLOG_MIN_HEAP_WARNING   15000               // Show warning if heap < 15KB
 #define CRASHLOG_UPDATE_INTERVAL_MS 5000                // How often to update RTC variables
-#define CRASHLOG_MAX_FILE_SIZE      4096                // Maximum crash log file size
+#define CRASHLOG_MAX_FILE_SIZE      8192                // Corruption guard: 10 full entries with backtraces are ~4.6 KB
 
 // FreeRTOS priorities for multi-core ESP32
 #define UART_TASK_PRIORITY  (configMAX_PRIORITIES - 4)  // Highest priority for UART !!
