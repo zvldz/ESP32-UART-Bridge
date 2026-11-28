@@ -27,10 +27,14 @@
 #if defined(BLE_ENABLED)
 #include "bluetooth/bluetooth_ble.h"
 #endif
+#include "heap_trace.h"
+#include "uart_commands.h"
 #include "uart/uart_dma.h"
 #include "protocols/udp_sender.h"
+#include "protocols/tcp_nmea_sender.h"
 #include "circular_buffer.h"
 #include <AsyncUDP.h>
+#include <AsyncTCP.h>
 
 // Global objects
 Config config;
@@ -54,6 +58,11 @@ UsbInterface* usbInterface = NULL;
 // UDP transport for Device4
 AsyncUDP* udpTransport = nullptr;
 CircularBuffer* udpRxBuffer = nullptr;
+
+// NMEA TCP sender (Device4 NMEA TCP server role) — used to register TCP clients
+TcpNmeaSender* g_tcpNmeaSender = nullptr;
+// NMEA TCP server (listening socket for clients)
+AsyncServer* g_nmeaTcpServer = nullptr;
 
 // Mutexes for thread safety
 SemaphoreHandle_t logMutex = NULL;
@@ -87,6 +96,7 @@ void disableBrownout() __attribute__((constructor));
 void setup() {
     // Disable USB Serial/JTAG peripheral interrupts
     disableUsbJtagInterrupts();
+    heapCheckpoint("setup start");
 
     // Print boot info
     printBootInfo();
@@ -111,6 +121,7 @@ void setup() {
 
     // NOW initialize logging
     logging_init();
+    heapCheckpoint("mutexes+logging");
 
     log_msg(LOG_INFO, "%s v%s starting", config.device_name.c_str(), config.device_version.c_str());
 
@@ -143,6 +154,7 @@ void setup() {
     log_msg(LOG_INFO, "Loading configuration...");
     config_load(&config);
     log_msg(LOG_INFO, "Configuration loaded");
+    heapCheckpoint("LittleFS+config");
 
     // Free UDP log buffer if Device 4 is not in logger role
     // Buffer was allocated at startup to capture early logs before config was loaded
@@ -188,10 +200,17 @@ void setup() {
             log_msg(LOG_INFO, "Auto-detected SBUS devices, forcing protocol optimization to SBUS");
             config_save(&config);
         }
+    } else if (config.device4.role == D4_NMEA_TCP) {
+        if (config.protocolOptimization != PROTOCOL_NMEA) {
+            config.protocolOptimization = PROTOCOL_NMEA;
+            log_msg(LOG_INFO, "NMEA TCP server detected, forcing protocol optimization to NMEA");
+            config_save(&config);
+        }
     } else {
-        if (config.protocolOptimization == PROTOCOL_SBUS || config.protocolOptimization == PROTOCOL_CRSF) {
+        if (config.protocolOptimization == PROTOCOL_SBUS || config.protocolOptimization == PROTOCOL_CRSF ||
+            config.protocolOptimization == PROTOCOL_NMEA) {
             config.protocolOptimization = PROTOCOL_NONE;
-            log_msg(LOG_INFO, "No SBUS/CRSF devices found, resetting protocol optimization to None");
+            log_msg(LOG_INFO, "No SBUS/CRSF/NMEA devices found, resetting protocol optimization to None");
             config_save(&config);
         }
     }
@@ -201,11 +220,13 @@ void setup() {
 
     // Initialize devices based on configuration
     initDevices();
+    heapCheckpoint("initDevices (UART/USB)");
 
     // Initialize hardware
     log_msg(LOG_INFO, "Initializing pins...");
     initPins();
     leds_init();
+    heapCheckpoint("pins+LEDs");
     log_msg(LOG_INFO, "Hardware initialized");
 
 #if defined(BOARD_MINIKIT_ESP32)
@@ -226,10 +247,12 @@ void setup() {
 
 #if defined(BLE_ENABLED)
     initDevice5BLE();
+    heapCheckpoint("BLE init");
 #endif
 
     // Initialize TaskScheduler
     initializeScheduler();
+    heapCheckpoint("scheduler");
 
     // Mode-specific initialization
     if (bridgeMode == BRIDGE_STANDALONE) {
@@ -247,6 +270,7 @@ void setup() {
 
     // Create FreeRTOS tasks
     createTasks();
+    heapCheckpoint("createTasks");
 
 #if defined(MINIKIT_BT_ENABLED)
     // Log BT status after network is up (so it appears in UDP logs)
@@ -275,6 +299,10 @@ void setup() {
 }
 
 void loop() {
+    static uint8_t lateCheckpoints = 0;
+    if (lateCheckpoints == 0 && millis() > 10000) { heapCheckpoint("running 10s"); lateCheckpoints++; }
+    else if (lateCheckpoints == 1 && millis() > 60000) { heapCheckpoint("running 60s"); lateCheckpoints++; }
+
 #if defined(BOARD_MINIKIT_ESP32)
     // Update NVS uptime for quick reset detection
     static unsigned long lastNvsUpdate = 0;
@@ -310,6 +338,9 @@ void loop() {
 
     // Process LED updates from main thread - MUST be first
     led_process_updates();
+
+    // Auto-send After connect commands when the bridged device (re)connects
+    afterConnectProcess();
 
     // Process WiFi Manager in network mode
     if (bridgeMode == BRIDGE_NET) {
@@ -480,6 +511,7 @@ void initCommonDevices() {
 #if !defined(BOARD_MINIKIT_ESP32)
                 case USB_MODE_HOST:
                     log_msg(LOG_INFO, "Creating USB Host interface");
+                    releaseUsbSerialJtag();  // Serial/JTAG kept USB up during boot
                     usbInterface = createUsbHost(config.baudrate);
                     break;
 #endif
@@ -526,6 +558,7 @@ void initStandaloneMode() {
 void initNetworkMode() {
     // Initialize WiFi Manager
     esp_err_t ret = wifiInit();
+    heapCheckpoint("wifiInit");
 
     if (ret != ESP_OK && config.device4.role != D4_NONE) {
         // Critical error only if Device 4 is enabled
@@ -632,8 +665,41 @@ void initNetworkMode() {
         }
     }
 
+    // Initialize NMEA TCP server for Device4 NMEA server role
+    if (config.device4.role == D4_NMEA_TCP) {
+        g_nmeaTcpServer = new AsyncServer(config.device4_config.port);
+        if (g_nmeaTcpServer) {
+            g_nmeaTcpServer->onClient([](void* arg, AsyncClient* client) {
+                if (!client) return;
+                client->setNoDelay(true);
+                // On disconnect: unregister the client and free it
+                client->onDisconnect([](void* cbArg, AsyncClient* c) {
+                    if (g_tcpNmeaSender) g_tcpNmeaSender->removeClient(c);
+                    if (c) delete c;
+                });
+                // On error: unregister only; AsyncTCP will also fire disconnect which frees it
+                client->onError([](void* cbArg, AsyncClient* c, int8_t error) {
+                    if (g_tcpNmeaSender) g_tcpNmeaSender->removeClient(c);
+                });
+                // Register the client for NMEA streaming
+                if (g_tcpNmeaSender) {
+                    g_tcpNmeaSender->addClient(client);
+                } else {
+                    log_msg(LOG_WARNING, "NMEA TCP client connected but no sender available");
+                    delete client;
+                }
+            }, nullptr);
+            g_nmeaTcpServer->begin();
+            log_msg(LOG_INFO, "NMEA TCP server listening on port %u", config.device4_config.port);
+        } else {
+            log_msg(LOG_ERROR, "Failed to create NMEA TCP server");
+        }
+    }
+
+    heapCheckpoint("WiFi AP + UDP/TCP");
     // Initialize web server
     webserver_init(&config, &systemState);
+    heapCheckpoint("web server");
 }
 
 //================================================================
@@ -782,7 +848,7 @@ void createTasks() {
     xTaskCreatePinnedToCore(
         uartBridgeTask,        // Task function
         "UART_Bridge_Task",    // Task name
-        16384,                 // Stack size (increased from 8192)
+        8192,                  // Stack size: peak use <4KB (16KB wasted ~12KB internal RAM)
         NULL,                  // Parameters
         UART_TASK_PRIORITY,    // Priority
         &uartBridgeTaskHandle, // Task handle
@@ -805,7 +871,8 @@ void createTasks() {
         config.device3.role == D3_SBUS_IN ||        // SBUS input
         config.device3.role == D3_SBUS_OUT ||       // SBUS output
         config.device4.role == D4_NETWORK_BRIDGE || // UDP bridge
-        config.device4.role == D4_LOG_NETWORK) {    // UDP logger
+        config.device4.role == D4_LOG_NETWORK ||    // UDP logger
+        config.device4.role == D4_NMEA_TCP) {       // NMEA TCP server
         needSenderTask = true;
     }
 

@@ -6,6 +6,10 @@
 #include "config.h"
 #include "../device_stats.h"
 #include "../uart/uartbridge.h"
+#include "../uart/uart1_tx_service.h"
+#include "../heap_trace.h"
+#include "../gnss_status.h"
+#include "../uart_commands.h"
 #include "defines.h"
 #include "crashlog.h"
 #include "diagnostics.h"
@@ -139,6 +143,12 @@ static void populateApiConfig(JsonDocument& doc) {
     doc["stopbits"] = atoi(stop_bits_to_string(config.stopbits));
     doc["flowcontrol"] = config.flowcontrol;
     doc["uart1InvertRx"] = config.uart1InvertRx;
+    doc["ledSwapRG"] = config.ledSwapRG;
+#if defined(LED_TYPE_SINGLE_COLOR)
+    doc["rgbLed"] = false;
+#else
+    doc["rgbLed"] = true;
+#endif
 
     // WiFi configuration
     doc["ssid"] = config.ssid;
@@ -215,6 +225,7 @@ static void populateApiConfig(JsonDocument& doc) {
     doc["protocolOptimization"] = config.protocolOptimization;
     doc["udpBatchingEnabled"] = config.udpBatchingEnabled;
     doc["mavlinkRouting"] = config.mavlinkRouting;
+    doc["nmeaUsbInputFilter"] = config.nmeaUsbInputFilter;
 
     // Log display count
     doc["logDisplayCount"] = LOG_DISPLAY_COUNT;
@@ -286,6 +297,9 @@ static void populateApiStatus(JsonDocument& doc) {
 #if defined(MINIKIT_BT_ENABLED) || defined(BLE_ENABLED)
     doc["device5RoleName"] = getDevice5RoleName(config.device5_config.role);
 #endif
+
+    // GNSS $PQTMJAMMINGSTATUS from Device 1: -1 = none/stale, 0 unknown, 1 OK, 2 warning, 3 critical
+    doc["gnssJamming"] = gnssJammingStatus();
 
     // Device statistics
     doc["device1Rx"] = g_deviceStats.device1.rxBytes.load(std::memory_order_relaxed);
@@ -470,6 +484,15 @@ void handleSaveJson(AsyncWebServerRequest *request) {
         }
     }
 
+    if (doc.containsKey("ledSwapRG")) {
+        bool newSwap = doc["ledSwapRG"];
+        if (newSwap != config.ledSwapRG) {
+            config.ledSwapRG = newSwap;
+            configChanged = true;
+            log_msg(LOG_INFO, "LED red/green swap %s", newSwap ? "enabled" : "disabled");
+        }
+    }
+
     if (doc.containsKey("uart1InvertRx")) {
         bool newInvert = doc["uart1InvertRx"];
         if (newInvert != config.uart1InvertRx) {
@@ -577,7 +600,7 @@ void handleSaveJson(AsyncWebServerRequest *request) {
 
     if (doc.containsKey("device4_role")) {
         int role = doc["device4_role"];
-        if (role >= D4_NONE && role <= D4_CRSF_TEXT && role != config.device4.role) {
+        if (role >= D4_NONE && role <= D4_NMEA_TCP && role != config.device4.role) {
             config.device4.role = role;
             configChanged = true;
             log_msg(LOG_INFO, "Device 4 role: %d", role);
@@ -718,7 +741,7 @@ void handleSaveJson(AsyncWebServerRequest *request) {
     // Protocol optimization
     if (doc.containsKey("protocol_optimization")) {
         uint8_t newProtocol = doc["protocol_optimization"];
-        if (newProtocol != config.protocolOptimization) {
+        if (newProtocol <= PROTOCOL_NMEA && newProtocol != config.protocolOptimization) {
             config.protocolOptimization = newProtocol;
             configChanged = true;
             log_msg(LOG_INFO, "Protocol optimization: %d", newProtocol);
@@ -747,6 +770,15 @@ void handleSaveJson(AsyncWebServerRequest *request) {
             config.mavlinkRouting = newVal;
             configChanged = true;
             log_msg(LOG_INFO, "MAVLink routing: %s", newVal ? "enabled" : "disabled");
+        }
+    }
+
+    if (doc.containsKey("nmea_usb_filter")) {
+        bool newVal = doc["nmea_usb_filter"];
+        if (newVal != config.nmeaUsbInputFilter) {
+            config.nmeaUsbInputFilter = newVal;
+            configChanged = true;
+            log_msg(LOG_INFO, "NMEA USB input filter: %s", newVal ? "enabled" : "disabled (raw)");
         }
     }
 
@@ -1033,6 +1065,8 @@ void handleImportConfig(AsyncWebServerRequest *request) {
         log_msg(LOG_ERROR, "Import failed: JSON parsing error");
         heap_caps_free(importData->ptr);
         delete importData;
+        // Must clear it: ~AsyncWebServerRequest() calls free(_tempObject) -> double free
+        request->_tempObject = nullptr;
         sendJsonError(request, 400, "Invalid configuration file");
         return;
     }
@@ -1057,6 +1091,209 @@ void handleClientIP(AsyncWebServerRequest *request) {
     String clientIP = request->client()->remoteIP().toString();
     log_msg(LOG_DEBUG, "Client IP requested: %s", clientIP.c_str());
     request->send(200, "text/plain", clientIP);
+}
+
+// =========================================================================
+// Device 1 UART commands: after-connect / reset presets + manual send
+// =========================================================================
+
+// Accumulate a POST body into request->_tempObject (NUL-terminated), max 4KB
+void handleJsonBody(AsyncWebServerRequest *request, uint8_t *data, size_t len, size_t index, size_t total) {
+    if (total > 4096) return;
+    if (index == 0) {
+        request->_tempObject = malloc(total + 1);
+        if (!request->_tempObject) return;
+    }
+    if (request->_tempObject) {
+        memcpy(static_cast<char*>(request->_tempObject) + index, data, len);
+        if (index + len == total) {
+            static_cast<char*>(request->_tempObject)[total] = '\0';
+        }
+    }
+}
+
+// Parse the accumulated body; frees the buffer. Sends an error and returns false on failure.
+static bool parseJsonBody(AsyncWebServerRequest *request, JsonDocument& doc) {
+    if (!request->_tempObject) {
+        sendJsonError(request, 400, "No JSON body received");
+        return false;
+    }
+    DeserializationError err = deserializeJson(doc, static_cast<const char*>(request->_tempObject));
+    free(request->_tempObject);
+    request->_tempObject = nullptr;
+    if (err) {
+        sendJsonError(request, 400, "Invalid JSON");
+        return false;
+    }
+    return true;
+}
+
+static bool device1UartReady(AsyncWebServerRequest *request) {
+    if (config.device1.role != D1_UART1) {
+        sendJsonError(request, 409, "Device 1 is not in UART Bridge role");
+        return false;
+    }
+    return true;
+}
+
+// GET /api/heap -> boot-stage internal RAM checkpoints + current heap and stacks
+void handleApiHeap(AsyncWebServerRequest *request) {
+    // ?part=0|1|2 -> compact text (fits one small TCP segment when RAM is tight)
+    if (request->hasParam("part")) {
+        request->send(200, "text/plain", heapReportText(request->getParam("part")->value().toInt()));
+        return;
+    }
+    JsonDocument doc;
+    heapReportToJson(doc);
+    auto* res = request->beginResponseStream("application/json");
+    res->addHeader("Connection", "close");
+    serializeJson(doc, *res);
+    request->send(res);
+}
+
+// GET /uart_cmds -> saved presets and their defaults
+static void sendUartCmds(AsyncWebServerRequest *request) {
+    JsonDocument doc;
+    doc["status"] = "ok";
+    doc["afterConnect"] = config.afterConnectCmds;
+    doc["saveParams"] = config.saveParamsCmds;
+    doc["resetBridge"] = config.resetBridgeCmds;
+    doc["send"] = config.uartSendCmd;
+    doc["afterConnectAuto"] = config.afterConnectAuto;
+    uint32_t lastAuto = afterConnectLastAutoMs();
+    doc["afterConnectLastAutoSecAgo"] = lastAuto ? (int32_t)((millis() - lastAuto) / 1000) : -1;
+    doc["defaults"]["afterConnect"] = DEFAULT_AFTERCONNECT_CMDS;
+    doc["defaults"]["saveParams"] = DEFAULT_SAVE_PARAMS_CMDS;
+    doc["defaults"]["resetBridge"] = DEFAULT_RESET_BRIDGE_CMDS;
+    String out;
+    serializeJson(doc, out);
+    request->send(200, "application/json", out);
+}
+
+void handleUartCmdsGet(AsyncWebServerRequest *request) {
+    sendUartCmds(request);
+}
+
+// Store a normalized preset; returns false (and sends an error) if too long
+static bool storeUartCmd(AsyncWebServerRequest *request, String& field, const String& value, bool& changed) {
+    String normalized = normalizeCommands(value);
+    if (normalized.length() > UART_CMDS_MAX_LEN) {
+        sendJsonError(request, 400, "Commands too long (max 512 chars)");
+        return false;
+    }
+    if (normalized != field) {
+        field = normalized;
+        changed = true;
+    }
+    return true;
+}
+
+// POST /uart_cmds {"afterConnect":"...","saveParams":"...","resetBridge":"...",
+// "afterConnectAuto":true} saves the given fields;
+// {"defaults":"afterConnect"|"saveParams"|"resetBridge"} restores one preset. No reboot.
+void handleUartCmdsSave(AsyncWebServerRequest *request) {
+    JsonDocument doc;
+    if (!parseJsonBody(request, doc)) return;
+
+    bool changed = false;
+    String which = doc["defaults"] | "";
+    if (which == "afterConnect") {
+        changed = config.afterConnectCmds != DEFAULT_AFTERCONNECT_CMDS;
+        config.afterConnectCmds = DEFAULT_AFTERCONNECT_CMDS;
+    } else if (which == "saveParams") {
+        changed = config.saveParamsCmds != DEFAULT_SAVE_PARAMS_CMDS;
+        config.saveParamsCmds = DEFAULT_SAVE_PARAMS_CMDS;
+    } else if (which == "resetBridge") {
+        changed = config.resetBridgeCmds != DEFAULT_RESET_BRIDGE_CMDS;
+        config.resetBridgeCmds = DEFAULT_RESET_BRIDGE_CMDS;
+    } else if (!which.isEmpty()) {
+        sendJsonError(request, 400, "Unknown defaults preset");
+        return;
+    }
+
+    if (doc["afterConnect"].is<const char*>() &&
+        !storeUartCmd(request, config.afterConnectCmds, doc["afterConnect"].as<String>(), changed)) return;
+    if (doc["saveParams"].is<const char*>() &&
+        !storeUartCmd(request, config.saveParamsCmds, doc["saveParams"].as<String>(), changed)) return;
+    if (doc["resetBridge"].is<const char*>() &&
+        !storeUartCmd(request, config.resetBridgeCmds, doc["resetBridge"].as<String>(), changed)) return;
+    if (doc["afterConnectAuto"].is<bool>() || doc["afterConnectAuto"].is<int>()) {
+        bool autoSend = doc["afterConnectAuto"].as<bool>();
+        if (autoSend != config.afterConnectAuto) {
+            config.afterConnectAuto = autoSend;
+            changed = true;
+            log_msg(LOG_INFO, "After connect auto-send %s", autoSend ? "enabled" : "disabled");
+        }
+    }
+
+    if (changed) {
+        config_save(&config);
+        log_msg(LOG_INFO, "UART Bridge command presets saved");
+    }
+    sendUartCmds(request);
+}
+
+// Send a saved preset to Device 1 UART
+static void sendPreset(AsyncWebServerRequest *request, const String& cmds, const char* name) {
+    if (request->_tempObject) {  // POST body is not used
+        free(request->_tempObject);
+        request->_tempObject = nullptr;
+    }
+    if (!device1UartReady(request)) return;
+
+    int n = sendUartLines(cmds, true);
+    if (n < 0) {
+        sendJsonError(request, 503, "UART1 TX not available");
+        return;
+    }
+    if (n == 0) {
+        sendJsonError(request, 400, "No commands configured");
+        return;
+    }
+    log_msg(LOG_INFO, "%s: %d commands sent to Device 1 UART", name, n);
+    char msg[64];
+    snprintf(msg, sizeof(msg), "%s: %d command%s sent", name, n, n == 1 ? "" : "s");
+    sendJsonOk(request, msg);
+}
+
+// GET/POST /afterconnect -> send saved after-connect commands
+void handleAfterConnect(AsyncWebServerRequest *request) {
+    sendPreset(request, config.afterConnectCmds, "After connect");
+}
+
+// GET/POST /save_params -> save module settings to its flash ($PQTMSAVEPAR by default)
+void handleSaveParams(AsyncWebServerRequest *request) {
+    sendPreset(request, config.saveParamsCmds, "Save to module");
+}
+
+// GET/POST /reset_bridge -> send saved reset commands
+void handleResetBridge(AsyncWebServerRequest *request) {
+    sendPreset(request, config.resetBridgeCmds, "Reset Bridge");
+}
+
+// POST /uart_send {"data":"..."} -> send lines (CR+LF, auto NMEA checksum), remember as last command
+void handleUartSend(AsyncWebServerRequest *request) {
+    JsonDocument doc;
+    if (!parseJsonBody(request, doc)) return;
+    if (!device1UartReady(request)) return;
+
+    String data = normalizeCommands(doc["data"] | "");
+    if (data.isEmpty() || data.length() > UART_CMDS_MAX_LEN) {
+        sendJsonError(request, 400, "Command must be 1-512 chars");
+        return;
+    }
+
+    int n = sendUartLines(data, true);
+    if (n < 0) {
+        sendJsonError(request, 503, "UART1 TX not available");
+        return;
+    }
+    if (data != config.uartSendCmd) {
+        config.uartSendCmd = data;
+        config_save(&config);
+    }
+    log_msg(LOG_INFO, "UART send: %d line(s) to Device 1", n);
+    sendJsonOk(request, "Sent");
 }
 
 // Handle SBUS source switching

@@ -160,9 +160,7 @@ def process_html_files(source, target, env):
         "app.js",
         # Utility modules
         "utils.js",
-        "form-utils.js",
-        # TODO: Migrate crash-log.js to Alpine templates
-        "crash-log.js"
+        # form-utils.js / crash-log.js removed: no longer exist (logic lives in app.js)
     ]
     
     # Check if regeneration needed

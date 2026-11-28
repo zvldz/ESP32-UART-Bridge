@@ -46,6 +46,7 @@ void led_notify_usb_rx();
 void led_notify_device3_tx();
 void led_notify_device3_rx();
 void led_rapid_blink(int count, int delay_ms);
+void led_set_jamming_status(uint8_t status);  // GNSS $PQTMJAMMINGSTATUS: 0..3 (RGB overlay)
 void led_blink_click_feedback(int clickCount);
 
 #endif // LEDS_H

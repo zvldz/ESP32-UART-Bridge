@@ -46,6 +46,11 @@ extern "C" bool btInUse() {
     return (d5role != 0);
 }
 
+// Arduino core 4.x renamed the hook: initArduino() releases Classic BT memory unless
+// btClassicInUse() returns true (normally set by the BluetoothSerial library, which
+// this project does not link)
+extern "C" bool btClassicInUse() { return btInUse(); }
+
 // Global instance
 BluetoothSPP* bluetoothSPP = nullptr;
 
@@ -180,8 +185,8 @@ bool BluetoothSPP::init(const char* name, const char* pin) {
         return false;
     }
 
-    // Set device name
-    esp_bt_dev_set_device_name(deviceName);
+    // Set device name (IDF 6: esp_bt_dev_set_device_name was removed; GAP API is the successor)
+    esp_bt_gap_set_device_name(deviceName);
 
     // Register GAP callback FIRST (before setting security)
     esp_bt_gap_register_callback(gap_callback);

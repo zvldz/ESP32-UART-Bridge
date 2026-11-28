@@ -70,7 +70,8 @@ enum Device4Role {
     D4_LOG_NETWORK = 2,     // Logger
     D4_SBUS_UDP_TX = 3,     // SBUS→UDP only
     D4_SBUS_UDP_RX = 4,     // UDP→SBUS only
-    D4_CRSF_TEXT = 5         // CRSF text output via UDP
+    D4_CRSF_TEXT = 5,       // CRSF text output via UDP
+    D4_NMEA_TCP = 6         // NMEA TCP server (streams NMEA sentences to TCP clients)
 };
 
 // Device 5 role (Bluetooth - Classic SPP on MiniKit, BLE on S3)
@@ -153,6 +154,13 @@ typedef struct {
     uart_parity_t parity;
     uart_stop_bits_t stopbits;
     bool flowcontrol;
+    // Device 1 (UART Bridge) command presets, newline-separated lines
+    String afterConnectCmds;  // Sent by /afterconnect after the bridged device connects
+    String resetBridgeCmds;   // Sent by /reset_bridge
+    String saveParamsCmds;    // Sent by /save_params (save module settings to its flash)
+    bool afterConnectAuto;    // Send afterConnectCmds automatically when Device 1 (re)connects
+    String uartSendCmd;       // Last command sent from the WebUI send box
+    bool ledSwapRG;      // RGB LED: swap red/green channels (WS2812 variants wired GRB vs RGB)
     bool uart1InvertRx;  // Hardware-invert Device 1 RX line (D1_UART1 role only) — for reading inverted UART sources
     
     // WiFi settings
@@ -190,6 +198,7 @@ typedef struct {
     uint8_t protocolOptimization;
     bool udpBatchingEnabled;
     bool mavlinkRouting;
+    bool nmeaUsbInputFilter;   // NMEA protocol: PC->GPS over USB passes only valid NMEA (false = raw, e.g. UBX)
 
     // SBUS settings
     bool sbusTimingKeeper;

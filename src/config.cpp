@@ -101,6 +101,12 @@ void config_init(Config* config) {
     config->stopbits = UART_STOP_BITS_1;
     config->flowcontrol = false;
     config->uart1InvertRx = false;
+    config->ledSwapRG = false;
+    config->afterConnectCmds = DEFAULT_AFTERCONNECT_CMDS;
+    config->resetBridgeCmds = DEFAULT_RESET_BRIDGE_CMDS;
+    config->saveParamsCmds = DEFAULT_SAVE_PARAMS_CMDS;
+    config->afterConnectAuto = DEFAULT_AFTERCONNECT_AUTO;
+    config->uartSendCmd = "";
     config->ssid = "";  // Empty = auto-generate unique SSID on first AP start
     config->password = DEFAULT_AP_PASSWORD;
     config->wifi_ap_mode = WIFI_AP_TEMPORARY;  // Default: WiFi on at boot, auto-disable after 5 min
@@ -144,6 +150,9 @@ void config_init(Config* config) {
 
     // MAVLink routing default
     config->mavlinkRouting = false;
+
+    // NMEA: filter PC->GPS data on USB (only valid NMEA sentences pass)
+    config->nmeaUsbInputFilter = true;
 
     // SBUS settings defaults
     config->sbusTimingKeeper = false;  // Disabled by default
@@ -254,6 +263,16 @@ bool config_load_from_json(Config* config, const String& jsonString) {
 
         config->flowcontrol = doc["uart"]["flowcontrol"] | false;
         config->uart1InvertRx = doc["uart"]["invert_rx"] | false;
+        config->ledSwapRG = doc["system"]["led_swap_rg"] | false;
+        config->afterConnectCmds = doc["uart"]["afterconnect_cmds"] | DEFAULT_AFTERCONNECT_CMDS;
+        config->resetBridgeCmds = doc["uart"]["reset_bridge_cmds"] | DEFAULT_RESET_BRIDGE_CMDS;
+        config->saveParamsCmds = doc["uart"]["save_params_cmds"] | DEFAULT_SAVE_PARAMS_CMDS;
+        config->afterConnectAuto = doc["uart"]["afterconnect_auto"] | DEFAULT_AFTERCONNECT_AUTO;
+        // $PQTMSAVEPAR moved out of After connect into its own preset (Save to module)
+        if (config->afterConnectCmds == LEGACY_AFTERCONNECT_CMDS) {
+            config->afterConnectCmds = DEFAULT_AFTERCONNECT_CMDS;
+        }
+        config->uartSendCmd = doc["uart"]["send_cmd"] | "";
     }
 
     // Load WiFi settings
@@ -398,6 +417,7 @@ bool config_load_from_json(Config* config, const String& jsonString) {
         config->protocolOptimization = doc["protocol"]["optimization"] | PROTOCOL_NONE;
         config->udpBatchingEnabled = doc["protocol"]["udp_batching"] | true;
         config->mavlinkRouting = doc["protocol"]["mavlink_routing"] | false;
+        config->nmeaUsbInputFilter = doc["protocol"]["nmea_usb_filter"] | true;
         config->sbusTimingKeeper = doc["protocol"]["sbus_timing_keeper"] | false;
     }
 
@@ -432,6 +452,12 @@ static void populateConfigExportJson(JsonDocument& doc, const Config* config) {
     doc["uart"]["stopbits"] = stop_bits_to_string(config->stopbits);
     doc["uart"]["flowcontrol"] = config->flowcontrol;
     doc["uart"]["invert_rx"] = config->uart1InvertRx;
+    doc["system"]["led_swap_rg"] = config->ledSwapRG;
+    doc["uart"]["afterconnect_cmds"] = config->afterConnectCmds;
+    doc["uart"]["reset_bridge_cmds"] = config->resetBridgeCmds;
+    doc["uart"]["save_params_cmds"] = config->saveParamsCmds;
+    doc["uart"]["afterconnect_auto"] = config->afterConnectAuto;
+    doc["uart"]["send_cmd"] = config->uartSendCmd;
 
     // WiFi settings
     doc["wifi"]["ssid"] = config->ssid;
@@ -492,6 +518,7 @@ static void populateConfigExportJson(JsonDocument& doc, const Config* config) {
     doc["protocol"]["optimization"] = config->protocolOptimization;
     doc["protocol"]["udp_batching"] = config->udpBatchingEnabled;
     doc["protocol"]["mavlink_routing"] = config->mavlinkRouting;
+    doc["protocol"]["nmea_usb_filter"] = config->nmeaUsbInputFilter;
     doc["protocol"]["sbus_timing_keeper"] = config->sbusTimingKeeper;
 
 #if defined(MINIKIT_BT_ENABLED) || defined(BLE_ENABLED)

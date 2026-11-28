@@ -241,6 +241,89 @@
             </div>
         </div>
 
+        <!-- UART Bridge Commands: after-connect / reset presets + manual send to Device 1 -->
+        <div class="section">
+            <h4 class="section-header" @click="$store.ui.toggle('uartCmds')">
+                📟 UART Bridge Commands
+                <span class="section-arrow" x-text="$store.ui.uartCmds ? '▼' : '▶'"></span>
+            </h4>
+            <div x-show="$store.ui.uartCmds" x-collapse x-init="if ($store.ui.uartCmds) $store.uartcmd.load()" class="section-content">
+                <!-- Rules shared by every box in this section -->
+                <div style="background: #e3f2fd; border-left: 4px solid #2196F3; padding: 8px 12px; margin-bottom: 15px; font-size: 0.9em;">
+                    <strong>ℹ️ How commands are sent</strong> (applies to every box below)
+                    <ul style="margin: 5px 0 0 0; padding-left: 20px;">
+                        <li>Commands go to <strong>Device 1 (UART Bridge)</strong>, one command per line.</li>
+                        <li>Each line is sent with <strong>CR+LF</strong>; empty lines and surrounding spaces are ignored.</li>
+                        <li>A line starting with <code>$</code> without <code>*XX</code> gets the <strong>NMEA checksum</strong> added automatically.</li>
+                        <li>All commands are <strong>saved on the device</strong> and kept after power loss.</li>
+                    </ul>
+                </div>
+                <template x-if="$store.app.device1Role !== '0'">
+                    <p style="color: #c62828; margin-top: 0;">⚠️ Device 1 is not in UART Bridge role — commands cannot be sent.</p>
+                </template>
+
+                <!-- Presets: After connect commands, Reset Bridge -->
+                <template x-for="key in ['afterConnect', 'saveParams', 'resetBridge']" :key="key">
+                    <div style="border: 1px solid #ddd; border-radius: 4px; padding: 10px 12px; margin-bottom: 15px;">
+                        <label :for="'uartPreset_' + key" style="display: block;">
+                            <strong x-text="$store.uartcmd.presets[key].title"></strong>
+                            <span x-show="$store.uartcmd.dirty(key)" style="color: #e65100;"> — unsaved changes</span>
+                        </label>
+                        <small class="hint" x-text="$store.uartcmd.presets[key].hint"></small>
+                        <!-- Automatic sending (After connect only) -->
+                        <div x-show="key === 'afterConnect'" style="margin-top: 5px;">
+                            <label style="display: inline-flex; align-items: center; gap: 6px; margin: 0;"
+                                   title="Sent automatically when data from Device 1 appears: after boot, or after it resumes following a pause of more than 2 s (module reconnected or restarted). Sent 1 s after data appears, once per connection.">
+                                <input type="checkbox" style="width: auto; height: auto; margin: 0;"
+                                       :checked="$store.uartcmd.afterConnectAuto"
+                                       :disabled="$store.uartcmd.busy || !$store.uartcmd.loaded"
+                                       @change="$store.uartcmd.setAuto($event.target.checked).then(v => $event.target.checked = v)">
+                                Send automatically when the Bridge connects
+                            </label>
+                            <small class="hint" x-show="$store.uartcmd.afterConnectAuto && $store.uartcmd.lastAutoSecAgo >= 0"
+                                   x-text="'Last sent automatically ' + $store.uartcmd.lastAutoSecAgo + ' s ago'"></small>
+                        </div>
+                        <textarea :id="'uartPreset_' + key" :rows="$store.uartcmd.presets[key].rows" maxlength="512" spellcheck="false"
+                                  style="width: 100%; box-sizing: border-box; font-family: monospace; margin-top: 5px;"
+                                  x-model="$store.uartcmd.presets[key].text"
+                                  :disabled="!$store.uartcmd.loaded"></textarea>
+                        <div style="display: flex; gap: 10px; flex-wrap: wrap; margin-top: 8px;">
+                            <button type="button"
+                                    :style="{ backgroundColor: $store.uartcmd.presets[key].color }"
+                                    :disabled="$store.uartcmd.busy || !$store.uartcmd.loaded || $store.uartcmd.dirty(key)"
+                                    :title="$store.uartcmd.dirty(key) ? 'Save the commands first' : 'Send saved commands to UART Bridge'"
+                                    @click="$store.uartcmd.sendPreset(key)"
+                                    x-text="$store.uartcmd.presets[key].button"></button>
+                            <button type="button" style="background-color: #2196F3;"
+                                    :disabled="$store.uartcmd.busy || !$store.uartcmd.loaded || !$store.uartcmd.dirty(key)"
+                                    @click="$store.uartcmd.save(key)">Save</button>
+                            <button type="button" style="background-color: #9e9e9e;"
+                                    :disabled="$store.uartcmd.busy || !$store.uartcmd.loaded"
+                                    @click="$store.uartcmd.restoreDefaults(key)">Restore defaults</button>
+                        </div>
+                    </div>
+                </template>
+
+                <!-- Manual send -->
+                <div style="border: 1px solid #ddd; border-radius: 4px; padding: 10px 12px;">
+                    <label for="uartSendText" style="display: block;"><strong>Send command</strong></label>
+                    <small class="hint">The last sent command is remembered.</small>
+                    <div style="display: flex; gap: 10px; margin-top: 5px;">
+                        <input type="text" id="uartSendText" maxlength="512" spellcheck="false" placeholder="$PQTMVERNO"
+                               style="flex: 1; font-family: monospace;"
+                               x-model="$store.uartcmd.sendText"
+                               @keydown.enter.prevent="$store.uartcmd.send()">
+                        <button type="button" style="background-color: #2196F3;"
+                                :disabled="$store.uartcmd.busy || !$store.uartcmd.sendText.trim()"
+                                @click="$store.uartcmd.send()">Send</button>
+                    </div>
+                </div>
+
+                <p x-show="$store.uartcmd.msg" x-text="$store.uartcmd.msg"
+                   :style="{ color: $store.uartcmd.msgOk ? '#2E7D32' : '#c62828', marginBottom: 0 }"></p>
+            </div>
+        </div>
+
         <!-- Crash History (Alpine.js reactive badge) -->
         <div class="section" style="padding: 10px 15px;">
             <h4 style="margin: 0 0 10px 0; cursor: pointer; user-select: none; display: flex; justify-content: space-between; align-items: center;" @click="$store.ui.toggle('crash')">
@@ -467,7 +550,7 @@
                     </table>
 
                     <!-- UDP Batching Info (only when Device 4 active) -->
-                    <div x-show="$store.status.device4Role" class="udp-batching-info">
+                    <div x-show="$store.status.device4Role && $store.status.device4Role !== '0' && $store.status.device4Role !== '6'" class="udp-batching-info">
                         <template x-if="!$store.status.udpBatchingEnabled">
                             <span>ℹ️ UDP Batching: <span class="text-muted">DISABLED</span> - Single packet per datagram</span>
                         </template>
@@ -998,6 +1081,18 @@
                         <span class="section-arrow" x-text="$store.ui.advancedConfig ? '▼' : '▶'"></span>
                     </h4>
                     <div x-show="$store.ui.advancedConfig" x-collapse>
+                        <!-- RGB LED color order -->
+                        <div x-show="$store.app.rgbLed" x-cloak class="info-card">
+                            <h5 class="section-subtitle">💡 RGB LED</h5>
+                            <label title="Some WS2812 LEDs are wired GRB instead of RGB. Enable if green shows as red (e.g. GNSS jamming status: no jamming = green)."
+                                   style="display: inline-flex; align-items: center; gap: 6px; margin: 0;">
+                                <input type="checkbox" name="ledSwapRG" id="ledSwapRG" value="1"
+                                       x-model="$store.app.ledSwapRG"
+                                       style="width: auto; height: auto; margin: 0;">
+                                Swap red / green (enable if green shows as red)
+                            </label>
+                        </div>
+
                         <!-- Device 4 Network Configuration (Alpine.js) -->
                         <div id="device4AdvancedConfig"
                              x-show="$store.app.showDevice4Network" x-cloak
@@ -1005,11 +1100,11 @@
                             <h5 class="section-subtitle">🌐 Device 4 Network Configuration</h5>
                             <div style="display: flex; gap: 15px; align-items: flex-end; flex-wrap: wrap;">
                                 <div id="device4_target_ip_group"
-                                     :style="{ opacity: $store.app.device4Role === '4' ? '0.5' : '1' }">
+                                     :style="{ opacity: ($store.app.device4Role === '4' || $store.app.device4Role === '6') ? '0.5' : '1' }">
                                     <label for="device4_target_ip">Target IP:</label>
                                     <input type="text" name="device4_target_ip" id="device4_target_ip"
                                            x-model="$store.app.device4TargetIP"
-                                           :disabled="$store.app.device4Role === '4' || ($store.app.showAutoBroadcast && $store.app.device4AutoBroadcast)"
+                                           :disabled="$store.app.device4Role === '4' || $store.app.device4Role === '6' || ($store.app.showAutoBroadcast && $store.app.device4AutoBroadcast)"
                                            style="width: 180px;"
                                            placeholder="192.168.x.x, 10.0.0.5">
                                 </div>
@@ -1024,7 +1119,7 @@
                                         <input type="checkbox" name="udp_batching" id="udp_batching"
                                                :checked="$store.app.device4Role === '3' ? true : $store.app.device4Role === '5' ? false : $store.app.udpBatching"
                                                @change="$store.app.udpBatching = $event.target.checked"
-                                               :disabled="$store.app.device4Role === '3' || $store.app.device4Role === '5'">
+                                               :disabled="$store.app.device4Role === '3' || $store.app.device4Role === '5' || $store.app.device4Role === '6'">
                                         <span>Batching</span>
                                     </label>
                                     <label id="device4_auto_broadcast_group" class="checkbox-label"
@@ -1037,6 +1132,9 @@
                                 </div>
                             </div>
                             <small class="hint">ℹ️ Multiple IPs: comma-separated (max 4). Use .255 suffix for subnet broadcast.</small>
+                            <small class="hint" x-show="$store.app.device4Role === '6'" style="display: block; margin-top: 5px;">
+                                🛰️ NMEA TCP Server: clients connect to the ESP32 on the Port above to receive NMEA sentences streamed from Device 1 UART.
+                            </small>
                             <div id="device4_udp_timeout_group"
                                  x-show="$store.app.showSbusTimingKeeper"
                                  style="margin-top: 10px;">
@@ -1060,12 +1158,20 @@
                                     <option value="2" x-show="$store.app.isSbusActive">SBUS</option>
                                     <option value="3" x-show="$store.app.isCrsfActive">CRSF</option>
                                     <option value="4">Terminal</option>
+                                    <option value="5" x-show="$store.app.device4Role?.split('_')[0] === '6'">NMEA</option>
                                 </select>
                                 <div id="mavlink-routing-section" x-show="$store.app.showMavlinkRouting">
                                     <label class="checkbox-label" title="Routes messages by target System ID. Fallback: broadcast">
                                         <input type="checkbox" id="mavlink-routing" name="mavlink_routing"
                                                x-model="$store.app.mavlinkRouting">
                                         <span>Target-only Routing</span>
+                                    </label>
+                                </div>
+                                <div id="nmea-usb-filter-section" x-show="$store.app.showNmeaUsbFilter">
+                                    <label class="checkbox-label" title="On: only valid NMEA sentences from the PC (USB) reach the GPS. Off: everything passes (needed for binary UBX commands, e.g. u-center)">
+                                        <input type="checkbox" id="nmea-usb-filter" name="nmea_usb_filter"
+                                               x-model="$store.app.nmeaUsbInputFilter">
+                                        <span>NMEA filter USB &rarr; GPS</span>
                                     </label>
                                 </div>
                                 <div id="sbus-timing-keeper-section" x-show="$store.app.showSbusTimingKeeper">

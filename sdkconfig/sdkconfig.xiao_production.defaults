@@ -114,8 +114,8 @@ CONFIG_MDNS_TASK_PRIORITY=5                 # EXPERIMENTAL: default=1 too low, m
 # LWIP - Memory optimization for web interface
 # IPv6 not needed
 # CONFIG_LWIP_IPV6=y
-CONFIG_LWIP_IPV6=n
-CONFIG_LWIP_IPV6_NUM_ADDRESSES=0
+CONFIG_LWIP_IPV6=y
+CONFIG_LWIP_IPV6_NUM_ADDRESSES=3
 CONFIG_LWIP_MLDV6_TMR_INTERVAL=0
 
 # Sockets / TCP limits (web only, async server):

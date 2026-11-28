@@ -13,6 +13,7 @@ enum ProtocolType {
     PROTOCOL_SBUS = 2,      // Future: SBUS protocol
     PROTOCOL_CRSF = 3,      // Future: CRSF protocol
     PROTOCOL_TERMINAL = 4,  // Terminal: raw stream tap for web UI viewer
+    PROTOCOL_NMEA = 5,      // NMEA sentence parsing (line-based, checksum validated)
 };
 
 // Transmission hints for optimized sending

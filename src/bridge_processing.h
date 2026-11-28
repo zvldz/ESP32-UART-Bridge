@@ -16,6 +16,7 @@
 class ProtocolPipeline;
 
 #include "adaptive_buffer.h"
+#include "gnss_status.h"
 
 // Check if we should yield to WiFi task
 static inline bool shouldYieldToWiFi(BridgeContext* ctx, BridgeMode mode) {
@@ -56,6 +57,9 @@ static inline void processDevice1Input(BridgeContext* ctx) {
         if (ctx->buffers.uart1InputBuffer) {
             ctx->buffers.uart1InputBuffer->write(buffer, bytesRead);
         }
+
+        // Watch for GNSS jamming status ($PQTMJAMMINGSTATUS) -> RGB LED; data is not modified
+        gnssStatusFeed(buffer, bytesRead);
         
         // Update statistics once per batch (not per byte)
         g_deviceStats.device1.rxBytes.fetch_add(bytesRead, std::memory_order_relaxed);

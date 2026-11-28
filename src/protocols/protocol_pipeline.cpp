@@ -6,6 +6,8 @@
 #include "sbus_fast_parser.h"
 #include "sbus_router.h"
 #include "terminal_parser.h"
+#include "nmea_parser.h"
+#include "tcp_nmea_sender.h"
 #if defined(MINIKIT_BT_ENABLED)
 #include "bluetooth_sender.h"
 #endif
@@ -13,11 +15,16 @@
 #include "bluetooth_ble_sender.h"
 #endif
 
+// Global NMEA TCP sender pointer (defined in main.cpp), used by the pipeline to
+// hand off the sender so main.cpp can register TCP clients.
+extern TcpNmeaSender* g_tcpNmeaSender;
+
 ProtocolPipeline::ProtocolPipeline(BridgeContext* context) :
     activeFlows(0),
     ctx(context),
     sharedRouter(nullptr),
-    crsfParser(nullptr) {
+    crsfParser(nullptr),
+    nmeaParser(nullptr) {
     // Initialize sender slots to nullptr
     for (size_t i = 0; i < MAX_SENDERS; i++) {
         senders[i] = nullptr;
@@ -143,7 +150,7 @@ void ProtocolPipeline::setupFlows(Config* config) {
     }
     
     // Device4 routing - ONLY for BRIDGE mode, not for LOGGER
-    if (config->device4.role == D4_NETWORK_BRIDGE) {
+    if (config->device4.role == D4_NETWORK_BRIDGE || config->device4.role == D4_NMEA_TCP) {
         telemetryMask |= SENDER_UDP;
     }
 
@@ -197,6 +204,11 @@ void ProtocolPipeline::setupFlows(Config* config) {
                 break;
             case PROTOCOL_TERMINAL:
                 f.parser = new TerminalParser();
+                f.router = nullptr;
+                break;
+            case PROTOCOL_NMEA:
+                nmeaParser = new NmeaParser();
+                f.parser = nmeaParser;
                 f.router = nullptr;
                 break;
             default:
@@ -282,6 +294,17 @@ void ProtocolPipeline::setupFlows(Config* config) {
                 f.parser = new TerminalParser();
                 f.router = nullptr;
                 break;
+            case PROTOCOL_NMEA:
+                // PC -> GPS: optionally pass everything (binary UBX config,
+                // AssistNow, etc.) instead of validated NMEA sentences only
+                if (config->nmeaUsbInputFilter) {
+                    f.parser = new NmeaParser();
+                } else {
+                    f.parser = new RawParser();
+                    log_msg(LOG_INFO, "USB_Input flow: NMEA filter off, raw passthrough");
+                }
+                f.router = nullptr;
+                break;
             default:
                 f.parser = new RawParser();
                 f.router = nullptr;
@@ -319,6 +342,10 @@ void ProtocolPipeline::setupFlows(Config* config) {
                 break;
             case PROTOCOL_TERMINAL:
                 f.parser = new TerminalParser();
+                f.router = nullptr;
+                break;
+            case PROTOCOL_NMEA:
+                f.parser = new NmeaParser();
                 f.router = nullptr;
                 break;
             default:
@@ -360,6 +387,10 @@ void ProtocolPipeline::setupFlows(Config* config) {
                 f.parser = new TerminalParser();
                 f.router = nullptr;
                 break;
+            case PROTOCOL_NMEA:
+                f.parser = new NmeaParser();
+                f.router = nullptr;
+                break;
             default:
                 f.parser = new RawParser();
                 f.router = nullptr;
@@ -397,6 +428,10 @@ void ProtocolPipeline::setupFlows(Config* config) {
                 break;
             case PROTOCOL_TERMINAL:
                 f.parser = new TerminalParser();
+                f.router = nullptr;
+                break;
+            case PROTOCOL_NMEA:
+                f.parser = new NmeaParser();
                 f.router = nullptr;
                 break;
             default:
@@ -442,6 +477,10 @@ void ProtocolPipeline::setupFlows(Config* config) {
                 f.parser = new TerminalParser();
                 f.router = nullptr;
                 break;
+            case PROTOCOL_NMEA:
+                f.parser = new NmeaParser();
+                f.router = nullptr;
+                break;
             default:
                 f.parser = new RawParser();
                 f.router = nullptr;
@@ -485,6 +524,10 @@ void ProtocolPipeline::setupFlows(Config* config) {
                 break;
             case PROTOCOL_TERMINAL:
                 f.parser = new TerminalParser();
+                f.router = nullptr;
+                break;
+            case PROTOCOL_NMEA:
+                f.parser = new NmeaParser();
                 f.router = nullptr;
                 break;
             default:
@@ -799,6 +842,18 @@ void ProtocolPipeline::createSenders(Config* config) {
             log_msg(LOG_INFO, "Created UDP sender at index %d for role %d", IDX_DEVICE4, config->device4.role);
         }
     }
+
+    // Device4 - NMEA TCP server sender (streams NMEA sentences to TCP clients)
+    if (config->device4.role == D4_NMEA_TCP) {
+        TcpNmeaSender* tcpSender = new TcpNmeaSender();
+        senders[IDX_DEVICE4] = tcpSender;
+        g_tcpNmeaSender = tcpSender;
+        // Register as direct output of the NMEA parser (zero-alloc fast path)
+        if (nmeaParser) {
+            nmeaParser->registerOutput(tcpSender);
+        }
+        log_msg(LOG_INFO, "Created NMEA TCP sender at index %d", IDX_DEVICE4);
+    }
     
     // UART1 sender
     extern UartInterface* uartBridgeSerial;
@@ -853,6 +908,22 @@ void ProtocolPipeline::createSenders(Config* config) {
                 IDX_DEVICE5, config->device5_config.role);
     }
 #endif
+
+    // NMEA fast path: once an output is registered (NMEA TCP), the telemetry
+    // flow bypasses parse()/distributePackets(), so the flow's other
+    // destinations (USB, UART2/3, BT) must be registered as direct outputs too,
+    // otherwise NMEA would go to TCP only.
+    if (nmeaParser && nmeaParser->hasOutput()) {
+        for (size_t f = 0; f < activeFlows; f++) {
+            if (flows[f].parser != nmeaParser) continue;
+            for (size_t idx = 0; idx < MAX_SENDERS; idx++) {
+                if (idx == IDX_UART1) continue;  // UART1 is the source; no sendDirect
+                if ((flows[f].senderMask & (1 << idx)) && senders[idx]) {
+                    nmeaParser->registerOutput(senders[idx]);  // TCP is deduplicated
+                }
+            }
+        }
+    }
 }
 
 void ProtocolPipeline::processInputFlows() {
@@ -918,6 +989,14 @@ void ProtocolPipeline::processTelemetryFlow() {
                 // MAVLink/SBUS: exhaustive loop (packet/frame-based parsers)
                 // Process this flow until empty or timeout
                 size_t iterations = 0;
+                // NMEA uses a pure fast-path parser; call tryFastProcess directly
+                // to bypass the processFlow() wrapper overhead (strcmp, timing,
+                // diagnostics) on every sentence. Computed once per flow.
+                // Only when an output is registered (Device 4 = NMEA TCP):
+                // without one tryFastProcess() returns false without consuming,
+                // so NMEA would never reach USB/UART/UDP via parse().
+                bool directFast = (nmeaParser && flows[i].parser == nmeaParser &&
+                                   nmeaParser->hasOutput());
                 while (flows[i].inputBuffer &&
                        flows[i].inputBuffer->available() > 0 &&
                        (millis() - startTime) < MAX_TIME_MS &&
@@ -931,7 +1010,11 @@ void ProtocolPipeline::processTelemetryFlow() {
                     size_t availableBefore = flows[i].inputBuffer->available();
 
                     // Process one chunk (up to 296 bytes for MAVLink)
-                    processFlow(flows[i]);
+                    if (directFast) {
+                        flows[i].parser->tryFastProcess(flows[i].inputBuffer, ctx);
+                    } else {
+                        processFlow(flows[i]);
+                    }
 
                     // Check if parser made progress
                     size_t availableAfter = flows[i].inputBuffer->available();
@@ -952,7 +1035,17 @@ void ProtocolPipeline::processTelemetryFlow() {
 
                 // Log if we hit limits (for debugging)
                 if (iterations >= MAX_ITERATIONS) {
-                    log_msg(LOG_WARNING, "Telemetry processing hit iteration limit (%zu)", iterations);
+                    // Normal under load (e.g. NMEA: one sentence per iteration) -
+                    // rate-limit, otherwise it floods the log hundreds of times/sec
+                    static uint32_t lastIterLimitLog = 0;
+                    static uint32_t iterLimitHits = 0;
+                    iterLimitHits++;
+                    if (millis() - lastIterLimitLog >= 5000) {
+                        log_msg(LOG_WARNING, "Telemetry processing hit iteration limit (%zu), %u times in last 5s",
+                                iterations, iterLimitHits);
+                        iterLimitHits = 0;
+                        lastIterLimitLog = millis();
+                    }
                 } else if ((millis() - startTime) >= MAX_TIME_MS) {
                     log_msg(LOG_DEBUG, "Telemetry processing hit time limit after %zu iterations", iterations);
                 }
@@ -1262,6 +1355,13 @@ void ProtocolPipeline::appendStatsToJson(JsonDocument& doc) {
                 parserStats["bytesProcessed"] = ctx->protocol.stats->totalBytes;
                 break;
             }
+
+            case PROTOCOL_NMEA: {  // NMEA (5)
+                parserStats["sentencesParsed"] = ctx->protocol.stats->packetsDetected;
+                parserStats["sentencesDropped"] = ctx->protocol.stats->detectionErrors;
+                parserStats["bytesProcessed"] = ctx->protocol.stats->totalBytes;
+                break;
+            }
         }
 
         // Common metrics for all protocols
@@ -1331,8 +1431,9 @@ void ProtocolPipeline::appendStatsToJson(JsonDocument& doc) {
         }
     }
 
-    // Add UDP batching stats for UDP sender
-    if (senders[IDX_DEVICE4]) {
+    // Add UDP batching stats for UDP sender only: in NMEA TCP role this slot
+    // holds a TcpNmeaSender, and casting it to UdpSender reads garbage
+    if (senders[IDX_DEVICE4] && strcmp(senders[IDX_DEVICE4]->getName(), "UDP") == 0) {
         JsonObject udpStats = stats["udpBatching"].to<JsonObject>();
         ((UdpSender*)senders[IDX_DEVICE4])->getBatchingStats(udpStats);
     }

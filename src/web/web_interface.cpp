@@ -170,6 +170,13 @@ void webserver_init(Config* config, SystemState* state) {
         }
     );
     server->on("/client-ip", HTTP_GET, handleClientIP);
+    // Device 1 (UART Bridge) commands
+    server->on("/afterconnect", HTTP_GET | HTTP_POST, handleAfterConnect, nullptr, handleJsonBody);
+    server->on("/reset_bridge", HTTP_GET | HTTP_POST, handleResetBridge, nullptr, handleJsonBody);
+    server->on("/save_params", HTTP_GET | HTTP_POST, handleSaveParams, nullptr, handleJsonBody);
+    server->on("/uart_cmds", HTTP_GET, handleUartCmdsGet);
+    server->on("/uart_cmds", HTTP_POST, handleUartCmdsSave, nullptr, handleJsonBody);
+    server->on("/uart_send", HTTP_POST, handleUartSend, nullptr, handleJsonBody);
     server->on("/sbus/set_source", HTTP_GET, handleSbusSetSource);
     server->on("/sbus/set_mode", HTTP_GET, handleSbusSetMode);
     server->on("/sbus/status", HTTP_GET, handleSbusStatus);
@@ -177,6 +184,7 @@ void webserver_init(Config* config, SystemState* state) {
     // Split API endpoints for Alpine.js refactoring
     server->on("/api/config", HTTP_GET, handleApiConfig);
     server->on("/api/status", HTTP_GET, handleApiStatus);
+    server->on("/api/heap", HTTP_GET, handleApiHeap);
     server->on("/api/rc/channels", HTTP_GET, handleRcChannels);
 
     // Serve static files with gzip compression

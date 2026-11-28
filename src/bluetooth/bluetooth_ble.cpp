@@ -7,20 +7,20 @@
 #include "../circular_buffer.h"
 #include "../device_stats.h"
 #include "nvs_flash.h"
+#if defined(CONFIG_ESP_COEX_SW_COEXIST_ENABLE)
+#include "esp_coexist.h"
+#endif
 
-// ESP32-S3: pioarduino 3.3.7+ requires explicit include to prevent BT memory release
-// Uncomment when upgrading from 3.3.5 to 3.3.7+
-// #if defined(CONFIG_IDF_TARGET_ESP32S3)
-// #include "esp32-hal-bt-mem.h"
-// #endif
+// Arduino core 4.x: initArduino() releases BLE controller memory unless the weak
+// bleInUse() returns true. It is normally set by the Arduino BLE library, which this
+// project does not link (lib_ignore BLE: raw NimBLE only). Without this override the
+// controller later initializes on top of freed memory -> "HLI Magic mismatch" and an
+// interrupt watchdog reset at boot (crash in r_lld_env_init).
+extern "C" bool bleInUse() { return true; }
 
-// ESP32 (WROOM) needs explicit BT controller init
-// Arduino framework releases BT memory at startup if btInUse() returns false
+// Arduino core 3.x (ESP32 WROOM): same purpose, older hook name
 #if defined(CONFIG_IDF_TARGET_ESP32)
 #include "esp_bt.h"
-
-// Override Arduino's weak btInUse() to prevent BT memory release in initArduino()
-// This tells Arduino that BT is in use, so it won't call esp_bt_controller_mem_release()
 extern "C" bool btInUse() { return true; }
 #endif
 
@@ -200,8 +200,10 @@ static void ble_advertise(void) {
     memset(&adv_params, 0, sizeof(adv_params));
     adv_params.conn_mode = BLE_GAP_CONN_MODE_UND;  // Undirected connectable
     adv_params.disc_mode = BLE_GAP_DISC_MODE_GEN;  // General discoverable
-    adv_params.itvl_min = 0x20;  // 20ms
-    adv_params.itvl_max = 0x40;  // 40ms
+    // Units of 0.625ms. 20-40ms starved WiFi airtime on the shared radio
+    // (packets >1000 bytes dropped in AP mode); 100-150ms keeps discovery fast.
+    adv_params.itvl_min = 0xA0;  // 100ms
+    adv_params.itvl_max = 0xF0;  // 150ms
 
     rc = ble_gap_adv_start(BLE_OWN_ADDR_PUBLIC, NULL, BLE_HS_FOREVER,
                            &adv_params, ble_gap_event_handler, NULL);
@@ -283,6 +285,13 @@ bool BluetoothBLE::init(const char* name) {
         log_msg(LOG_ERROR, "BLE: nimble_port_init failed, err=%d", ret);
         return false;
     }
+
+#if defined(CONFIG_ESP_COEX_SW_COEXIST_ENABLE)
+    // Default BALANCE coex starves WiFi: in AP mode frames >~1000 bytes were
+    // dropped and the web UI timed out. The bridge needs little BLE airtime.
+    ret = esp_coex_preference_set(ESP_COEX_PREFER_WIFI);
+    log_msg(LOG_INFO, "BLE: coex prefer WiFi, ret=%d", ret);
+#endif
 
     // Configure host callbacks
     ble_hs_cfg.sync_cb = ble_on_sync;

@@ -41,8 +41,7 @@ void printBootInfo() {
         Serial.println(crashlog_get_reset_reason_string(reason));
         Serial.println("===================\n");
         Serial.flush();
-
-        Serial.end();
+        // No Serial.end(): it would drop the USB COM port on the PC
         vTaskDelay(pdMS_TO_TICKS(50));
 #else
         // MiniKit/WROOM - output to UART0 (CP2104 USB-Serial)
@@ -112,6 +111,7 @@ const char* getDevice4RoleName(uint8_t role) {
     case D4_SBUS_UDP_TX: return "SBUS→UDP (TX only)";
     case D4_SBUS_UDP_RX: return "UDP→SBUS (RX only)";
     case D4_CRSF_TEXT: return "CRSF Text Output";
+    case D4_NMEA_TCP: return "NMEA TCP Server";
     default: return "Unknown";
   }
 }

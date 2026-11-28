@@ -145,6 +145,16 @@ public:
             sendData = (const uint8_t*)buf;
         }
 
+        // Whole-or-nothing: if the USB TX buffer can't take the whole message
+        // (host reads slower than data arrives), drop it entirely. A partial
+        // write loses the tail and the next message gets glued onto it
+        // (corrupted NMEA sentences), and a full buffer would also block the
+        // caller (UART/pipeline task) for up to the CDC TX timeout.
+        if (usbInterface->availableForWrite() < (int)sendSize) {
+            totalDropped++;
+            return 0;
+        }
+
         size_t sent = usbInterface->write(sendData, sendSize);
         if (sent > 0) {
             g_deviceStats.device2.txBytes.fetch_add(sent, std::memory_order_relaxed);

@@ -19,6 +19,7 @@
 // System/Arduino headers
 #include <string.h>
 #include <DNSServer.h>
+#include "../protocols/tcp_nmea_sender.h"
 
 // External objects
 extern Config config;
@@ -694,6 +695,18 @@ void wifiStop() {
     extern AsyncUDP* udpTransport;
     if (udpTransport) {
         udpTransport->close();
+    }
+
+    // 3b. Stop NMEA TCP server (stop listener and free it)
+    extern AsyncServer* g_nmeaTcpServer;
+    extern TcpNmeaSender* g_tcpNmeaSender;
+    if (g_nmeaTcpServer) {
+        g_nmeaTcpServer->end();
+        delete g_nmeaTcpServer;
+        g_nmeaTcpServer = nullptr;
+    }
+    if (g_tcpNmeaSender) {
+        g_tcpNmeaSender = nullptr;  // Pipeline owns/frees the sender; just clear pointer
     }
 
     // 4. Clean up DNS server
