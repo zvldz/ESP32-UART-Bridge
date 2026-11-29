@@ -391,7 +391,9 @@ void UsbHost::processRecovery() {
 // Searches configuration descriptor for CDC Data interface (class 0x0A)
 // Returns true if both IN and OUT bulk endpoints are found
 bool UsbHost::findCDCInterface(const usb_config_desc_t* config_desc) {
-  const uint8_t* descriptor_ptr = &config_desc->val[0];
+  // The descriptor block (wTotalLength bytes) starts at the configuration
+  // descriptor itself; the struct only describes its first 9 bytes
+  const uint8_t* descriptor_ptr = reinterpret_cast<const uint8_t*>(config_desc);
   uint8_t descriptor_length;
 
   log_msg(LOG_DEBUG, "USB Host: Searching for CDC interface");

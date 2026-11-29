@@ -8,21 +8,12 @@
 #include "../device_stats.h"
 #include "nvs_flash.h"
 
-// ESP32-S3: pioarduino 3.3.7+ requires explicit include to prevent BT memory release
-// Uncomment when upgrading from 3.3.5 to 3.3.7+
-// #if defined(CONFIG_IDF_TARGET_ESP32S3)
-// #include "esp32-hal-bt-mem.h"
-// #endif
-
-// ESP32 (WROOM) needs explicit BT controller init
-// Arduino framework releases BT memory at startup if btInUse() returns false
-#if defined(CONFIG_IDF_TARGET_ESP32)
-#include "esp_bt.h"
-
-// Override Arduino's weak btInUse() to prevent BT memory release in initArduino()
-// This tells Arduino that BT is in use, so it won't call esp_bt_controller_mem_release()
-extern "C" bool btInUse() { return true; }
-#endif
+// initArduino() releases the BLE controller memory before setup() unless
+// bleInUse() returns true. The weak default is true only when the Arduino BLE
+// library is linked; this project uses NimBLE directly, so without the override
+// the controller later starts on freed memory ("HLI Magic mismatch", interrupt
+// watchdog reset at boot). Same on ESP32 and ESP32-S3
+extern "C" bool bleInUse() { return true; }
 
 // ESP-IDF NimBLE includes
 #include "nimble/nimble_port.h"
@@ -276,8 +267,8 @@ bool BluetoothBLE::init(const char* name) {
     }
     log_msg(LOG_INFO, "BLE: NVS ok, target=%s", CONFIG_IDF_TARGET);
 
-    // ESP32 (WROOM): btInUse() override above prevents Arduino from releasing BT memory
-    // nimble_port_init() will handle controller init internally
+    // The bleInUse() override above keeps the controller memory; nimble_port_init()
+    // initializes the controller itself
 
     // Initialize NimBLE (handles controller init internally)
     ret = nimble_port_init();

@@ -14,15 +14,16 @@
 #include <cstring>
 #include "../circular_buffer.h"
 
-// Prevent Arduino from releasing BT memory at startup
-// Arduino's initArduino() checks btInUse() - if false, calls esp_bt_controller_mem_release()
-// which makes esp_bt_controller_init() fail with ESP_ERR_INVALID_STATE
-// See: https://github.com/espressif/arduino-esp32/issues/8176
+// initArduino() releases the Classic BT controller memory before setup() unless
+// btClassicInUse() returns true (the weak default is true only when the Arduino
+// BluetoothSerial library is linked; this project drives Bluedroid SPP directly).
+// Released memory makes esp_bt_controller_init() fail with ESP_ERR_INVALID_STATE.
+// The unused BLE half is released (bleInUse() keeps its default false here).
 //
 // Returns true ONLY if BT will actually be used (D5 role != NONE and not quick reset)
 // This runs BEFORE our code, so we read config from NVS directly
 #include <Preferences.h>
-extern "C" bool btInUse() {
+extern "C" bool btClassicInUse() {
     Preferences prefs;
 
     // Check quick reset state
@@ -190,7 +191,7 @@ bool BluetoothSPP::init(const char* name, const char* pin) {
     }
 
     // Set device name
-    esp_bt_dev_set_device_name(deviceName);
+    esp_bt_gap_set_device_name(deviceName);
 
     // Register GAP callback FIRST (before setting security)
     esp_bt_gap_register_callback(gap_callback);

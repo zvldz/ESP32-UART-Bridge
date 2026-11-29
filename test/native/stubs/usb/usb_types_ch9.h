@@ -7,18 +7,17 @@
 #define USB_B_DESCRIPTOR_TYPE_INTERFACE 0x04
 #define USB_B_DESCRIPTOR_TYPE_ENDPOINT  0x05
 
-typedef union {
-    struct __attribute__((packed)) {
-        uint8_t bLength;
-        uint8_t bDescriptorType;
-        uint16_t wTotalLength;
-        uint8_t bNumInterfaces;
-        uint8_t bConfigurationValue;
-        uint8_t iConfiguration;
-        uint8_t bmAttributes;
-        uint8_t bMaxPower;
-    };
-    uint8_t val[9];
+// As in the espressif/usb component: the struct covers only the first 9 bytes
+// of the configuration descriptor block (no flexible val[] tail)
+typedef struct __attribute__((packed)) {
+    uint8_t bLength;
+    uint8_t bDescriptorType;
+    uint16_t wTotalLength;
+    uint8_t bNumInterfaces;
+    uint8_t bConfigurationValue;
+    uint8_t iConfiguration;
+    uint8_t bmAttributes;
+    uint8_t bMaxPower;
 } usb_config_desc_t;
 
 typedef struct __attribute__((packed)) {
