@@ -92,8 +92,22 @@ public:
     void processSendQueue(bool bulkMode = false) override {
         (void)bulkMode;  // BLE doesn't use bulk mode
 
+        if (!isReady()) {
+            // Client gone: the tail of a packet already partly on the air would
+            // reach the next client as a headerless fragment - drop that packet
+            if (xSemaphoreTake(queueMutex, pdMS_TO_TICKS(5)) == pdTRUE) {
+                if (!packetQueue.empty() && packetQueue.front().sendOffset > 0) {
+                    QueuedPacket& head = packetQueue.front();
+                    currentQueueBytes -= head.packet.size;
+                    head.packet.free();
+                    packetQueue.pop_front();
+                    totalDropped++;
+                }
+                xSemaphoreGive(queueMutex);
+            }
+            return;
+        }
         if (inBackoff()) return;
-        if (!isReady()) return;
 
         // Lock queue for entire operation
         if (xSemaphoreTake(queueMutex, pdMS_TO_TICKS(5)) != pdTRUE) {

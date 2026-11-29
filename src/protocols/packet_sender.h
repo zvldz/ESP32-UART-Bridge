@@ -23,7 +23,7 @@ static constexpr size_t USB_MAX_BYTES = 24576;
 // Queued packet with send progress tracking
 struct QueuedPacket {
     ParsedPacket packet;
-    size_t sendOffset;      // For UART partial send support (UDP/USB ignore this)
+    size_t sendOffset;      // Partial send progress (UART, BLE; UDP/USB send whole packets)
     uint32_t enqueueTime;   // When packet was queued
     
     QueuedPacket() : sendOffset(0), enqueueTime(0) {}
