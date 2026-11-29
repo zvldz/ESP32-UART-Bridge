@@ -827,7 +827,7 @@ document.addEventListener('alpine:init', () => {
                 { value: '2', label: 'UDP Logger', disabled: false },
                 { value: '3_0', label: 'SBUS Output', disabled: noSbusIn },
                 { value: '3_1', label: 'SBUS Text Output', disabled: noSbusIn },
-                { value: '4', label: 'SBUS Input', disabled: noSbusIn },
+                { value: '4', label: 'SBUS Input', disabled: crsf },  // UDP is itself an SBUS source
                 { value: '5', label: 'CRSF Text Output', disabled: !crsf }
             ];
         },
