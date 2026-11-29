@@ -2448,7 +2448,7 @@ document.addEventListener('alpine:initialized', () => {
 
     // Back on a hidden tab: refresh at once instead of waiting for the next poll
     document.addEventListener('visibilitychange', () => {
-        if (!document.hidden) Alpine.store('status').fetchStatus();
+        if (!document.hidden) Utils.pollOnce(Alpine.store('status'), 'fetchStatus');
     });
 
     // SBUS polling: start/stop reactively when isSbusActive changes
