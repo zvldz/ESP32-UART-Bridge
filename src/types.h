@@ -100,7 +100,7 @@ struct BridgeContext {
         CircularBuffer* udpInputBuffer;    // UDP input (after udpRxBuffer)
         CircularBuffer* uart2InputBuffer;  // UART2 input
         CircularBuffer* uart3InputBuffer;  // UART3 input
-        CircularBuffer* btInputBuffer;     // Bluetooth SPP input (MiniKit only)
+        CircularBuffer* btInputBuffer;     // Bluetooth input (SPP on MiniKit, BLE)
     } buffers;
     
     // Cached device flags (for performance)

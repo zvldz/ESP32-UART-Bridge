@@ -508,8 +508,8 @@ void ProtocolPipeline::setupFlows(Config* config) {
     // UART1 with tx buffer = 0, so writes toward it can never drain.
     // A real reverse channel (telemetry to ELRS RX) is future work - see TODO.
 
-    // NOTE: D2_SBUS_IN flow is created once above ("Device2_SBUS_IN") -
-    // a duplicate block here used to attach a second parser to the same buffer
+    // NOTE: D2_SBUS_IN flow is created once above ("Device2_SBUS_IN"); one input
+    // buffer must have exactly one parser
 
     // NOTE: SBUS_OUT without any SBUS input is not a working topology and no
     // flow is created for it (the web UI warns about this combination).

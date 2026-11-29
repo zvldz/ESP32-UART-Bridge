@@ -86,9 +86,9 @@ void initProtocolBuffers(BridgeContext* ctx, Config* config) {
     }
 
 #if defined(MINIKIT_BT_ENABLED) || defined(BLE_ENABLED)
-    // Bluetooth input buffer (Classic SPP on MiniKit, BLE/NimBLE on both chips).
-    // Project-wide Device 5 guard — without the BLE half the BLE_Input flow in the
-    // pipeline never got its buffer and BLE->UART1 was silently dead on BLE builds
+    // Bluetooth input buffer (Classic SPP on MiniKit, BLE/NimBLE on both chips),
+    // under the project-wide Device 5 guard: the SPP_Input and BLE_Input flows
+    // both read it
     if (config->device5_config.role == D5_BT_BRIDGE) {
         ctx->buffers.btInputBuffer = new CircularBuffer();
         ctx->buffers.btInputBuffer->init(2048);  // Small buffer: BT inflow is modest, keeps MiniKit heap happy
