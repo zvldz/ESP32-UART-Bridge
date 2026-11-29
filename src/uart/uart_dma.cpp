@@ -209,6 +209,7 @@ void UartDMA::uartEventTask(void* pvParameters) {
     
     if (!dtmp) {
         log_msg(LOG_ERROR, "Failed to allocate DMA event buffer");
+        uart->event_task_handle = nullptr;  // end() must not delete a task that is gone
         vTaskDelete(nullptr);
         return;
     }
