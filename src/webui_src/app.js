@@ -247,7 +247,7 @@ document.addEventListener('alpine:init', () => {
 
         // Computed: is MiniKit board (any variant)
         get isMiniKit() {
-            return this.boardType === 'minikit' || this.boardType === 'minikit_bt';
+            return this.boardType.startsWith('minikit');  // minikit, minikit_bt, minikit_ble
         },
 
         // Computed: show Device 5 row (BT Classic or BLE enabled)
@@ -781,7 +781,7 @@ document.addEventListener('alpine:init', () => {
         // Computed: Device 3 pins text
         get device3PinsText() {
             const role = this.device3Role;
-            const isMiniKit = this.boardType === 'minikit' || this.boardType === 'minikit_bt';
+            const isMiniKit = this.isMiniKit;
             const isXiao = this.boardType === 'xiao';
 
             if (role === '1' || role === '2') {  // UART3 Mirror/Bridge
