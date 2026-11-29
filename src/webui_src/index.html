@@ -1051,9 +1051,9 @@
                                 <div style="display: flex; flex-direction: column; gap: 2px; align-self: flex-end; align-items: flex-start; margin-bottom: 5px;">
                                     <label class="checkbox-label" title="Disable only if your GCS doesn't support batched packets">
                                         <input type="checkbox" name="udp_batching" id="udp_batching"
-                                               :checked="$store.app.device4Role === '3' ? true : $store.app.device4Role === '5' ? false : $store.app.udpBatching"
+                                               :checked="$store.app.device4Role.startsWith('3') ? true : $store.app.device4Role === '5' ? false : $store.app.udpBatching"
                                                @change="$store.app.udpBatching = $event.target.checked"
-                                               :disabled="$store.app.device4Role === '3' || $store.app.device4Role === '5'">
+                                               :disabled="$store.app.device4Role.startsWith('3') || $store.app.device4Role === '5'">
                                         <span>Batching</span>
                                     </label>
                                     <label id="device4_auto_broadcast_group" class="checkbox-label"
