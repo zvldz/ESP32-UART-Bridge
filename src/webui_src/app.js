@@ -871,11 +871,11 @@ document.addEventListener('alpine:init', () => {
             const d1IsInput = this.device1Role === '1' || isCrsf;  // D1 SBUS_IN or CRSF_IN
             return [
                 { value: '0', label: 'Disabled', disabled: false },
-                { value: '1', label: 'UART2', disabled: !this.uart2Available || d1IsInput },
+                { value: '1', label: 'UART2', disabled: !this.uart2Available || d1IsInput, uart2: true },
                 { value: '2', label: 'USB', disabled: d1IsInput },
                 { value: '6', label: 'USB Logger', disabled: false },
-                { value: '3', label: 'SBUS Input', disabled: !this.uart2Available || isCrsf },
-                { value: '4', label: 'SBUS Output', disabled: !this.uart2Available || isCrsf || noSbusIn },
+                { value: '3', label: 'SBUS Input', disabled: !this.uart2Available || isCrsf, uart2: true },
+                { value: '4', label: 'SBUS Output', disabled: !this.uart2Available || isCrsf || noSbusIn, uart2: true },
                 { value: '5', label: 'USB SBUS Text Output', disabled: isCrsf || noSbusIn },
                 { value: '7', label: 'USB CRSF Text Output', disabled: !isCrsf },
                 { value: '8', label: 'USB CRSF Bridge', disabled: !isCrsf }
@@ -1858,11 +1858,12 @@ document.addEventListener('alpine:init', () => {
         async setSource(sourceId) {
             try {
                 const response = await fetch(`/sbus/set_source?source=${sourceId}`);
-                if (response.ok) {
-                    this.fetchStatus();
-                }
+                const data = await response.json().catch(() => ({}));
+                if (!response.ok || data.status !== 'ok') throw new Error(data.message || `HTTP ${response.status}`);
+                this.fetchStatus();
             } catch (err) {
                 console.error('Failed to set SBUS source:', err);
+                alert('Failed to switch SBUS source: ' + err.message);
             }
         },
 
@@ -1870,12 +1871,13 @@ document.addEventListener('alpine:init', () => {
         async setMode(newMode) {
             try {
                 const response = await fetch(`/sbus/set_mode?mode=${newMode}`);
-                if (response.ok) {
-                    this.mode = newMode;
-                    this.fetchStatus();
-                }
+                const data = await response.json().catch(() => ({}));
+                if (!response.ok || data.status !== 'ok') throw new Error(data.message || `HTTP ${response.status}`);
+                this.mode = newMode;
+                this.fetchStatus();
             } catch (err) {
                 console.error('Failed to set SBUS mode:', err);
+                alert('Failed to switch SBUS mode: ' + err.message);
             }
         },
 

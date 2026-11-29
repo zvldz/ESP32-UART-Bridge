@@ -674,7 +674,7 @@
                                         class="w-full">
                                     <template x-for="opt in $store.app.device2Options" :key="opt.value">
                                         <option :value="opt.value" :disabled="opt.disabled"
-                                                x-text="opt.label + (opt.disabled && !$store.app.uart2Available ? ' (not available)' : '')"></option>
+                                                x-text="opt.label + (opt.uart2 && !$store.app.uart2Available ? ' (not available)' : '')"></option>
                                     </template>
                                 </select>
                             </td>
