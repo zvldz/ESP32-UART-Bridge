@@ -950,6 +950,15 @@ document.addEventListener('alpine:init', () => {
                 this.device2Role = String(data.device2Role ?? '0');
                 this.device3Role = String(data.device3Role ?? '0');
                 this.device4Role = String(data.device4Role ?? '0');
+                // SBUS output roles are composite in the selects (role_format, e.g. '5_1' =
+                // SBUS Text Output); the backend keeps role and format separately. The format
+                // is carried over as-is so a save sends back exactly what was loaded
+                if (this.device3Role === '5') {
+                    this.device3Role = '5_' + String(data.device3SbusFormat ?? '0');
+                }
+                if (this.device4Role === '3') {
+                    this.device4Role = '3_' + String(data.device4SbusFormat ?? '0');
+                }
                 this.device5Role = String(data.device5Role ?? '0');
 
                 // Device 4 config (strings for x-model number input compatibility)
