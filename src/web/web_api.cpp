@@ -217,6 +217,7 @@ static void populateApiConfig(JsonDocument& doc) {
     doc["protocolOptimization"] = config.protocolOptimization;
     doc["udpBatchingEnabled"] = config.udpBatchingEnabled;
     doc["mavlinkRouting"] = config.mavlinkRouting;
+    doc["sbusTimingKeeper"] = config.sbusTimingKeeper;
 
     // Log display count
     doc["logDisplayCount"] = LOG_DISPLAY_COUNT;
@@ -775,6 +776,15 @@ void handleSaveJson(AsyncWebServerRequest *request) {
             cfg.mavlinkRouting = newVal;
             configChanged = true;
             log_msg(LOG_INFO, "MAVLink routing: %s", newVal ? "enabled" : "disabled");
+        }
+    }
+
+    if (doc.containsKey("sbus_timing_keeper")) {
+        bool newVal = doc["sbus_timing_keeper"];
+        if (newVal != cfg.sbusTimingKeeper) {
+            cfg.sbusTimingKeeper = newVal;
+            configChanged = true;
+            log_msg(LOG_INFO, "SBUS Timing Keeper: %s", newVal ? "enabled" : "disabled");
         }
     }
 

@@ -1124,6 +1124,7 @@ document.addEventListener('alpine:init', () => {
                 // Protocol
                 protocol_optimization: parseInt(this.protocolOptimization),
                 mavlink_routing: this.mavlinkRouting,
+                sbus_timing_keeper: this.sbusTimingKeeper,
                 udp_batching: this.udpBatching,
 
                 // Log levels
