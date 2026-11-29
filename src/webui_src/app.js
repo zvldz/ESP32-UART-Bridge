@@ -2250,6 +2250,9 @@ document.addEventListener('alpine:init', () => {
         importColor: '',
         showImportStatus: false,
         resetInProgress: false,
+        // The page holds a config the device no longer has (import / factory reset
+        // succeeded): Save is locked so the stale form cannot be written back
+        configReplaced: false,
 
         importConfig(file) {
             if (!file) return;
@@ -2271,8 +2274,17 @@ document.addEventListener('alpine:init', () => {
                     .then(data => Promise.reject(new Error(data.message || `HTTP ${r.status}`))))
                 .then(data => {
                     if (data.status === 'ok') {
-                        this.importStatus = data.message + ' Please refresh the page.';
+                        this.configReplaced = true;
+                        this.importStatus = data.message;
                         this.importColor = 'green';
+                        // Device reboots with the imported config: wait for it and reload
+                        // the page (same flow as Save). The status line is store-bound, so
+                        // the reconnect helper writes into it through a small adapter
+                        const status = {
+                            set textContent(v) { Alpine.store('backup').importStatus = v; },
+                            style: { set color(c) { Alpine.store('backup').importColor = c; } }
+                        };
+                        Utils.startReconnect({ statusText: status });
                     }
                 })
                 .catch(error => {
@@ -2292,6 +2304,7 @@ document.addEventListener('alpine:init', () => {
             const apName = app?.defaultHostname || app?.mdnsHostname || 'esp-bridge-XXXX';
 
             const onReset = () => {
+                this.configReplaced = true;
                 alert(`Factory reset complete. Device is rebooting...\n\nReconnect to WiFi: ${apName}`);
             };
 

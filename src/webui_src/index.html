@@ -1243,7 +1243,7 @@
                      x-data="{ saving: false, error: null, noChanges: false, reconnecting: false }">
                     <button id="saveButton" type="button" class="btn-large"
                             x-show="!reconnecting"
-                            :disabled="saving"
+                            :disabled="saving || $store.backup.configReplaced"
                             :style="{ backgroundColor: error ? '#f44336' : noChanges ? '#ff9800' : '' }"
                             @click="
                                 const validationError = $store.app.validate();
@@ -1320,7 +1320,7 @@
                         <button type="button" class="btn-red btn-small"
                                 :disabled="$store.backup.resetInProgress"
                                 @click="$store.backup.factoryReset()"
-                                x-text="$store.backup.resetInProgress ? 'Resetting...' : 'Factory Reset'">Factory Reset</button>
+                                x-text="$store.backup.resetInProgress ? ($store.backup.configReplaced ? 'Reset done - reload page' : 'Resetting...') : 'Factory Reset'">Factory Reset</button>
                         <br><small class="text-small-muted">Reset all settings to defaults</small>
                     </div>
                 </div>
