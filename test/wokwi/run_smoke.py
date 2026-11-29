@@ -76,12 +76,20 @@ def main():
     # (buildfs picks the mklittlefs variant matching the firmware's littlefs)
     data_dir = os.path.join(ROOT, "data")
     os.makedirs(data_dir, exist_ok=True)
-    shutil.copyfile(args.config, os.path.join(data_dir, "config.json"))
+    data_cfg = os.path.join(data_dir, "config.json")
+    # data/ is also what `pio run -t uploadfs` flashes to real hardware: keep the
+    # previous file and put it back once the image is built
+    saved_cfg = open(data_cfg, "rb").read() if os.path.isfile(data_cfg) else None
+    shutil.copyfile(args.config, data_cfg)
     env_utf8 = dict(os.environ, PYTHONIOENCODING="utf-8")
     # Always (re)build the firmware first: buildfs alone leaves a stale
     # firmware.bin from whatever was built last (e.g. a mutation-check build)
     run([PIO, "run", "-e", args.env], env=env_utf8, cwd=ROOT, stdout=subprocess.DEVNULL)
     run([PIO, "run", "-e", args.env, "-t", "buildfs"], env=env_utf8, cwd=ROOT)
+    if saved_cfg is None:
+        os.remove(data_cfg)
+    else:
+        open(data_cfg, "wb").write(saved_cfg)
     lfs = os.path.join(build, "littlefs.bin")
     shutil.copyfile(lfs, os.path.join(out_dir, "littlefs.bin"))
 
