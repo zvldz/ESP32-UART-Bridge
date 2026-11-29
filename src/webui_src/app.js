@@ -447,7 +447,7 @@ document.addEventListener('alpine:init', () => {
 
         termCopy() {
             let text;
-            if (this._xterm && this.terminalAnsi) {
+            if (this._xterm && this.terminalAnsi && !this.termHexMode) {
                 this._xterm.selectAll();
                 text = this._xterm.getSelection();
                 this._xterm.clearSelection();
@@ -621,7 +621,7 @@ document.addEventListener('alpine:init', () => {
 
         termSave() {
             let text;
-            if (this._xterm && this.terminalAnsi) {
+            if (this._xterm && this.terminalAnsi && !this.termHexMode) {
                 this._xterm.selectAll();
                 text = this._xterm.getSelection();
                 this._xterm.clearSelection();
