@@ -1013,7 +1013,7 @@
                                    x-model="$store.app.mdnsHostname"
                                    pattern="[a-zA-Z0-9][a-zA-Z0-9\-]*[a-zA-Z0-9]|[a-zA-Z0-9]"
                                    placeholder="ESP-Bridge-xxxx">
-                            <small class="hint">ℹ️ Access via <strong><span x-text="$store.app.mdnsHostname || 'hostname'"></span>.local</strong> (a-z, 0-9, - only)</small>
+                            <small class="hint">ℹ️ Access via <strong><span x-text="$store.app.mdnsHostname || 'hostname'"></span>.local</strong> (letters, digits, - only)</small>
                             <small class="hint" style="margin-top: 0;">📡 Also used as AP SSID<span x-show="$store.app.btSupported || $store.app.bleSupported"> and <span x-text="$store.app.bleSupported ? 'BLE' : 'Bluetooth'"></span> device name</span></small>
                             <small class="hint" style="margin-top: 0;">⚠️ Windows: mDNS may not work on Public networks</small>
                         </div>

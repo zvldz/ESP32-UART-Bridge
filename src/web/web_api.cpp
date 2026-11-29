@@ -155,7 +155,7 @@ static void populateApiConfig(JsonDocument& doc) {
     uint8_t mac[6];
     esp_wifi_get_mac(WIFI_IF_STA, mac);
     char defaultHostname[20];
-    snprintf(defaultHostname, sizeof(defaultHostname), "esp-bridge-%02x%02x", mac[4], mac[5]);
+    snprintf(defaultHostname, sizeof(defaultHostname), "ESP-Bridge-%02x%02x", mac[4], mac[5]);
     doc["defaultHostname"] = defaultHostname;
 
     // WiFi networks array
