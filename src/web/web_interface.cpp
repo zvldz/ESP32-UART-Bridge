@@ -100,12 +100,15 @@ void webserver_init(Config* config, SystemState* state) {
     );
     // Note: /status removed - use /api/status instead
     server->on("/logs", HTTP_GET, handleLogs);
+    // /reboot and /test_crash stay GET on purpose: typed into the browser by hand.
+    // Actions used only by UI buttons are POST, so a plain link, <img> or link
+    // preview on another page cannot trigger them
     server->on("/reboot", HTTP_GET, handleReboot);
-    server->on("/reset_stats", HTTP_GET, handleResetStats);
+    server->on("/reset_stats", HTTP_POST, handleResetStats);
     server->on("/help", HTTP_GET, handleHelp);
     server->on("/success", HTTP_GET, handleSuccess);
     server->on("/crashlog_json", HTTP_GET, handleCrashLogJson);
-    server->on("/clear_crashlog", HTTP_GET, handleClearCrashLog);
+    server->on("/clear_crashlog", HTTP_POST, handleClearCrashLog);
     server->on("/test_crash", HTTP_GET, handleTestCrash);
     server->on("/api/time", HTTP_GET, handleTimeSync);
     server->on("/config/export", HTTP_GET, handleExportConfig);
@@ -174,8 +177,8 @@ void webserver_init(Config* config, SystemState* state) {
         }
     );
     server->on("/client-ip", HTTP_GET, handleClientIP);
-    server->on("/sbus/set_source", HTTP_GET, handleSbusSetSource);
-    server->on("/sbus/set_mode", HTTP_GET, handleSbusSetMode);
+    server->on("/sbus/set_source", HTTP_POST, handleSbusSetSource);
+    server->on("/sbus/set_mode", HTTP_POST, handleSbusSetMode);
     server->on("/sbus/status", HTTP_GET, handleSbusStatus);
 
     // Split API endpoints for Alpine.js refactoring
@@ -252,7 +255,7 @@ void webserver_init(Config* config, SystemState* state) {
             }
         });
         server->addHandler(terminalWs);
-        server->on("/terminal_clear", HTTP_GET, handleTerminalClear);
+        server->on("/terminal_clear", HTTP_POST, handleTerminalClear);
         log_msg(LOG_INFO, "Terminal WebSocket endpoint created: /ws/terminal");
     }
 

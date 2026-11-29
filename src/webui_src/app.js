@@ -413,7 +413,7 @@ document.addEventListener('alpine:init', () => {
 
         async termClear() {
             // Drop server-side ring buffer first, so reconnects/new clients won't replay old data
-            try { await fetch('/terminal_clear'); } catch(e) {}
+            try { await fetch('/terminal_clear', { method: 'POST' }); } catch(e) {}
             this._termLines = [];
             if (this._xterm) this._xterm.reset();
         },
@@ -1708,7 +1708,7 @@ document.addEventListener('alpine:init', () => {
         // Reset statistics
         async resetStatistics() {
             try {
-                const response = await fetch('/reset_stats');
+                const response = await fetch('/reset_stats', { method: 'POST' });
                 if (!response.ok) throw new Error('Reset failed');
                 const data = await response.json();
                 if (data.status !== 'ok') throw new Error(data.message || 'Reset failed');
@@ -1857,7 +1857,7 @@ document.addEventListener('alpine:init', () => {
         // Set SBUS source
         async setSource(sourceId) {
             try {
-                const response = await fetch(`/sbus/set_source?source=${sourceId}`);
+                const response = await fetch(`/sbus/set_source?source=${sourceId}`, { method: 'POST' });
                 const data = await response.json().catch(() => ({}));
                 if (!response.ok || data.status !== 'ok') throw new Error(data.message || `HTTP ${response.status}`);
                 this.fetchStatus();
@@ -1870,7 +1870,7 @@ document.addEventListener('alpine:init', () => {
         // Set SBUS mode (AUTO/MANUAL)
         async setMode(newMode) {
             try {
-                const response = await fetch(`/sbus/set_mode?mode=${newMode}`);
+                const response = await fetch(`/sbus/set_mode?mode=${newMode}`, { method: 'POST' });
                 const data = await response.json().catch(() => ({}));
                 if (!response.ok || data.status !== 'ok') throw new Error(data.message || `HTTP ${response.status}`);
                 this.mode = newMode;
@@ -1984,7 +1984,7 @@ document.addEventListener('alpine:init', () => {
         async clear() {
             if (!confirm('Clear all crash history?' + String.fromCharCode(10) + 'This action cannot be undone.')) return false;
             try {
-                const response = await fetch('/clear_crashlog');
+                const response = await fetch('/clear_crashlog', { method: 'POST' });
                 if (!response.ok) throw new Error('Clear failed');
                 const data = await response.json();
                 if (data.status !== 'ok') throw new Error('Clear operation failed');
