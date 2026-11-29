@@ -815,7 +815,8 @@
                         <div style="display: flex; align-items: center; gap: 15px; flex-wrap: wrap; margin-bottom: 15px;">
                             <div style="display: flex; align-items: center; gap: 8px;">
                                 <label for="wifi_mode" style="margin: 0; white-space: nowrap;">WiFi Mode:</label>
-                                <select name="wifi_mode" id="wifi_mode" x-model="$store.app.wifiMode" style="width: 200px;">
+                                <select name="wifi_mode" id="wifi_mode" x-model="$store.app.wifiMode" style="width: 200px;"
+                                        @change="$store.app.onWifiModeChange()">
                                     <option value="0">Access Point</option>
                                     <option value="1">Client (Connect to Network)</option>
                                 </select>

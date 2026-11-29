@@ -958,6 +958,17 @@ document.addEventListener('alpine:init', () => {
         },
 
         // Handle Device 4 role change - update port defaults
+        // WiFi mode changed by the user: a Device 4 TX target from the client network is
+        // unreachable in AP mode, so point it at the AP subnet broadcast (a manually entered
+        // 192.168.4.x address is kept)
+        onWifiModeChange() {
+            const baseRole = this.device4Role?.split('_')[0];
+            const isTxRole = baseRole === '1' || baseRole === '3';
+            if (this.wifiMode === '0' && isTxRole && !this.device4TargetIP?.trim().startsWith('192.168.4.')) {
+                this.device4TargetIP = '192.168.4.255';
+            }
+        },
+
         onDevice4RoleChange(newRole, oldRole) {
             const baseRole = newRole?.split('_')[0];
             const oldBase = oldRole?.split('_')[0];
@@ -1204,7 +1215,7 @@ document.addEventListener('alpine:init', () => {
                 // Device 4 network config
                 device4_target_ip: this.device4TargetIP,
                 device4_port: parseInt(this.device4TargetPort),
-                device4_auto_broadcast: this.device4AutoBroadcast,
+                device4_auto_broadcast: this.showAutoBroadcast && this.device4AutoBroadcast,
                 device4_udp_timeout: parseInt(this.device4UdpTimeout),
 
                 // USB mode
@@ -1268,7 +1279,8 @@ document.addEventListener('alpine:init', () => {
             if (this.showDevice4Network) {
                 const baseRole = this.device4Role?.split('_')[0];
                 // TX roles need valid IP (unless auto broadcast is enabled)
-                if (baseRole !== '4' && !this.device4AutoBroadcast) {
+                // Auto Broadcast counts only where it is offered (Client mode, TX role)
+                if (baseRole !== '4' && !(this.showAutoBroadcast && this.device4AutoBroadcast)) {
                     const ip = this.device4TargetIP?.trim();
                     if (!ip) {
                         return 'Target IP required';
