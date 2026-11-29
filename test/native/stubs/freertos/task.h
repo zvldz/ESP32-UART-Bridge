@@ -7,6 +7,7 @@
 typedef void* TaskHandle_t;
 typedef void (*TaskFunction_t)(void*);
 
+inline BaseType_t xPortGetCoreID() { return 0; }
 inline void vTaskDelay(TickType_t ticks) { (void)ticks; }
 inline void vTaskDelete(TaskHandle_t task) { (void)task; }
 inline void vTaskSuspend(TaskHandle_t task) { (void)task; }
