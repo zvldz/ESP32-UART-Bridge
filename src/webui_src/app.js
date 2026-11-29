@@ -939,6 +939,13 @@ document.addEventListener('alpine:init', () => {
                 }
             }
 
+            // D4/D5 Bridge carry the telemetry flow, which SBUS/CRSF modes do not have:
+            // same predicate as the disabled options in device4Options / device5Options
+            if (this.isSbusActive || this.isCrsfActive) {
+                if (this.device4Role === '1') this.device4Role = '0';
+                if (this.device5Role === '1') this.device5Role = '0';
+            }
+
             // Auto-set protocol optimization based on active mode
             if (this.isCrsfActive && this.protocolOptimization !== '3') {
                 this.protocolOptimization = '3';
