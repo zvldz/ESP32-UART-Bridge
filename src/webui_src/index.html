@@ -350,7 +350,7 @@
                             <td>
                                 <span x-text="$store.status.wifiModeText"></span>
                                 <!-- Signal bars for connected client mode -->
-                                <template x-if="$store.app.wifiMode === '1' && $store.status.wifiClientConnected">
+                                <template x-if="($store.app._original || $store.app).wifiMode === '1' && $store.status.wifiClientConnected">
                                     <span>
                                         <span class="wifi-signal" :class="$store.status.wifiSignalClass" x-text="$store.status.wifiSignalBars"></span>
                                         <span x-text="$store.status.rssiPercent + '%'"></span>
