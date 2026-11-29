@@ -838,7 +838,7 @@
                             <label for="password">AP Password:</label>
                             <div class="section-content" x-data="{ show: false }">
                                 <input :type="show ? 'text' : 'password'" name="password" id="password" maxlength="64" class="section-content-padded"
-                                       x-model="$store.app.password">
+                                       x-model="$store.app.password" placeholder="Empty = keep current password">
                                 <span @click="show = !show" class="section-close-btn">
                                     <svg x-show="!show" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="#666" stroke-width="1.5"><path d="M1 10s3-6 9-6 9 6 9 6-3 6-9 6-9-6-9-6z"></path><circle cx="10" cy="10" r="3"></circle></svg>
                                     <svg x-show="show" x-cloak width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="#666" stroke-width="1.5"><path d="M13.875 13.875A8.5 8.5 0 016.125 6.125m-3.27.73A9.98 9.98 0 001 10s3 6 9 6a9.98 9.98 0 003.145-.855M8.29 4.21A4.95 4.95 0 0110 4c6 0 9 6 9 6a17.46 17.46 0 01-2.145 2.855M1 1l18 18"></path></svg>
@@ -1261,8 +1261,14 @@
                                 error = null;
                                 noChanges = false;
                                 $store.app.save()
-                                    .then(() => {
+                                    .then((result) => {
                                         saving = false;
+                                        if (result && result.unchanged) {
+                                            // Device kept its config and does not reboot
+                                            noChanges = true;
+                                            setTimeout(() => noChanges = false, 3000);
+                                            return;
+                                        }
                                         reconnecting = true;
                                         if (window.location.hostname.endsWith('.local')) {
                                             // Browsing via mDNS - reconnect to (possibly new) hostname

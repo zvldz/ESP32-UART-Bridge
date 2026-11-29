@@ -1156,6 +1156,13 @@ document.addEventListener('alpine:init', () => {
                     return 'UDP port: 1-65535';
                 }
             }
+            // UDP -> SBUS source timeout (field shown only for that role)
+            if (this.device4Role === '4') {
+                const timeout = Number(this.device4UdpTimeout);
+                if (!Number.isInteger(timeout) || timeout < 100 || timeout > 5000) {
+                    return 'UDP timeout: 100-5000 ms';
+                }
+            }
 
             // AP mode validation (AP SSID = mdnsHostname)
             if (this.wifiMode === '0') {
@@ -1233,6 +1240,12 @@ document.addEventListener('alpine:init', () => {
                     const errorMsg = errorData.message || `Save failed: ${response.status}`;
                     console.error('Server error:', errorData);
                     throw new Error(errorMsg);
+                }
+
+                // Nothing applied (e.g. every changed value was rejected): no reboot follows
+                const result = await response.json().catch(() => ({}));
+                if (result.status === 'unchanged') {
+                    return { success: true, unchanged: true };
                 }
 
                 // Server will reboot, update snapshot for clean state
