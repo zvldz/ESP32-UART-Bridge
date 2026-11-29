@@ -207,11 +207,11 @@ document.addEventListener('alpine:init', () => {
         get hasUartDevices() {
             // D1: UART is role 0
             // D2: UART2 is role 1
-            // D3: UART3 is role 0 or 1
+            // D3: UART3 Mirror (1) and Bridge (2) use these settings; Logger runs at a fixed 115200
             return this.device1Role === '0' ||
                    this.device2Role === '1' ||
-                   this.device3Role === '0' ||
-                   this.device3Role === '1';
+                   this.device3Role === '1' ||
+                   this.device3Role === '2';
         },
 
         // Computed: is current baudrate a custom (non-standard) value
