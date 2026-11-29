@@ -204,7 +204,7 @@ void SbusRouter::updateFailsafeState(bool frameArrived) {
             if (age > 40) {
                 currentState = State::HOLD;
                 recoveryFrameCount = 0;
-                log_msg(LOG_WARNING, "SBUS Router: OK → HOLD (active source %d, age=%ums)",
+                log_msg(LOG_DEBUG, "SBUS Router: OK → HOLD (active source %d, age=%ums)",
                         activeSource, age);
             }
             break;
@@ -214,14 +214,14 @@ void SbusRouter::updateFailsafeState(bool frameArrived) {
                 // Recovery
                 currentState = State::OK;
                 recoveryFrameCount = 0;
-                log_msg(LOG_INFO, "SBUS Router: HOLD → OK");
+                log_msg(LOG_DEBUG, "SBUS Router: HOLD → OK");
             } else if (age > 100) {
                 // Degradation to failsafe
                 currentState = State::FAILSAFE;
                 recoveryFrameCount = 0;
                 lastValidFrame[23] |= SBUS_FLAG_FAILSAFE;  // Set failsafe bit
                 lastValidFrame[23] |= SBUS_FLAG_FRAME_LOST;  // Set frame lost bit
-                log_msg(LOG_ERROR, "SBUS Router: HOLD → FAILSAFE (age=%ums)", age);
+                log_msg(LOG_WARNING, "SBUS Router: HOLD → FAILSAFE (age=%ums)", age);
             }
             break;
 
@@ -245,7 +245,7 @@ void SbusRouter::updateFailsafeState(bool frameArrived) {
 
     // Log state changes
     if (oldState != currentState) {
-        log_msg(LOG_INFO, "SBUS Router state changed: %d → %d", oldState, currentState);
+        log_msg(LOG_DEBUG, "SBUS Router state changed: %d → %d", oldState, currentState);
     }
 }
 
