@@ -84,8 +84,9 @@ bool SbusRouter::routeFrame(const uint8_t* frame, uint8_t sourceId) {
             selectBestSource();
         }
 
-        // Update global failsafe state based on active source
-        updateFailsafeState();
+        // Update global failsafe state based on active source; only a frame of
+        // the active source counts towards recovery (a backup frame does not)
+        updateFailsafeState(sourceId == activeSource);
     }
 
     // Save frame from UDP source for Timing Keeper (regardless of active source)

@@ -365,6 +365,34 @@ void test_single_frame_in_failsafe_keeps_repeats_flagged_F_002() {
     TEST_ASSERT_EQUAL_HEX8(0x00, out->lastFrame[23]);
 }
 
+void test_backup_frames_do_not_count_towards_recovery_F_005() {
+    // Manual mode keeps D1 active while UDP keeps streaming: after FAILSAFE one
+    // D1 frame plus a UDP frame must not count as the two recovery frames
+    SbusRouter* r = SbusRouter::getInstance();
+    r->registerSource(SBUS_SOURCE_DEVICE1, 0);
+    r->registerSource(SBUS_SOURCE_UDP, 3);
+    r->setManualSource(SBUS_SOURCE_DEVICE1);
+
+    uint8_t f[25];
+    make_frame(f, 1);
+    r->routeFrame(f, SBUS_SOURCE_DEVICE1);
+    test_advance_millis(60);
+    r->tick();
+    test_advance_millis(60);
+    r->tick();
+    TEST_ASSERT_EQUAL(SbusRouter::State::FAILSAFE, r->getState());
+
+    r->routeFrame(f, SBUS_SOURCE_DEVICE1);     // 1st real frame of the active source
+    test_advance_millis(7);
+    make_frame(f, 2);
+    r->routeFrame(f, SBUS_SOURCE_UDP);         // backup frame
+    TEST_ASSERT_EQUAL(SbusRouter::State::FAILSAFE, r->getState());
+    test_advance_millis(7);
+    make_frame(f, 1);
+    r->routeFrame(f, SBUS_SOURCE_DEVICE1);     // 2nd real frame recovers
+    TEST_ASSERT_EQUAL(SbusRouter::State::OK, r->getState());
+}
+
 void test_timing_keeper_repeats_and_stops_on_timeout() {
     SbusRouter* r = SbusRouter::getInstance();
     r->registerSource(SBUS_SOURCE_UDP, 3);
@@ -448,6 +476,7 @@ int main() {
     RUN_TEST(test_tick_before_any_frame_keeps_state_ok_S6_015);
     RUN_TEST(test_timing_keeper_repeats_carry_failsafe_after_100ms_S6_015);
     RUN_TEST(test_single_frame_in_failsafe_keeps_repeats_flagged_F_002);
+    RUN_TEST(test_backup_frames_do_not_count_towards_recovery_F_005);
     RUN_TEST(test_failsafe_state_machine);
     RUN_TEST(test_timing_keeper_repeats_and_stops_on_timeout);
     RUN_TEST(test_timing_keeper_silent_on_healthy_link_R3);
