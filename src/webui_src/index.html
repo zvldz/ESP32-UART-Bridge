@@ -264,7 +264,7 @@
                     <span style="user-select: none; font-size: 18px;" x-text="$store.ui.crash ? '▼' : '▶'"></span>
                 </span>
             </h4>
-            <div x-show="$store.ui.crash" x-collapse x-effect="if ($store.ui.crash && !$store.crash.loaded) $store.crash.fetchAll()" style="overflow: hidden; margin-top: 10px;">
+            <div x-show="$store.ui.crash" x-collapse x-effect="if ($store.ui.crash && (!$store.crash.loaded || $store.crash.entriesTotal !== $store.crash.count)) $store.crash.fetchAll()" style="overflow: hidden; margin-top: 10px;">
                 <!-- Crash table (Alpine x-for reactive) -->
                 <div class="log-container" style="height: auto; max-height: 400px;">
                     <table style="width: 100%; font-size: 12px;">

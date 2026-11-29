@@ -1952,14 +1952,16 @@ document.addEventListener('alpine:init', () => {
                 const data = await response.json();
                 this.count = data.total || 0;
                 this.entries = data.entries || [];
+                this.entriesTotal = this.count;  // Total the rows were loaded for
                 this.loaded = true;
             } catch (err) {
                 console.error('Failed to fetch crash log:', err);
             }
         },
 
-        // Clear crash history
+        // Clear crash history (asks first: the records cannot be recovered)
         async clear() {
+            if (!confirm('Clear all crash history?' + String.fromCharCode(10) + 'This action cannot be undone.')) return false;
             try {
                 const response = await fetch('/clear_crashlog');
                 if (!response.ok) throw new Error('Clear failed');
@@ -1971,7 +1973,8 @@ document.addEventListener('alpine:init', () => {
                 return true;
             } catch (err) {
                 console.error('Clear crash log error:', err);
-                throw err;
+                alert('Failed to clear crash history: ' + err.message);
+                return false;
             }
         },
 
