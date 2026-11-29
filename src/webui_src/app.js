@@ -1552,7 +1552,8 @@ document.addEventListener('alpine:init', () => {
 
         // Computed: WiFi mode text
         get wifiModeText() {
-            const app = Alpine.store('app');
+            // Saved config, not unsaved form edits: status describes what the device runs
+            const app = Alpine.store('app')._original || Alpine.store('app');
             const tempIcon = this.tempNetworkMode ? ' ⏳' : '';
             // Client mode
             if (app.wifiMode === '1') {
@@ -1571,7 +1572,8 @@ document.addEventListener('alpine:init', () => {
 
         // Computed: show IP row (client mode connected)
         get showIpAddress() {
-            return Alpine.store('app').wifiMode === '1' && this.wifiClientConnected;
+            const app = Alpine.store('app')._original || Alpine.store('app');
+            return app.wifiMode === '1' && this.wifiClientConnected;
         },
 
         // Activity indicators

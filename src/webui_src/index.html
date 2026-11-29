@@ -339,7 +339,7 @@
                         <tr>
                             <td><strong>UART Config:</strong></td>
                             <td>
-                                <span x-text="$store.status.uartConfig"></span><template x-if="$store.app.device1Role === '0'">,
+                                <span x-text="$store.status.uartConfig"></span><template x-if="($store.app._original || $store.app).device1Role === '0'">,
                                 <template x-if="$store.status.flowControl === 'Disabled'"><s>RTS/CTS</s></template>
                                 <template x-if="$store.status.flowControl !== 'Disabled'"><span>RTS/CTS</span></template></template>
                             </td>
