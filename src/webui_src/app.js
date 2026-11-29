@@ -2391,8 +2391,16 @@ document.addEventListener('alpine:init', () => {
                         // Device reboots with the imported config: wait for it and reload
                         // the page (same flow as Save). The status line is store-bound, so
                         // the reconnect helper writes into it through a small adapter
+                        // The imported config is not known here: if the device does not
+                        // come back, its WiFi may simply be off at boot
+                        const reopen = Alpine.store('app').boardType.startsWith('minikit')
+                            ? 'triple RESET' : 'triple-click BOOT';
                         const status = {
-                            set textContent(v) { Alpine.store('backup').importStatus = v; },
+                            set textContent(v) {
+                                Alpine.store('backup').importStatus = v.startsWith('Please refresh')
+                                    ? `${v}. If the device does not answer, the imported config may keep WiFi off at boot: use ${reopen} for a temporary network.`
+                                    : v;
+                            },
                             style: { set color(c) { Alpine.store('backup').importColor = c; } }
                         };
                         Utils.startReconnect({ statusText: status });
