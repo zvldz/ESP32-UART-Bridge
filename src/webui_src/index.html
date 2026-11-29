@@ -1194,7 +1194,8 @@
                                 <select name="usbmode" id="usbmode" style="width: 200px;"
                                         x-model="$store.app.usbMode">
                                     <option value="device">Device</option>
-                                    <option value="host">Host</option>
+                                    <option value="host" :disabled="!$store.app.usbHostSupported"
+                                            x-text="$store.app.usbHostSupported ? 'Host' : 'Host (Not supported on this board)'">Host</option>
                                 </select>
                                 <small class="hint">ℹ️ Used for Device 2 in USB role</small>
                             </div>

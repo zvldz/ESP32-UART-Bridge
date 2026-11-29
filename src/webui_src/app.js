@@ -1044,6 +1044,7 @@ document.addEventListener('alpine:init', () => {
 
                 // USB mode
                 this.usbMode = data.usbMode || 'device';
+                if (!this.usbHostSupported) this.usbMode = 'device';
 
                 // UART config (strings for x-model select compatibility)
                 this.baudrate = String(data.baudrate ?? 115200);
