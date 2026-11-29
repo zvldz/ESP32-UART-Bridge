@@ -1391,6 +1391,8 @@ document.addEventListener('alpine:init', () => {
         device3Rx: 0,
         device3Tx: 0,
 
+        online: true,  // Last /api/status poll succeeded
+
         // Previous values for activity indicators
         _prev: {
             device1Rx: 0, device1Tx: 0,
@@ -1603,11 +1605,19 @@ document.addEventListener('alpine:init', () => {
         },
 
         // Fetch status from API
+        // Poll failed: values on screen are stale - flag it and stop the activity dots
+        // (they compare against the previous poll and would stay lit)
+        _markOffline() {
+            this.online = false;
+            for (const key of Object.keys(this._prev)) this._prev[key] = this[key];
+        },
+
         async fetchStatus() {
             try {
                 const response = await fetch('/api/status');
-                if (!response.ok) return;
+                if (!response.ok) { this._markOffline(); return; }
                 const data = await response.json();
+                this.online = true;
 
                 // Crash badge (count changes only at boot or on clear)
                 if (data.crashCount !== undefined) Alpine.store('crash').count = data.crashCount;
@@ -1690,6 +1700,7 @@ document.addEventListener('alpine:init', () => {
                 }
             } catch (err) {
                 console.error('Failed to fetch status:', err);
+                this._markOffline();
             }
         },
 

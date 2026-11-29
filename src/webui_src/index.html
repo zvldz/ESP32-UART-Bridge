@@ -313,6 +313,7 @@
         <div class="section">
             <h4 class="section-header" @click="$store.ui.toggle('systemStatus')">
                 📊 System Status
+                <span x-show="!$store.status.online" x-cloak style="color: #f44336; font-size: 13px;">⚠️ No connection to device</span>
                 <span class="section-arrow" x-text="$store.ui.systemStatus ? '▼' : '▶'"></span>
             </h4>
             <div x-show="$store.ui.systemStatus" x-collapse>
