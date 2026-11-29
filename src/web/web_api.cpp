@@ -2,6 +2,7 @@
 #include "web_api.h"
 #include "web_interface.h"
 #include "esp_heap_caps.h"
+#include "esp_wifi.h"
 #include "logging.h"
 #include "config.h"
 #include "config_clamps.h"
@@ -378,8 +379,11 @@ void handleApiConfig(AsyncWebServerRequest *request) {
 
 // Handle /api/status - runtime status (polled periodically)
 void handleApiStatus(AsyncWebServerRequest *request) {
-    // Reset WiFi auto-disable timer on web activity (Client mode)
-    if (config.wifi_mode == BRIDGE_WIFI_MODE_CLIENT) {
+    // Reset WiFi auto-disable timer on web activity - only while the device runs
+    // as a client: in AP mode (also a temporary AP forced from a saved Client
+    // config) a connected AP client holds the window instead
+    wifi_mode_t runningMode;
+    if (esp_wifi_get_mode(&runningMode) == ESP_OK && runningMode == WIFI_MODE_STA) {
         resetWiFiTimeout();
     }
 
