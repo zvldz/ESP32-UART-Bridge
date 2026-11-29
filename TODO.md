@@ -15,31 +15,13 @@
 
 - [ ] **Migrate status/logs/crash polling to WebSocket** 🟡 LOW-MEDIUM — most of the web UI still polls `/api/status` (which also carries the crash count) and the logs on `setInterval` (~5s each; paused in hidden tabs and during firmware upload since 2.30). Same pattern as `/ws/terminal` — one persistent WS pushes updates when they happen. Wins: less HTTP+mDNS churn (fewer stale-DNS glitches, one resolve per session vs one per poll), no background-tab throttling, near-real-time UI. Cost: new endpoint + server-side broadcaster + client subscribe/reconnect logic; REST endpoints stay for external tools (MP plugin, curl). Not urgent — polling works fine; do when there's a specific reason (e.g. real-time telemetry in UI).
 
-- [ ] **pioarduino platform upgrade** — will ship as its own dedicated release (likely a patch bump that contains ONLY the platform upgrade, no unrelated changes bundled) so rollback is a single revert if the new platform misbehaves in the field
-  - Currently frozen at `55.03.35` (Arduino 3.3.5 / ESP-IDF 5.5.1) — see "Known Issues & Warnings" section for the original BLE BTDM regression that caused the pin
-  - Target (re-checked 2026-11): the latest 3.3.x line - `55.03.312-1` (Arduino 3.3.12 / ESP-IDF 5.5.5) as of 2026-09. ESP-IDF 5.5.3 shipped fixes matching our symptoms (`Fixed crash in btdm_controller_task on ESP32`, `Fixed scan HCI command timeout issue on ESP32`), 5.5.4 closes a NimBLE host regression from 5.5.3
-  - **Later, separate step: ESP-IDF 6.1 / Arduino core 4.0** (pioarduino 61.04.x). Known from the external PR #4 review: `esp_bt_dev_set_device_name` -> `esp_bt_gap_set_device_name`; USB Host moved out of IDF core into the `espressif/usb` component (and `usb_config_desc_t` lost `val[0]`); core 4.0 `initArduino()` frees BT controller memory unless `bleInUse()` / `btClassicInUse()` are overridden (boot loop "HLI Magic mismatch" otherwise - follow the Device 5 role, not an unconditional true); about +6 % flash, so the BLE builds needed `-Os`; do NOT patch files inside the PlatformIO package (the PR's patch script) - check that `CONFIG_ARDUINO_SELECTIVE_*` still keeps the Arduino BLE library out; do not pull `espressif/esp-modbus` (it is why the PR needed IPv6 in every sdkconfig)
-  - **Also in this step (planned since the audit): ESPAsyncWebServer 3.11.2 -> 3.12.1** (AsyncTCP 3.5.0 stays) as its own commit - 3.12.0 reworked the WebSocket layer (torn frames, use-after-free on abort/close), exactly where the terminal and log streams run. Test: terminal under saturation, several clients connecting/dropping, reconnect after sleep, binary recording, web OTA, config import
-  - **Migration approach**: use conditional compilation on `ESP_ARDUINO_VERSION` so the code compiles cleanly on BOTH the old (3.3.5) and the new (3.3.8) platform. Lets us flip `platformio.ini` between versions for A/B testing without editing source. Remove the `#ifdef` guards after 2-3 months of stable operation on 3.3.8 (e.g. v2.20.2 → v2.20.5).
-    ```cpp
-    #include "esp_arduino_version.h"
-    #if ESP_ARDUINO_VERSION >= ESP_ARDUINO_VERSION_VAL(3, 3, 7)
-      // new API path
-    #else
-      // old API path (3.3.5/3.3.6)
-    #endif
-    ```
-  - **Migration steps** (all work happens on a dedicated branch, e.g. `pioarduino-3.3.8`, never on `main`):
-    1. Branch off the current code (the `audit` branch, or `main` once it is merged), bump the platform URL; delete `managed_components/` and the root `sdkconfig.*` caches before the first build
-    2. Wrap `esp32-hal-bt-mem.h` include in `bluetooth_ble.cpp:11-15` in an `#if ESP_ARDUINO_VERSION >= ESP_ARDUINO_VERSION_VAL(3,3,7)` block (S3 only). MiniKit already handled via existing `btInUse()` override, no change there
-    3. **Try full clean build** — the compiler will surface any other API breaking changes between Arduino 3.3.5 → 3.3.8 or ESP-IDF 5.5.1 → 5.5.4. Wrap each in `ESP_ARDUINO_VERSION` guards too. Don't speculate ahead — react only to what actually breaks
-    4. Delete cached `sdkconfig.{env}` files if sdkconfig keys changed (see MEMORY note about sdkconfig cache gotcha)
-    5. **Quick sanity on both boards on the branch**:
-       - MiniKit: BLE NUS pairing + data transfer (the original regression that caused the pin)
-       - Zero (S3): regression check — BLE, WiFi, USB Host, UART2 still working
-    6. If sanity passes → cut a **beta release from the branch** (`v2.X.Y-beta1`, tag from the branch not main) so a few users can soak it in real conditions. Beta scope in CHANGELOG must be limited to the pioarduino bump — no other unrelated changes tag along
-    7. Only after beta soaks clean for the required window → merge branch into `main`, promote to stable release, remove the Known Issue note, drop the pin. Guards stay in code for 2-3 months of soak, then get removed in a separate cleanup commit
-  - **Order (user, 2026-11-29)**: 2.30 audit branch -> version upgrades (this task + the web server bump) -> hardware testing -> merge into `main` -> new features (R2D2 etc.). Backend libs, Alpine and xterm were already upgraded in v2.20.2. Each platform step is its own release with soak time — never bundle with features
+- [x] **pioarduino platform upgrade** — DONE on the audit branch (`95288e5`, 2026-11-29): `61.04.00` = Arduino core 4.0.0 / ESP-IDF 6.1.1, straight from 3.3.5 without a 3.3.x step (user: one hardware test cycle for the final platform). Ships in 2.30 together with the audit fixes, the new 4 MB flash layout and the library upgrades (ESPAsyncWebServer 3.12.1, AsyncTCP 3.6.1, FastLED 3.10.10, TaskScheduler 4.1.1, Alpine 3.17.5)
+  - Done in code: `espressif/usb` managed component for the S3 envs (`custom_component_add`), `usb_config_desc_t` without `val[]`, Arduino 4.0 BT memory hooks `bleInUse()` / `btClassicInUse()`, `esp_bt_gap_set_device_name()`, `MODLOG_1` NimBLE workaround dropped. Needs PlatformIO Core >= 6.2.0; on Windows run pio from cmd/PowerShell (the IDF tools installer refuses MSys/Git Bash). The Arduino BLE library stays out without patching the PlatformIO package; no `esp-modbus`, no IPv6
+  - Sizes (1920 KB slot): zero 72.5 %, zero_ble 83.3 %, xiao 69.9 %, minikit_bt 77.2 %, minikit_ble 81.6 % (+34..78 KB vs 3.3.5)
+  - [ ] **Hardware checks for the platform step** (first in the hardware pass): MiniKit BLE NUS pairing + RX/TX (the BTDM regression that caused the old 3.3.5 pin); MiniKit BT SPP start + free heap (the unused BLE half of the controller memory is now released); S3 BLE; USB Host on the new component (connect, data both ways, re-plug, pipe recovery); WiFi AP/STA, web UI and WebSocket terminal under load (ESPAsyncWebServer 3.12 WS rework), several clients, web OTA, config import; LED patterns (FastLED 3.10.10)
+  - [ ] **Revisit flash-size trade-offs** now that the slots are 1920 KB: `-Os` on `minikit_bt_production` (back to -O2 after a CPU/size measurement), `SBUS_MAVLINK_SUPPORT` (a feature decision, measure its cost), debug envs should fit again - build them and close the audit OPEN LIMITATION
+  - [ ] Arduino 4.0 pulls new managed components `espressif/dm9051`, `ksz8851snl`, `w5500` (Ethernet PHY): candidates for `custom_component_remove` like `lan867x` (check that nothing links them)
+  - [ ] "Known Issues & Warnings": drop the 3.3.5-pin BLE note once MiniKit BLE passes on hardware
 
 #### Network Improvements
 
@@ -275,6 +257,14 @@ terminal socket, polling, crash log). Tier 3 not started.
 - [ ] **Ports from external PR #4** (author visilya, credit when porting): NMEA parser + TCP output (needs the
   lifecycle rework noted in the review), UART command presets for Device 1 + after-connect auto-send (POST only,
   locking, empty defaults), USB Serial/JTAG kept alive across boot on S3 (COM port no longer drops), LED R/G swap
+  - [ ] **BLE advertising interval 20-40 ms -> 100-150 ms** (`bluetooth_ble.cpp` ble_advertise): the author saw
+    WiFi starved on the shared radio while advertising (AP-mode frames > ~1000 B dropped, web UI timeouts).
+    Advertising runs only while no BLE client is connected; cost = slightly slower discovery. Take it, own commit
+  - [ ] **Coex `ESP_COEX_PREFER_WIFI`** (`esp_coex_preference_set` after BLE init, default is BALANCE): same
+    symptom, but it also applies while BLE is connected (BLE data may slow under WiFi load). Measure on hardware
+    first: web UI over AP + connected BLE with a data stream, with and without it
+  - [ ] **`bleInUse()` by the Device 5 role** (like `btClassicInUse()` in SPP): today BLE builds keep the
+    controller memory even with D5 off. Behaviour change - check heap and BLE start on hardware
 - [ ] **PlatformIO output hang** (S0-008): `pio` hangs silently when its output is redirected on Windows and a build
   script prints `→`/emoji - pio's output thread dies on UnicodeEncodeError (`proc.py` catches only IOError). Not fixed
   in 6.2.0 or develop (same class as platformio-core#5053). Workaround PYTHONUTF8=1; re-check on a PlatformIO update
