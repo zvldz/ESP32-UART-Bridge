@@ -358,12 +358,13 @@ void UsbHost::processRecovery() {
     }
   }
 
+  // The attempt counter is reset only when a transfer actually completes
+  // (inTransferCallback): a device that fails again right after every local
+  // recovery would otherwise loop "failed -> recovered" forever. Local success
+  // or not, USB_RECOVERY_MAX_ATTEMPTS consecutive attempts re-open the device
   if (ok) {
     log_msg(LOG_INFO, "USB Host: Transfer pipe recovered");
-    recovery_attempts = 0;
-    return;
   }
-
   if (++recovery_attempts < USB_RECOVERY_MAX_ATTEMPTS) {
     next_recovery_ms = now + USB_RECOVERY_RETRY_MS;
     return;
@@ -475,6 +476,7 @@ void UsbHost::inTransferCallback(usb_transfer_t* transfer) {
 
   switch (transfer->status) {
     case USB_TRANSFER_STATUS_COMPLETED:
+      usb_host->recovery_attempts = 0;  // The pipe really works again
       if (!usb_host->addToRxBuffer(transfer->data_buffer, transfer->actual_num_bytes)) {
         log_msg(LOG_WARNING, "USB Host: RX buffer overflow");
       }
