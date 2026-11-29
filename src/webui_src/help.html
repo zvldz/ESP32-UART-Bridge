@@ -82,14 +82,14 @@
                     - Higher power increases range but may cause instability<br>
                     - Default: 13dBm (Medium) - good balance for most setups<br><br>
                     <strong>📻 AP Channel (AP mode only):</strong><br>
-                    - Select WiFi channel 1-13 for Access Point mode<br>
+                    - Select WiFi channel 1-11 for Access Point mode<br>
                     - Use WiFi analyzer app to find least congested channel<br>
                     - Channels 1, 6, 11 are non-overlapping (recommended)<br>
                     - Default: Channel 1<br><br>
                     <strong>📤 Auto Broadcast (Client + UDP TX modes):</strong><br>
-                    - Automatically discovers UDP targets on the network<br>
-                    - Sends broadcast packets to find listening clients<br>
-                    - Useful when target IP is unknown or dynamic<br>
+                    - Sends to the broadcast address of the subnet the device joined (taken from DHCP) instead of a fixed target IP<br>
+                    - Every listener on that network receives the packets<br>
+                    - Useful when the target IP is unknown or changes<br>
                     - Available only in Client mode with UDP TX/SBUS UDP TX roles
                 </div>
             </div>

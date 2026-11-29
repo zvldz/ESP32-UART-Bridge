@@ -1239,7 +1239,10 @@ void handleSbusStatus(AsyncWebServerRequest *request) {
     if (config.device2.role == D2_SBUS_IN)
         addSbusSourceToJson(sources, router, SBUS_SOURCE_DEVICE2, "Device2 (GPIO8)");
     if (config.device3.role == D3_SBUS_IN)
-        addSbusSourceToJson(sources, router, SBUS_SOURCE_DEVICE3, "Device3 (GPIO6)");
+        // D3 RX pin differs per board (GPIO11 S3, GPIO44 XIAO, GPIO16 MiniKit)
+        static char device3Name[24];
+        snprintf(device3Name, sizeof(device3Name), "Device3 (GPIO%d)", DEVICE3_UART_RX_PIN);
+        addSbusSourceToJson(sources, router, SBUS_SOURCE_DEVICE3, device3Name);
     if (config.device4.role == D4_SBUS_UDP_RX)
         addSbusSourceToJson(sources, router, SBUS_SOURCE_UDP, "Device4 (UDP)");
 

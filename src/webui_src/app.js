@@ -1427,7 +1427,7 @@ document.addEventListener('alpine:init', () => {
 
         // Protocol name (computed)
         get protocolName() {
-            const NAMES = { 0: 'RAW Protocol', 1: 'MAVLink Protocol', 2: 'SBUS Protocol', 3: 'CRSF Protocol' };
+            const NAMES = { 0: 'RAW Protocol', 1: 'MAVLink Protocol', 2: 'SBUS Protocol', 3: 'CRSF Protocol', 4: 'Terminal Protocol' };
             return NAMES[this.protocolType] || 'Unknown Protocol';
         },
 
@@ -2132,7 +2132,10 @@ document.addEventListener('alpine:init', () => {
 
         // Copy addr2line command to clipboard
         copyCommand(addresses) {
-            const command = `xtensa-esp32s3-elf-addr2line -pfiaC -e firmware.elf ${addresses}`;
+            // MiniKit is a classic ESP32 (WROOM), the other boards are ESP32-S3
+            const tool = Alpine.store('app').boardType.startsWith('minikit')
+                ? 'xtensa-esp32-elf-addr2line' : 'xtensa-esp32s3-elf-addr2line';
+            const command = `${tool} -pfiaC -e firmware.elf ${addresses}`;
             this._copyToClipboard(command, 'addr2line command copied! Replace firmware.elf with your .elf file path');
         },
 
@@ -2406,7 +2409,7 @@ document.addEventListener('alpine:init', () => {
             this.resetInProgress = true;
 
             const app = Alpine.store('app');
-            const apName = app?.defaultHostname || app?.mdnsHostname || 'esp-bridge-XXXX';
+            const apName = app?.defaultHostname || app?.mdnsHostname || 'ESP-Bridge-XXXX';
 
             const onReset = () => {
                 this.configReplaced = true;
