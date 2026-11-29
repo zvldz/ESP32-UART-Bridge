@@ -1096,8 +1096,12 @@ document.addEventListener('alpine:init', () => {
                 this.device4OutRate = String(data.device4OutRate || DEFAULT_OUT_RATE);
                 this.btSendRate = String(data.btSendRate || DEFAULT_OUT_RATE);
 
-                // CRSF filter (use D2 value as global, all devices share same filter in UI)
-                this.crsfFilter = data.device2CrsfFilter ?? 63;
+                // CRSF filter: one UI value, loaded from the first device that is a CRSF
+                // text output (D2, then D4, then D5)
+                this.crsfFilter = (data.device2Role === 7 ? data.device2CrsfFilter
+                    : data.device4Role === 5 ? data.device4CrsfFilter
+                    : data.device5Role === 3 ? data.device5CrsfFilter
+                    : data.device2CrsfFilter) ?? 63;
 
                 // UI
                 this.logDisplayCount = data.logDisplayCount ?? 30;
@@ -1170,10 +1174,11 @@ document.addEventListener('alpine:init', () => {
                 device5_role: parseInt(this.device5Role),
                 bt_send_rate: parseInt(this.btSendRate),
 
-                // CRSF filter (same value to all text outputs)
-                device2_crsf_filter: this.crsfFilter,
-                device4_crsf_filter: this.crsfFilter,
-                device5_crsf_filter: this.crsfFilter,
+                // CRSF filter: one UI value, sent only to the devices that are CRSF text
+                // outputs, so the stored filters of the other devices stay as they are
+                ...(this.device2Role === '7' ? { device2_crsf_filter: this.crsfFilter } : {}),
+                ...(d4.role === '5' ? { device4_crsf_filter: this.crsfFilter } : {}),
+                ...(this.device5Role === '3' ? { device5_crsf_filter: this.crsfFilter } : {}),
 
                 // UART config
                 baudrate: parseInt(this.baudrate),
