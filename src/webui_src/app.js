@@ -42,6 +42,7 @@ document.addEventListener('alpine:init', () => {
         version: '',
         arduinoVersion: '',
         idfVersion: '',
+        oldFlashLayout: false,   // 1600 KB app slots: reflash over USB for the current layout
         deviceName: '',
         usbHostSupported: false,
         uart2Available: true,
@@ -1010,6 +1011,7 @@ document.addEventListener('alpine:init', () => {
                 this.version = data.version || '';
                 this.arduinoVersion = data.arduinoVersion || '';
                 this.idfVersion = data.idfVersion || '';
+                this.oldFlashLayout = data.oldFlashLayout === true;
                 this.deviceName = data.deviceName || 'UART Bridge';
                 this.usbHostSupported = data.usbHostSupported ?? true;
                 this.uart2Available = data.uart2Available ?? true;

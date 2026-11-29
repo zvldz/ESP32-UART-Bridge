@@ -325,6 +325,12 @@
                             <td><strong>Version:</strong></td>
                             <td x-text="$store.app.version ? 'v' + $store.app.version + ' / ' + $store.app.arduinoVersion + ' / ' + $store.app.idfVersion : '-'"></td>
                         </tr>
+                        <tr x-show="$store.app.oldFlashLayout" x-cloak>
+                            <td><strong>Flash layout:</strong></td>
+                            <td style="color: #e65100;">old (1600 KB firmware slots) - reflash once with the
+                                <a href="https://zvldz.github.io/ESP32-UART-Bridge/" target="_blank" rel="noopener">web flasher</a>
+                                to get the current layout (export the config first)</td>
+                        </tr>
                         <tr>
                             <td><strong>Board:</strong></td>
                             <td x-text="$store.status.boardName"></td>

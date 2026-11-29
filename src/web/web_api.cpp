@@ -2,7 +2,7 @@
 #include "web_api.h"
 #include "web_interface.h"
 #include "esp_heap_caps.h"
-#include "esp_wifi.h"
+#include "esp_ota_ops.h"
 #include "logging.h"
 #include "config.h"
 #include "config_clamps.h"
@@ -133,6 +133,11 @@ static void populateApiConfig(JsonDocument& doc) {
 #else
     doc["sbusMavlinkEnabled"] = false;
 #endif
+
+    // OTA replaces only the app: a device first flashed with the old 4 MB
+    // layout keeps its 1600 KB slots until it is reflashed over USB
+    const esp_partition_t* running = esp_ota_get_running_partition();
+    doc["oldFlashLayout"] = running && running->size == 0x190000;
 
     // UART configuration
     doc["baudrate"] = config.baudrate;

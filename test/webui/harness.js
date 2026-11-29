@@ -149,6 +149,7 @@ function load(options = {}) {
 function apiConfig(overrides = {}) {
     return Object.assign({
         deviceName: 'ESP-Bridge', version: '2.30.0-alpha', arduinoVersion: '3.3.5', idfVersion: 'v5.5.1',
+        oldFlashLayout: false,
         boardType: 's3zero', usbHostSupported: true, btSupported: false, bleSupported: false, uart2Available: true,
         sbusMavlinkEnabled: false,
         baudrate: 115200, databits: 8, parity: 'none', stopbits: 1, flowcontrol: false, uart1InvertRx: false,

@@ -297,3 +297,9 @@ test('S8-021: UI state storage failures do not break the stores', () => {
     assert.ok(h.firmware, 'stores after it registered');
     assert.equal(h.ui.crash, false);
 });
+
+test('old flash layout flag comes from /api/config and defaults to false', async () => {
+    assert.equal((await loadWithConfig({ oldFlashLayout: true })).app.oldFlashLayout, true);
+    assert.equal((await loadWithConfig({ oldFlashLayout: false })).app.oldFlashLayout, false);
+    assert.equal((await loadWithConfig({ oldFlashLayout: undefined })).app.oldFlashLayout, false);   // field absent
+});
