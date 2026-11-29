@@ -1,5 +1,50 @@
 # CHANGELOG
 
+## v2.21.0-beta1
+
+> **Pre-release.** First build on **pioarduino 61.04.00** (Arduino core 4.0.0 / ESP-IDF 6.1.1). Checked on ESP32-S3 Zero and LG290P. MiniKit BT / BLE have not been checked on hardware yet.
+
+### Platform
+- **pioarduino 61.04.00** (Arduino core 4.0.0, ESP-IDF 6.1.1), was 55.03.35 (core 3.3.5 / IDF 5.5.1)
+  - IDF 6 needs the IDF component manager, so it is enabled again. Dropped `-DIDF_COMPONENT_MANAGER=0` and the rainmaker/insights cert `embed_txtfiles`
+  - USB host moved out of the IDF core: `espressif/usb` is declared in the new `src/idf_component.yml`, and `usb_host.cpp` walks the raw CDC descriptors
+  - `esp_bt_dev_set_device_name` → `esp_bt_gap_set_device_name` (the old call was removed from Bluedroid Classic in IDF 6.1)
+  - FastLED 3.10.3 → 3.10.10, with `-DFASTLED_USES_ARDUINO_AUDIO_INPUT=1`
+  - The Arduino `BLE` / `BluetoothSerial` libraries are `lib_ignore`d, because only raw NimBLE / Bluedroid APIs are used. The `scripts/patch_arduino_ble_log.py` pre-script fixes a missing `esp32-hal-log.h` include in core 4.0.0
+  - `CONFIG_LWIP_IPV6=y` in every env: the esp-modbus 2.1.4 mdns code does not compile without IPv6
+- **BLE boot crash fix**: core 4.0 `initArduino()` freed the BT controller memory unless `bleInUse()` returned true. This caused `HLI Magic mismatch` and an INT_WDT reset loop. `bleInUse()` / `btClassicInUse()` are now overridden
+- All BLE production envs (`zero_ble`, `supermini_ble`, `xiao_ble`, `minikit_ble`) build with `-Os` (`CONFIG_COMPILER_OPTIMIZATION_SIZE`) to fit NimBLE 2.x in the 1.6 MB app partition. zero_ble went from 104.6 % to 92.7 %, and with `-O2` xiao_ble was at 102.2 % and minikit_ble at 103.3 %
+
+### USB / NMEA
+- **USB CDC dropouts fixed**: the USB pad and `Serial` keep running through boot, so the COM port no longer drops on every boot. USB Serial/JTAG is released explicitly before USB Host mode
+- The USB sender writes only whole messages. A message that does not fit is dropped and counted, so NMEA sentences are no longer glued together
+- **NMEA TCP server**: new `nmea_parser.h`, `tcp_nmea_sender.h` and lock-free `spsc_ring.h`. NMEA can go to TCP and to USB / UART2/3 / BT at the same time
+- The NMEA direct fast path is used only when an output is registered
+
+### Memory (WiFi + BLE)
+- With BLE on, the internal heap dropped to ~4 KB, so WiFi could not allocate RX buffers and the web UI timed out. Fixed:
+  - `malloc()` calls over 4 KB go to PSRAM (`SPIRAM_MALLOC_ALWAYSINTERNAL=4096`)
+  - WiFi: dynamic TX buffers, 6 static RX buffers, RX BA window 6
+  - The UART1 ring and event buffers are in PSRAM. `UART_Bridge_Task` stack 16 KB → 8 KB
+  - BLE advertising interval 100–150 ms. WiFi/BLE coexistence prefers WiFi
+  - Result: internal free heap 8 KB → 50 KB, minimum 39 B → 17 KB
+- New `heap_trace.{h,cpp}` heap diagnostics
+
+### UART Bridge commands
+- **After connect** commands, with the option *Send automatically when the Bridge connects* (`uart.afterconnect_auto`, off by default). Commands are sent 1 s after Device 1 data appears, once per connection
+- **Save to module** preset (`POST /save_params`): `$PQTMSAVEPAR` moved out of the default set, so the module flash is not written on every connect. The old stored default is migrated when the config loads
+- A command that ends with a bare `*` (e.g. `$PQTMVERNO*`) gets its NMEA checksum filled in
+- Build-time defaults can be set in the git-ignored `src/uart_cmds_local.h`. The template is `src/uart_cmds_local.example.h`
+- `/uart_cmds` returns `saveParams`, `afterConnectAuto` and `afterConnectLastAutoSecAgo`
+
+### GNSS jamming indication
+- The RGB LED shows the Quectel `$PQTMJAMMINGSTATUS` status (checksum-verified; the data stream is not changed): 1 = green, 2 = yellow, 3 = red blinking. Status 0 or no message for 5 s restores the normal indication
+- `/api/status` returns `gnssJamming` (-1 = none or stale, 0…3)
+- The module has to be configured to output the sentence, e.g. `$PQTMCFGMSGRATE,W,PQTMJAMMINGSTATUS,1,1*11`
+- **Swap red / green** option (`system.led_swap_rg`, Advanced Configuration) for WS2812 LEDs with GRB order
+
+---
+
 ## v2.20.2
 
 ### Terminal
