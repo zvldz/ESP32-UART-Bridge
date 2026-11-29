@@ -1099,9 +1099,10 @@ document.addEventListener('alpine:init', () => {
 
                 // CRSF filter: one UI value, loaded from the first device that is a CRSF
                 // text output (D2, then D4, then D5)
-                this.crsfFilter = (data.device2Role === 7 ? data.device2CrsfFilter
-                    : data.device4Role === 5 ? data.device4CrsfFilter
-                    : data.device5Role === 3 ? data.device5CrsfFilter
+                // (roles arrive as strings from /api/config)
+                this.crsfFilter = (String(data.device2Role) === '7' ? data.device2CrsfFilter
+                    : String(data.device4Role) === '5' ? data.device4CrsfFilter
+                    : String(data.device5Role) === '3' ? data.device5CrsfFilter
                     : data.device2CrsfFilter) ?? 63;
 
                 // UI
