@@ -2157,27 +2157,33 @@ document.addEventListener('alpine:init', () => {
     // =========================================================================
     // UI STORE - Collapsible sections state (persisted to localStorage)
     // =========================================================================
+    // Section states survive reloads via localStorage, which can be unavailable
+    // (site data blocked) or hold a foreign value: never let that break the UI
+    const uiFlag = (name) => {
+        try { return JSON.parse(localStorage.getItem('ui:' + name)) || false; } catch (e) { return false; }
+    };
+
     Alpine.store('ui', {
         // Collapsible section states (true = open, false = closed)
         // Manual localStorage sync (alpine-persist works differently in stores)
-        systemStatus: JSON.parse(localStorage.getItem('ui:systemStatus')) || false,
-        protocolStats: JSON.parse(localStorage.getItem('ui:protocolStats')) || false,
-        logs: JSON.parse(localStorage.getItem('ui:logs')) || false,
-        crash: JSON.parse(localStorage.getItem('ui:crash')) || false,
-        wifiConfig: JSON.parse(localStorage.getItem('ui:wifiConfig')) || false,
-        advancedConfig: JSON.parse(localStorage.getItem('ui:advancedConfig')) || false,
-        configBackup: JSON.parse(localStorage.getItem('ui:configBackup')) || false,
-        rcMonitor: JSON.parse(localStorage.getItem('ui:rcMonitor')) || false,
-        terminal: JSON.parse(localStorage.getItem('ui:terminal')) || false,
-        firmwareUpdate: JSON.parse(localStorage.getItem('ui:firmwareUpdate')) || false,
-        additionalNetworks: JSON.parse(localStorage.getItem('ui:additionalNetworks')) || false,
+        systemStatus: uiFlag('systemStatus'),
+        protocolStats: uiFlag('protocolStats'),
+        logs: uiFlag('logs'),
+        crash: uiFlag('crash'),
+        wifiConfig: uiFlag('wifiConfig'),
+        advancedConfig: uiFlag('advancedConfig'),
+        configBackup: uiFlag('configBackup'),
+        rcMonitor: uiFlag('rcMonitor'),
+        terminal: uiFlag('terminal'),
+        firmwareUpdate: uiFlag('firmwareUpdate'),
+        additionalNetworks: uiFlag('additionalNetworks'),
 
         // Toggle section and trigger side effects
         toggle(section) {
             this[section] = !this[section];
 
             // Persist to localStorage
-            localStorage.setItem('ui:' + section, JSON.stringify(this[section]));
+            try { localStorage.setItem('ui:' + section, JSON.stringify(this[section])); } catch (e) {}
 
             // Side effects on open
             if (this[section]) {
