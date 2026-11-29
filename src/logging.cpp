@@ -27,9 +27,6 @@ static int logIndex = 0;
 static int logCount = 0;
 static bool initialized = false;
 
-// Global logging configuration
-static LogConfig logConfig;
-
 // UART logger interface - now using UartInterface instead of HardwareSerial
 static UartInterface* logSerial = nullptr;
 

@@ -173,7 +173,8 @@ void crashlog_check_and_save() {
 
             // Erase coredump after successful read
             esp_core_dump_image_erase();
-            log_msg(LOG_INFO, "Coredump captured: PC=%s, Task=%s", pc_buf, summary.exc_task);
+            log_msg(LOG_INFO, "Coredump captured: PC=%s, Task=%s", pc_buf,
+                    isValidAsciiString(summary.exc_task, sizeof(summary.exc_task)) ? summary.exc_task : "?");
         }
 
         // Keep only last CRASHLOG_MAX_ENTRIES

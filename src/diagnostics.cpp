@@ -155,24 +155,6 @@ void runBridgeActivityLog() {
             g_deviceStats.device1.txBytes.load(std::memory_order_relaxed));
 }
 
-void runStackDiagnostics() {
-    if (!g_bridgeContext) return;
-
-    UBaseType_t stackFree = uxTaskGetStackHighWaterMark(NULL);
-    size_t psramFree = heap_caps_get_free_size(MALLOC_CAP_SPIRAM);
-    size_t psramTotal = heap_caps_get_total_size(MALLOC_CAP_SPIRAM);
-
-    log_msg(LOG_DEBUG, "UART task: Stack free=%u bytes, Heap free=%u bytes, Largest block=%u bytes, PSRAM: %zu/%zu KB",
-            stackFree, ESP.getFreeHeap(), ESP.getMaxAllocHeap(), psramFree/1024, psramTotal/1024);
-
-    // Add DMA diagnostics if available
-    UartDMA* dma = static_cast<UartDMA*>(g_bridgeContext->interfaces.uartBridgeSerial);
-    if (dma && dma->isInitialized()) {
-        log_msg(LOG_DEBUG, "DMA stats: RX=%lu TX=%lu, Overruns=%lu",
-                dma->getRxBytesTotal(), dma->getTxBytesTotal(), dma->getOverrunCount());
-    }
-}
-
 void runAllStacksDiagnostics() {
     uint32_t freeHeap = ESP.getFreeHeap();
     uint32_t minFreeHeap = ESP.getMinFreeHeap();
@@ -218,15 +200,6 @@ void runAllStacksDiagnostics() {
              ESP.getMaxAllocHeap(), psramFree/1024, psramTotal/1024);
 
     log_msg(logLevel, "%s", msg);
-}
-
-// Log DMA statistics for a UART interface
-void logDmaStatistics(UartInterface* uartSerial) {
-  UartDMA* dma = static_cast<UartDMA*>(uartSerial);
-  if (dma && dma->isInitialized()) {
-    log_msg(LOG_DEBUG, "DMA stats: RX=%lu TX=%lu, Overruns=%lu",
-            dma->getRxBytesTotal(), dma->getTxBytesTotal(), dma->getOverrunCount());
-  }
 }
 
 #ifdef DEBUG

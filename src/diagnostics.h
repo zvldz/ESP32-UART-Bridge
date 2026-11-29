@@ -19,7 +19,6 @@ const char* getDevice5RoleName(uint8_t role);
 
 // Separate diagnostic functions for TaskScheduler
 void runBridgeActivityLog();
-void runStackDiagnostics();
 void runAllStacksDiagnostics();
 
 // Set bridge context for diagnostic functions

@@ -28,8 +28,6 @@ static bool bleIsActive = false;                 // BLE active/connected
 #endif
 
 // LED state tracking
-static volatile bool ledUpdateNeeded = false;
-static volatile uint32_t pendingColorValue = 0;  // Store as uint32_t instead of CRGB
 static volatile unsigned long ledOffTime = 0;
 static volatile bool ledIsOn = false;
 static volatile ActivityType lastActivity = ACTIVITY_NONE;
@@ -225,7 +223,7 @@ static void processDataActivityUnderMutex() {
         // Color mixing logic for overlapping activities
         uint32_t pendingColor = 0;
 
-        if (ledOffTime > now && ledIsOn && activity != lastActivity) {
+        if (!time_reached(now, ledOffTime) && ledIsOn && activity != lastActivity) {
             // Different activity while LED is on - mix colors
             if ((lastActivity == ACTIVITY_UART_RX || lastActivity == ACTIVITY_USB_RX) &&
                 (activity == ACTIVITY_DEVICE3_TX || activity == ACTIVITY_DEVICE3_RX)) {
@@ -569,13 +567,6 @@ void led_process_updates() {
             led_set_mode(currentLedMode);
             return;
         }
-    }
-    
-    // Process pending LED changes after button feedback
-    if (ledUpdateNeeded) {
-        leds[0] = CRGB(pendingColorValue);
-        FastLED.show();
-        ledUpdateNeeded = false;
     }
     
     // Client modes
