@@ -330,6 +330,41 @@ void test_timing_keeper_repeats_carry_failsafe_after_100ms_S6_015() {
     TEST_ASSERT_EQUAL_HEX8(0x0C, out->lastFrame[23]);
 }
 
+void test_single_frame_in_failsafe_keeps_repeats_flagged_F_002() {
+    // Flapping WiFi: one UDP frame during FAILSAFE does not recover the router,
+    // so the repeats that follow must still carry the failsafe bits
+    SbusRouter* r = SbusRouter::getInstance();
+    r->registerSource(SBUS_SOURCE_UDP, 3);
+    r->setTimingKeeper(true);
+    r->setUdpSourceTimeout(1000);
+
+    uint8_t f[25];
+    make_frame(f, 9);
+    r->routeFrame(f, SBUS_SOURCE_UDP);
+    test_advance_millis(60);
+    r->tick();
+    test_advance_millis(60);
+    r->tick();
+    TEST_ASSERT_EQUAL(SbusRouter::State::FAILSAFE, r->getState());
+
+    make_frame(f, 10);                 // One clean frame arrives...
+    r->routeFrame(f, SBUS_SOURCE_UDP);
+    TEST_ASSERT_EQUAL(SbusRouter::State::FAILSAFE, r->getState());
+
+    test_advance_millis(25);           // ...then the link drops again
+    r->tick();
+    TEST_ASSERT_EQUAL(10, out->lastFrame[1]);           // Repeat of the latest frame
+    TEST_ASSERT_EQUAL_HEX8(0x0C, out->lastFrame[23]);   // still flagged
+
+    // Two real frames recover; repeats are clean again
+    test_advance_millis(5);
+    r->routeFrame(f, SBUS_SOURCE_UDP);
+    TEST_ASSERT_EQUAL(SbusRouter::State::OK, r->getState());
+    test_advance_millis(25);
+    r->tick();
+    TEST_ASSERT_EQUAL_HEX8(0x00, out->lastFrame[23]);
+}
+
 void test_timing_keeper_repeats_and_stops_on_timeout() {
     SbusRouter* r = SbusRouter::getInstance();
     r->registerSource(SBUS_SOURCE_UDP, 3);
@@ -412,6 +447,7 @@ int main() {
     RUN_TEST(test_state_advances_on_tick_while_source_silent_S6_015);
     RUN_TEST(test_tick_before_any_frame_keeps_state_ok_S6_015);
     RUN_TEST(test_timing_keeper_repeats_carry_failsafe_after_100ms_S6_015);
+    RUN_TEST(test_single_frame_in_failsafe_keeps_repeats_flagged_F_002);
     RUN_TEST(test_failsafe_state_machine);
     RUN_TEST(test_timing_keeper_repeats_and_stops_on_timeout);
     RUN_TEST(test_timing_keeper_silent_on_healthy_link_R3);

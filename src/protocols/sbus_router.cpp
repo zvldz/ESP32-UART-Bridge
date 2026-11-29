@@ -92,6 +92,12 @@ bool SbusRouter::routeFrame(const uint8_t* frame, uint8_t sourceId) {
     // When WiFi lags and activeSource is UDP, tick() will repeat this frame
     if (sourceId == SBUS_SOURCE_UDP) {
         memcpy(lastValidFrame, frame, 25);
+        // Until the router has recovered (updateFailsafeState() above already
+        // counted this frame), repeats keep telling the FC about failsafe - one
+        // frame in the middle of a dropout must not make them look healthy
+        if (currentState == State::FAILSAFE) {
+            lastValidFrame[23] |= SBUS_FLAG_FAILSAFE | SBUS_FLAG_FRAME_LOST;
+        }
     }
 
     // Route frame if this is active source
