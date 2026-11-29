@@ -58,6 +58,7 @@ document.addEventListener('alpine:init', () => {
 
         // Device 4 extended config
         device4TargetIP: '',
+        _d4RolePrev: '0',  // Device 4 role before the user's last change (port/IP defaults)
         device4TargetPort: '14550',
         device4SbusFormat: '0',
         device4AutoBroadcast: false,
@@ -923,6 +924,20 @@ document.addEventListener('alpine:init', () => {
                 else if (baseRole === '4') this.device4TargetPort = '14552'; // SBUS RX (listen port)
             }
 
+            // Target IP default for TX roles, only when the field is empty: broadcast in AP
+            // mode, the browser's own address (usually the GCS host) in Client mode
+            if (baseRole !== '0' && baseRole !== '4' && !this.device4TargetIP?.trim()) {
+                if (this.wifiMode === '0') {
+                    this.device4TargetIP = '192.168.4.255';
+                } else {
+                    fetch('/client-ip')
+                        .then(r => r.ok ? r.text() : Promise.reject())
+                        .then(ip => { if (!this.device4TargetIP?.trim()) this.device4TargetIP = ip.trim(); })
+                        .catch(() => { if (!this.device4TargetIP?.trim()) this.device4TargetIP = '192.168.4.255'; });
+                }
+            }
+
+            this._d4RolePrev = newRole;
             this._checkAutoSbusIn();
         },
 
@@ -962,11 +977,12 @@ document.addEventListener('alpine:init', () => {
                 this.device5Role = String(data.device5Role ?? '0');
 
                 // Device 4 config (strings for x-model number input compatibility)
-                this.device4TargetIP = data.device4TargetIp || data.device4TargetIP || '192.168.4.2';
+                this.device4TargetIP = data.device4TargetIp || data.device4TargetIP || '';
                 this.device4TargetPort = String(data.device4Port ?? data.device4TargetPort ?? 14550);
                 this.device4SbusFormat = String(data.device4SbusFormat ?? '0');
                 this.device4AutoBroadcast = data.device4AutoBroadcast ?? false;
                 this.device4UdpTimeout = String(data.device4UdpTimeout ?? 1000);
+                this._d4RolePrev = this.device4Role;
                 this.udpBatching = data.udpBatchingEnabled ?? true;
 
                 // USB mode
@@ -1056,6 +1072,7 @@ document.addEventListener('alpine:init', () => {
                 this[key] = this._original[key];
             });
             this._customBaudrate = false;
+            this._d4RolePrev = this.device4Role;
         },
 
         // Convert composite role value to base role and format

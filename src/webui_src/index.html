@@ -725,7 +725,7 @@
                             <td>
                                 <select name="device4_role" id="device4_role"
                                         x-model="$store.app.device4Role"
-                                        @change="$store.app._checkAutoSbusIn()"
+                                        @change="$store.app.onDevice4RoleChange($event.target.value, $store.app._d4RolePrev)"
                                         class="w-full">
                                     <template x-for="opt in $store.app.device4Options" :key="opt.value">
                                         <option :value="opt.value" :disabled="opt.disabled" x-text="opt.label"></option>
