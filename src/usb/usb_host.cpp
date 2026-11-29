@@ -372,6 +372,16 @@ void UsbHost::processRecovery() {
   log_msg(LOG_ERROR, "USB Host: Pipe recovery failed, re-opening the device");
   uint8_t address = current_device_address;
   is_connected = false;
+  // A transfer still queued on the other (healthy) endpoint is owned by the
+  // controller and must not be freed: retire both pipes, then deliver the
+  // CANCELED callbacks (they do not resubmit) before cleanup() frees them.
+  // This runs on the host task, the one that handles client events
+  usb_host_endpoint_halt(device_handle, bulk_in_endpoint);
+  usb_host_endpoint_flush(device_handle, bulk_in_endpoint);
+  usb_host_endpoint_halt(device_handle, bulk_out_endpoint);
+  usb_host_endpoint_flush(device_handle, bulk_out_endpoint);
+  for (int i = 0; i < 4 && usb_host_client_handle_events(client_handle, 0) == ESP_OK; i++) {
+  }
   cleanup();
   resetRecovery();
   handleDeviceConnection(address);  // On failure: wait for re-plug (NEW_DEV)
