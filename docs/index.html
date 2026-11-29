@@ -652,6 +652,10 @@
                     fileArray: [
                         { data: files.bootloader, address: boardDef.bootAddr },
                         { data: files.partitions, address: 0x8000 },
+                        // Blank otadata: boot from ota_0, the slot written below.
+                        // Without it a device that last updated over OTA keeps
+                        // booting the previous firmware from ota_1
+                        { data: String.fromCharCode(0xff).repeat(0x2000), address: 0xe000 },
                         { data: files.firmware,   address: 0x10000 }
                     ],
                     flashSize: 'keep',
@@ -661,8 +665,8 @@
                     compress: true,
                     reportProgress: (fileIndex, written, total) => {
                         const fileProgress = total > 0 ? written / total : 0;
-                        // 20-95% range for flashing (3 files)
-                        const overall = 20 + (fileIndex / 3 + fileProgress / 3) * 75;
+                        // 20-95% range for flashing (4 files)
+                        const overall = 20 + (fileIndex / 4 + fileProgress / 4) * 75;
                         setProgress(Math.min(95, Math.round(overall)));
                     }
                 };
