@@ -19,20 +19,36 @@ void test_advance_micros(uint32_t us) { fake_micros += us; }
 // --- Semaphores ---
 static int sem_fail_budget = 0;
 
+// Ownership tracking (opt-in): each mutex is distinct and a take of a held
+// mutex fails, like a 0-wait take while another task holds it
+static bool sem_track = false;
+void test_sem_track_ownership(bool on) { sem_track = on; }
+
 SemaphoreHandle_t xSemaphoreCreateMutex() {
     static int dummy;
+    if (sem_track) return (SemaphoreHandle_t)new int(0);
     return (SemaphoreHandle_t)&dummy;
 }
 void vSemaphoreDelete(SemaphoreHandle_t sem) { (void)sem; }
 BaseType_t xSemaphoreTake(SemaphoreHandle_t sem, TickType_t timeout) {
     (void)sem; (void)timeout;
     if (sem_fail_budget > 0) { sem_fail_budget--; return pdFALSE; }
+    if (sem_track && sem) {
+        int* held = (int*)sem;
+        if (*held) return pdFALSE;
+        *held = 1;
+    }
     return pdTRUE;
 }
-BaseType_t xSemaphoreGive(SemaphoreHandle_t sem) { (void)sem; return pdTRUE; }
+BaseType_t xSemaphoreGive(SemaphoreHandle_t sem) {
+    if (sem_track && sem) *(int*)sem = 0;
+    return pdTRUE;
+}
 void test_sem_fail_takes(int count) { sem_fail_budget = count; }
 
 // --- Log capture (log_msg declared in src/logging.h) ---
+// A suite that tests the real logging.cpp defines NATIVE_STUBS_REAL_LOGGING
+#ifndef NATIVE_STUBS_REAL_LOGGING
 static std::vector<std::string> captured_logs;
 
 void log_msg(LogLevel level, const char* fmt, ...) {
@@ -54,3 +70,4 @@ bool test_logs_contain(const char* substr) {
     }
     return false;
 }
+#endif // NATIVE_STUBS_REAL_LOGGING
