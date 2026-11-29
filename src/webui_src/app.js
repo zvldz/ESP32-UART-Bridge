@@ -287,6 +287,7 @@ document.addEventListener('alpine:init', () => {
         _termLines: [],
         _termPartial: '',
         _termMaxLines: 200,
+        _termMaxLineLen: 2000,  // A line with no LF is wrapped here, so the view stays bounded
         _xterm: null,
         _fitAddon: null,
         _resizeObserver: null,
@@ -374,6 +375,12 @@ document.addEventListener('alpine:init', () => {
                     } else {
                         this._termPartial = lines[i];
                     }
+                }
+                // Data without LF (CR-only endings, progress output, binary as text)
+                // would grow one line forever: wrap it into finished lines
+                while (this._termPartial.length > this._termMaxLineLen) {
+                    this._termLines.push(this._termPartial.slice(0, this._termMaxLineLen));
+                    this._termPartial = this._termPartial.slice(this._termMaxLineLen);
                 }
                 if (this._termPartial) {
                     this._termLines.push(this._termPartial);
