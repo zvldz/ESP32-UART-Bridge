@@ -70,9 +70,10 @@
 
 - [ ] **R2D2 RC text format support** — wire-compatibility with EdgeTX LUA scripts (Apachi Team)
 
-  **Decision (2026-10-30)**: implement on the `audit` branch (2.30) AFTER the audit is complete —
-  it touches files the audit rewrote (crsf_parser.h, config.cpp, senders, web UI), so doing it on
-  main would conflict. Land it with tests: native byte-for-byte formatter test against the LUA
+  **Decision (updated 2026-11-29)**: NOT part of 2.30 - the audit release stays fixes-only. Order:
+  audit branch -> library/pio version upgrades -> hardware testing -> merge into main -> R2D2 on a
+  branch from that main (the audit rewrote crsf_parser.h, config.cpp, the senders and the web UI, so
+  it must start from code that already contains the audit). Land it with tests: native byte-for-byte formatter test against the LUA
   reference, Wokwi scenario injecting CRSF/SBUS and expecting the "$..." line. Prerequisite:
   S5-001/S5-002 (SBUS UDP batching) resolved first — R2D2 lines (~180 B) use the same UDP path.
   **Rate context (user, 2026-10-30)**: the R2D2 LUA script on the radio sends as fast as it can
