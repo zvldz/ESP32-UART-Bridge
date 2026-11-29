@@ -29,9 +29,19 @@ WOKWI = os.path.join(HOME, ".wokwi", "bin", "wokwi-cli.exe")
 BOOT_APP0 = os.path.join(HOME, ".platformio", "packages",
                          "framework-arduinoespressif32", "tools", "partitions", "boot_app0.bin")
 
+
+def _spiffs_partition(csv_path):
+    """(offset, size) of the spiffs (LittleFS) partition in a partition CSV"""
+    with open(csv_path, encoding="utf-8") as f:
+        for line in f:
+            cols = [c.strip() for c in line.split("#")[0].split(",")]
+            if len(cols) >= 5 and cols[2] == "spiffs":
+                return int(cols[3], 0), int(cols[4], 0)
+    raise RuntimeError("no spiffs partition in " + csv_path)
+
+
 # partitions_custom_4mb.csv (MiniKit / classic ESP32)
-SPIFFS_OFFSET = 0x340000
-SPIFFS_SIZE = 0x60000
+SPIFFS_OFFSET, SPIFFS_SIZE = _spiffs_partition(os.path.join(ROOT, "partitions_custom_4mb.csv"))
 BOOTLOADER_OFFSET = 0x1000   # classic ESP32 (S3 would be 0x0)
 
 PANIC_MARKERS = ["Guru Meditation", "Backtrace:", "abort()", "assert failed",
