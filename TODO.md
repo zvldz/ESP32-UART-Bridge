@@ -199,7 +199,9 @@
 **Status (2026-11-29):** Tier 1 and Tier 2 DONE on the audit branch - `pio test -e native` runs 20 suites / 152 tests
 (buffers, pool, pipeline flows, all senders, SPP TX gate, UART1 TX service, SBUS router/parser, CRSF/MAVLink parsers
 with replayed ArduPilot SITL telemetry, RAW parser, MAVLink router, rate limiter, config clamps, WiFi selection, quick
-reset); `python test/wokwi/run_all.py` runs 7 MiniKit cases. Tier 3 not started.
+reset); `python test/wokwi/run_all.py` runs 7 MiniKit cases; `node --test test/webui/*.test.js` tests the web UI
+store logic (app.js loaded in Node with stub Alpine/DOM/fetch: load/save contract, role/port/IP defaults, validation,
+terminal socket, polling, crash log). Tier 3 not started.
 
 - [x] **Tier 1 — host unit tests (PlatformIO `native` env + Unity)**. The logic is already
   isolated in classes; the one-time work is thin stubs (FreeRTOS mutexes/portENTER_CRITICAL
