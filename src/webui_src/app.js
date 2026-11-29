@@ -283,6 +283,7 @@ document.addEventListener('alpine:init', () => {
 
         // Terminal WebSocket & xterm.js
         _termWs: null,
+        _termWanted: false,  // Terminal section open: reconnect after a drop only while set
         _termLines: [],
         _termPartial: '',
         _termMaxLines: 200,
@@ -311,10 +312,18 @@ document.addEventListener('alpine:init', () => {
         _REC_SIZE_WARN: 25 * 1024 * 1024,   // 25 MB — orange badge in the toolbar
         _REC_TIME_HARD: 3600 * 1000,        // 1 hour — hard stop for slow-trickle UART where size never reaches limit
 
+        // /ws/terminal exists only while the SAVED protocol is Terminal
+        get termEndpointAvailable() {
+            return this._original?.protocolOptimization === '4';
+        },
+
         termConnect() {
-            if (this._termWs) return;
+            this._termWanted = true;
+            // _termWs is set at creation, so a socket still connecting also blocks a second one
+            if (this._termWs || !this.termEndpointAvailable) return;
             const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
             const ws = new WebSocket(`${proto}//${location.host}/ws/terminal`);
+            this._termWs = ws;
             ws.binaryType = 'arraybuffer';
             ws.onmessage = (e) => {
                 // Binary recording tap: capture raw bytes into chunks array before any
@@ -374,21 +383,24 @@ document.addEventListener('alpine:init', () => {
                 }
                 if (this._xterm) this._xterm.write(text);
             };
-            ws.onopen = () => { this._termWs = ws; };
             ws.onclose = () => {
+                // A socket replaced or closed on purpose must not reconnect
+                if (this._termWs !== ws) return;
                 this._termWs = null;
-                // Auto-reconnect after 2 seconds if terminal is still open
-                if (this.isTerminalActive) {
-                    setTimeout(() => this.termConnect(), 2000);
+                // Auto-reconnect after 2 seconds while the section is still open
+                if (this._termWanted) {
+                    setTimeout(() => { if (this._termWanted) this.termConnect(); }, 2000);
                 }
             };
             ws.onerror = () => {};
         },
 
         termDisconnect() {
+            this._termWanted = false;
             if (this._termWs) {
-                this._termWs.close();
-                this._termWs = null;
+                const ws = this._termWs;
+                this._termWs = null;  // Before close(): its onclose then sees a stale socket
+                ws.close();
             }
         },
 
@@ -1067,6 +1079,12 @@ document.addEventListener('alpine:init', () => {
 
                 // Snapshot original values for dirty checking
                 this._takeSnapshot();
+
+                // Terminal section remembered as open: connect now that the saved protocol
+                // is known (the early restore after alpine:initialized may run before this)
+                if (Alpine.store('ui').terminal && this.termEndpointAvailable) {
+                    this.termConnect();
+                }
 
                 // Sync browser time to ESP (once per boot, fire-and-forget)
                 fetch('/api/time?epoch=' + Math.floor(Date.now() / 1000)).catch(() => {});

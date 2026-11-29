@@ -99,6 +99,9 @@
                 <span class="section-arrow" x-text="$store.ui.terminal ? '▼' : '▶'"></span>
             </h4>
             <div x-show="$store.ui.terminal || $store.app.termFullscreen" x-collapse>
+                <small class="hint" x-show="!$store.app.termEndpointAvailable" style="color: #856404;">
+                    ⚠️ Save the configuration with protocol Terminal to activate the terminal
+                </small>
                 <div :style="'position: relative; background: #1e1e1e; border-radius: 4px; overflow: hidden;' + ($store.app.termFullscreen ? 'height: calc(100vh - 10px); display: flex; flex-direction: column;' : '')">
                     <!-- Terminal toolbar (inside dark area) -->
                     <div style="display: flex; justify-content: flex-end; gap: 3px; padding: 5px 5px 0 5px;">
