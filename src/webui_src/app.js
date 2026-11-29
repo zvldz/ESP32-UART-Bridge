@@ -1572,7 +1572,7 @@ document.addEventListener('alpine:init', () => {
         // Start polling
         startPolling() {
             this.fetchStatus();
-            this.pollInterval = setInterval(() => this.fetchStatus(), 5000);
+            this.pollInterval = setInterval(() => Utils.pollOnce(this, 'fetchStatus'), 5000);
         },
 
         // Stop polling
@@ -1589,6 +1589,9 @@ document.addEventListener('alpine:init', () => {
                 const response = await fetch('/api/status');
                 if (!response.ok) return;
                 const data = await response.json();
+
+                // Crash badge (count changes only at boot or on clear)
+                if (data.crashCount !== undefined) Alpine.store('crash').count = data.crashCount;
 
                 // Save previous values for activity indicators
                 this._prev.device1Rx = this.device1Rx;
@@ -1728,7 +1731,7 @@ document.addEventListener('alpine:init', () => {
         startLogsPolling() {
             if (this.logsPollInterval) return;  // Already polling
             this.fetchLogs();
-            this.logsPollInterval = setInterval(() => this.fetchLogs(), 5000);
+            this.logsPollInterval = setInterval(() => Utils.pollOnce(this, 'fetchLogs'), 5000);
         },
 
         // Stop logs polling (when section closed)
@@ -1791,7 +1794,7 @@ document.addEventListener('alpine:init', () => {
         // Start polling
         startPolling() {
             this.fetchStatus();
-            this.pollInterval = setInterval(() => this.fetchStatus(), 5000);
+            this.pollInterval = setInterval(() => Utils.pollOnce(this, 'fetchStatus'), 5000);
         },
 
         // Stop polling
@@ -1873,7 +1876,7 @@ document.addEventListener('alpine:init', () => {
         startPolling() {
             if (this.pollInterval) return;
             this.fetchChannels();
-            this.pollInterval = setInterval(() => this.fetchChannels(), 500);
+            this.pollInterval = setInterval(() => Utils.pollOnce(this, 'fetchChannels'), 500);
         },
 
         stopPolling() {
@@ -2177,6 +2180,7 @@ document.addEventListener('alpine:init', () => {
         statusColor: 'black',
         showProgress: false,
         buttonDisabled: false,
+        uploading: false,  // Upload in progress, or done and the device is rebooting
         buttonText: 'Update Firmware',
 
         start() {
@@ -2201,6 +2205,7 @@ document.addEventListener('alpine:init', () => {
         },
 
         setError(message) {
+            this.uploading = false;
             this.progress = 0;
             this.status = message;
             this.statusColor = 'red';
@@ -2217,6 +2222,7 @@ document.addEventListener('alpine:init', () => {
         upload(file) {
             if (!file) return;
             this.start();
+            this.uploading = true;  // Pauses all periodic polls (Utils.pollOnce)
 
             const formData = new FormData();
             formData.append('update', file);
@@ -2391,11 +2397,13 @@ document.addEventListener('alpine:initialized', () => {
     // Start status polling
     Alpine.store('status').startPolling();
 
-    // Fetch initial crash count for badge
-    Alpine.store('crash').fetchCount();
+    // Crash badge count arrives with every /api/status poll (crashCount); the full
+    // crash log is fetched only when its section is opened
 
-    // Periodic crash count updates (every 5s)
-    setInterval(() => Alpine.store('crash').fetchCount(), 5000);
+    // Back on a hidden tab: refresh at once instead of waiting for the next poll
+    document.addEventListener('visibilitychange', () => {
+        if (!document.hidden) Alpine.store('status').fetchStatus();
+    });
 
     // SBUS polling: start/stop reactively when isSbusActive changes
     Alpine.effect(() => {

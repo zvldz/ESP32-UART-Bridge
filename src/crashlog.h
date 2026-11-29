@@ -23,6 +23,9 @@ String crashlog_get_reset_reason_string(esp_reset_reason_t reason);
 // Update RTC variables periodically
 void crashlog_update_variables();
 
+// Number of recorded crashes (cached; the file is read at most once per boot)
+int crashlog_get_total();
+
 // Browser time sync (called once per boot from web API)
 void crashlog_sync_time(uint32_t browser_epoch);
 

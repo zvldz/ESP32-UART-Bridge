@@ -49,6 +49,10 @@ RTC_NOINIT_ATTR uint32_t g_min_heap;
 RTC_NOINIT_ATTR uint32_t g_last_timestamp;  // Unix epoch at last update (0 = no sync)
 RTC_NOINIT_ATTR char g_last_version[16];    // Store version string at crash time
 
+// Crash total for the status API: -1 = not read yet. Changes only at boot (new
+// crash) and on clear, so the file is not parsed on every status poll
+static int s_crashTotal = -1;
+
 // Browser time sync state (RAM only, lost on reboot)
 static uint32_t s_time_epoch = 0;        // Browser epoch at sync moment
 static uint32_t s_time_sync_millis = 0;  // millis() at sync moment
@@ -182,6 +186,8 @@ void crashlog_check_and_save() {
             entries.remove(0);  // Remove oldest (front of the array)
         }
 
+        s_crashTotal = totalCrashes;
+
         // Save updated log
         if (writeJsonToFile(doc)) {
             log_msg(LOG_INFO, "Crash #%d logged successfully", totalCrashes);
@@ -246,6 +252,22 @@ void crashlog_clear() {
     createEmptyLog(doc);
 
     writeJsonToFile(doc);
+    s_crashTotal = 0;
+}
+
+int crashlog_get_total() {
+    if (s_crashTotal < 0) {
+        s_crashTotal = 0;
+        File file = LittleFS.open(CRASHLOG_FILE_PATH, "r");
+        if (file) {
+            JsonDocument doc;
+            if (!deserializeJson(doc, file)) {
+                s_crashTotal = doc["total"] | 0;
+            }
+            file.close();
+        }
+    }
+    return s_crashTotal;
 }
 
 // Convert reset reason to string

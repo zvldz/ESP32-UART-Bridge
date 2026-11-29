@@ -228,6 +228,7 @@ static void populateApiStatus(JsonDocument& doc) {
     // Runtime system info
     doc["uptime"] = (millis() - g_deviceStats.systemStartTime.load(std::memory_order_relaxed)) / MS_TO_SECONDS;
     doc["freeRam"] = ESP.getFreeHeap();
+    doc["crashCount"] = crashlog_get_total();
 
     // WiFi client status
     if (config.wifi_mode == BRIDGE_WIFI_MODE_CLIENT) {
