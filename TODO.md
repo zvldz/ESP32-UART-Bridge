@@ -196,10 +196,11 @@
 
 #### Testing Without Hardware (2.30 cycle, three tiers by ROI)
 
-**Status (2026-11-29):** Tier 1 and Tier 2 DONE on the audit branch - `pio test -e native` runs 20 suites / 152 tests
+**Status (2026-11-29):** Tier 1 and Tier 2 DONE on the audit branch - `pio test -e native` runs 25 suites / 193 tests
 (buffers, pool, pipeline flows, all senders, SPP TX gate, UART1 TX service, SBUS router/parser, CRSF/MAVLink parsers
 with replayed ArduPilot SITL telemetry, RAW parser, MAVLink router, rate limiter, config clamps, WiFi selection, quick
-reset); `python test/wokwi/run_all.py` runs 7 MiniKit cases; `node --test test/webui/*.test.js` tests the web UI
+reset; crash log on an in-memory LittleFS, USB Host pipe recovery on a fake IDF controller, UART3/USB/UDP log output,
+config save/load round trip with backup and rollback); `python test/wokwi/run_all.py` runs 7 MiniKit cases; `node --test test/webui/*.test.js` tests the web UI
 store logic (app.js loaded in Node with stub Alpine/DOM/fetch: load/save contract, role/port/IP defaults, validation,
 terminal socket, polling, crash log). Tier 3 not started.
 
