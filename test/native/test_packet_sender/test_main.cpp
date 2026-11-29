@@ -96,10 +96,10 @@ void test_byte_cap_is_hard_after_s4_012() {
 void test_packet_larger_than_cap_is_rejected() {
     TestSender s(100, 300);
     TEST_ASSERT_TRUE(s.enqueue(make_packet(200)));
-    // 400 > 300 cap: queue drains trying, packet still rejected
+    // 400 > 300 cap: rejected up front, the queued packet stays
     TEST_ASSERT_FALSE(s.enqueue(make_packet(400)));
-    TEST_ASSERT_EQUAL(0, s.getQueueDepth());
-    TEST_ASSERT_TRUE(s.getDroppedCount() >= 2);  // Evicted + rejected
+    TEST_ASSERT_EQUAL(1, s.getQueueDepth());
+    TEST_ASSERT_EQUAL(1, s.getDroppedCount());
 }
 
 void test_enqueue_fails_on_lock_contention() {

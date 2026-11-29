@@ -110,6 +110,12 @@ public:
         // actually fits (one small drop does not make room for a large
         // packet - enqueueing anyway would let the queue settle above
         // maxQueueBytes and spill pool exhaustion into heap allocations)
+        // A packet that cannot fit even into an empty queue is rejected up front,
+        // instead of emptying the queue first for nothing
+        if (packet.size > maxQueueBytes) {
+            totalDropped++;
+            return false;
+        }
         while (!willAccept(packet.size)) {
             if (!dropOldestPacket()) {
                 totalDropped++;
