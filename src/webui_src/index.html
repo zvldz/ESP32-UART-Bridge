@@ -1285,7 +1285,7 @@
                                         }
                                         if (window.location.hostname.endsWith('.local')) {
                                             // Browsing via mDNS - reconnect to (possibly new) hostname
-                                            const mdns = $store.app.mdnsHostname;
+                                            const mdns = $store.app.mdnsHostname.trim();  // Server trims too
                                             const target = mdns ? `http://${mdns}.local/` : null;
                                             Utils.startReconnect({ targetUrl: target, statusText: $refs.saveStatus });
                                         } else {
