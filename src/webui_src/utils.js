@@ -2,6 +2,12 @@
 // Reconnect and reboot handling (used by Save & Reboot, Factory Reset)
 
 const Utils = {
+    // Escape text for interpolation into HTML (element content and quoted attributes)
+    escapeHtml(text) {
+        return String(text ?? '').replace(/[&<>"']/g, c => (
+            { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    },
+
     // One periodic poll step. Skipped while the tab is hidden (a forgotten tab must not
     // keep the device busy or its temporary WiFi alive), during a firmware upload, and
     // while the previous request of the same poller is still pending (no pile-up on a

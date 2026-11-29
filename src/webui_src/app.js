@@ -2062,7 +2062,7 @@ document.addEventListener('alpine:init', () => {
 
             if (entry.version) {
                 html += '<div style="margin-bottom: 8px; color: #666; font-size: 11px;">';
-                html += `Firmware Version: <strong>${entry.version}</strong>`;
+                html += `Firmware Version: <strong>${Utils.escapeHtml(entry.version)}</strong>`;
                 html += '</div>';
                 exceptionText += `Firmware Version: ${entry.version}\n`;
             }
@@ -2072,7 +2072,7 @@ document.addEventListener('alpine:init', () => {
             exceptionText += `PC (Program Counter): ${panic.pc}\n`;
 
             if (panic.task) {
-                html += `<div>Task: <strong>${panic.task}</strong></div>`;
+                html += `<div>Task: <strong>${Utils.escapeHtml(panic.task)}</strong></div>`;
                 exceptionText += `Task: ${panic.task}\n`;
             }
             if (panic.excause) {
@@ -2113,7 +2113,7 @@ document.addEventListener('alpine:init', () => {
                 }
 
                 const addresses = panic.backtrace.join(' ');
-                const exceptionTextEsc = exceptionText.replace(/'/g, "\\'").replace(/\n/g, '\\n');
+                const exceptionTextEsc = Utils.escapeHtml(exceptionText.replace(/'/g, "\\'").replace(/\n/g, '\\n'));
                 html += '<div style="margin-top: 10px; display: flex; gap: 8px; flex-wrap: wrap;">';
                 html += `<button data-exception="${exceptionTextEsc}" onclick="Alpine.store('crash').copyException(this.dataset.exception)" style="padding: 6px 12px; font-size: 12px; cursor: pointer; border: 1px solid #2196F3; background: white; color: #1976D2; border-radius: 4px;">&#128203; Copy Exception</button>`;
                 html += `<button data-addresses="${addresses}" onclick="Alpine.store('crash').copyCommand(this.dataset.addresses)" style="padding: 6px 12px; font-size: 12px; cursor: pointer; border: 1px solid #4CAF50; background: white; color: #2E7D32; border-radius: 4px;">&#128203; Copy addr2line</button>`;
