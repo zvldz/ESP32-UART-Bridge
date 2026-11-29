@@ -225,6 +225,26 @@ document.addEventListener('alpine:init', () => {
             return this.device4Role !== '0';  // Any role except disabled
         },
 
+        // Message for a reboot after which the device comes up WITHOUT WiFi, or null
+        // if WiFi will be up (then the normal reconnect flow applies). Mirrors the boot
+        // order in main.cpp detectWiFiMode(): MiniKit Classic BT with Device 5 enabled
+        // skips WiFi; otherwise 'At Boot: Disabled' means no WiFi until the button.
+        // fromSaved = true uses the stored config (firmware update keeps it), false the
+        // form values about to be saved
+        noWifiAfterRebootMessage(fromSaved) {
+            const src = (fromSaved && this._original) ? this._original : this;
+            const reopen = this.boardType.startsWith('minikit')
+                ? 'Triple RESET opens a temporary AP'
+                : 'Triple-click BOOT opens a temporary network';
+            if (this.btSupported && src.device5Role !== '0') {
+                return `WiFi stays off while Bluetooth (Device 5) is enabled. ${reopen} to reach the web interface.`;
+            }
+            if (src.wifiApMode === '0') {
+                return `WiFi is off at boot (At Boot: Disabled). ${reopen} to reach the web interface.`;
+            }
+            return null;
+        },
+
         // Computed: is MiniKit board (any variant)
         get isMiniKit() {
             return this.boardType === 'minikit' || this.boardType === 'minikit_bt';
@@ -2191,6 +2211,13 @@ document.addEventListener('alpine:init', () => {
                     const response = JSON.parse(xhr.responseText);
                     if (xhr.status === 200 && response.status === 'ok') {
                         this.setSuccess(response.message);
+                        const noWifi = Alpine.store('app').noWifiAfterRebootMessage(true);
+                        if (noWifi) {
+                            // Nothing to reconnect to: say so instead of a doomed countdown
+                            this.status = noWifi;
+                            this.statusColor = '#ff9800';
+                            return;
+                        }
                         this._reconnect();
                     } else {
                         throw new Error(response.message || 'Update failed');

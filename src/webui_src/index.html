@@ -1270,6 +1270,13 @@
                                             return;
                                         }
                                         reconnecting = true;
+                                        const noWifi = $store.app.noWifiAfterRebootMessage(false);
+                                        if (noWifi) {
+                                            // Device restarts without WiFi: no reconnect attempts
+                                            $refs.saveStatus.textContent = 'Saved. ' + noWifi;
+                                            $refs.saveStatus.style.color = '#ff9800';
+                                            return;
+                                        }
                                         if (window.location.hostname.endsWith('.local')) {
                                             // Browsing via mDNS - reconnect to (possibly new) hostname
                                             const mdns = $store.app.mdnsHostname;
