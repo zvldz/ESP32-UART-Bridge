@@ -3,6 +3,7 @@
 #ifndef NATIVE_STUB_PREFERENCES_H
 #define NATIVE_STUB_PREFERENCES_H
 
+#include <cstdint>
 #include <map>
 #include <string>
 
@@ -19,6 +20,8 @@ public:
     int getInt(const char* key, int def = 0) { return (int)get(key, def); }
     size_t putULong(const char* key, unsigned long v) { test_nvs_storage()[k(key)] = v; return sizeof(v); }
     size_t putInt(const char* key, int v) { test_nvs_storage()[k(key)] = v; return sizeof(v); }
+    uint8_t getUChar(const char* key, uint8_t def = 0) { return (uint8_t)get(key, def); }
+    size_t putUChar(const char* key, uint8_t v) { test_nvs_storage()[k(key)] = v; return sizeof(v); }
 
 private:
     std::string ns_;

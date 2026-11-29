@@ -7,11 +7,15 @@
 #include <string>
 #include <cstring>
 #include <cstdint>
+#include "Arduino.h"
 
 inline std::map<std::string, std::string>& test_fs_files() {
     static std::map<std::string, std::string> files;
     return files;
 }
+
+// Bytes a write can still store (-1 = unlimited): simulates a full flash
+inline long& test_fs_write_budget() { static long budget = -1; return budget; }
 
 class File {
 public:
@@ -28,8 +32,16 @@ public:
         pos_ += k;
         return k;
     }
-    size_t write(uint8_t c) { data_.push_back((char)c); return 1; }
-    size_t write(const uint8_t* buf, size_t n) { data_.append((const char*)buf, n); return n; }
+    size_t write(uint8_t c) { return write(&c, 1); }
+    size_t write(const uint8_t* buf, size_t n) {
+        long& budget = test_fs_write_budget();
+        if (budget >= 0 && (long)n > budget) n = (size_t)budget;
+        if (budget >= 0) budget -= (long)n;
+        data_.append((const char*)buf, n);
+        return n;
+    }
+    size_t print(const std::string& s) { return write((const uint8_t*)s.data(), s.size()); }
+    String readString() { String s(data_.substr(pos_)); pos_ = data_.size(); return s; }
     void close() {
         if (valid_ && writing_) test_fs_files()[path_] = data_;
         valid_ = false;
@@ -51,6 +63,14 @@ public:
         return File(path, w);
     }
     bool remove(const char* path) { return test_fs_files().erase(path) > 0; }
+    bool rename(const char* from, const char* to) {
+        auto& files = test_fs_files();
+        auto it = files.find(from);
+        if (it == files.end()) return false;
+        files[to] = it->second;
+        files.erase(from);
+        return true;
+    }
 };
 
 inline LittleFSClass LittleFS;

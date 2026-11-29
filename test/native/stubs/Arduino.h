@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <cstring>
 #include <cstdio>
+#include <cstdlib>
 #include <string>
 #include <algorithm>
 
@@ -47,6 +48,8 @@ public:
     String(double v, int decimals) : std::string(fmt(v, decimals)) {}
     unsigned int length() const { return (unsigned int)std::string::length(); }
     bool isEmpty() const { return empty(); }
+    long toInt() const { return strtol(c_str(), nullptr, 10); }
+    String substring(size_t from, size_t to) const { return from < size() ? String(substr(from, to - from)) : String(); }
     // Writer interface, so ArduinoJson can serialize into a String
     size_t write(uint8_t c) { push_back((char)c); return 1; }
     size_t write(const uint8_t* buf, size_t n) { append((const char*)buf, n); return n; }
