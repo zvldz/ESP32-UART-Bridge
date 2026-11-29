@@ -535,6 +535,9 @@ void UsbHost::transmitPendingData() {
 void UsbHost::outTransferCallback(usb_transfer_t* transfer) {
   if (!instance) return;
   instance->out_transfer_busy = false;
+  if (transfer->status == USB_TRANSFER_STATUS_COMPLETED) {
+    instance->recovery_attempts = 0;  // A device that only receives proves the pipe here
+  }
 
   if (transfer->status != USB_TRANSFER_STATUS_COMPLETED &&
       transfer->status != USB_TRANSFER_STATUS_NO_DEVICE &&
