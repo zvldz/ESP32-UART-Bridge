@@ -870,7 +870,9 @@ void ProtocolPipeline::processFlow(DataFlow& flow) {
         // whole parse and skip consume — the next cycle re-parses from the
         // fresh tail. Stateless parsers lose nothing; a byte-wise parser with
         // internal state (MAVLink) has already advanced, so it may drop one
-        // frame on a CRC error before it resynchronizes.
+        // frame on a CRC error before it resynchronizes, and the Terminal parser
+        // has already copied the chunk into the web terminal (it may show a torn
+        // or repeated piece).
         log_msg(LOG_DEBUG, "%s: parse discarded (writer-side eviction during read)", flow.name);
         result.free();
         return;
