@@ -796,7 +796,9 @@ void handleSaveJson(AsyncWebServerRequest *request) {
     // WiFi settings
     if (doc.containsKey("ssid")) {
         String newSSID = doc["ssid"].as<String>();
-        if (newSSID.length() > WIFI_SSID_MAX_LEN) {
+        // Validated only when it changes: the UI sends the loaded value back on
+        // every save, and an imported one must not block unrelated saves
+        if (newSSID != cfg.ssid && newSSID.length() > WIFI_SSID_MAX_LEN) {
             sendJsonError(request, 400, "AP SSID: max 32 characters");
             return;
         }
@@ -809,8 +811,9 @@ void handleSaveJson(AsyncWebServerRequest *request) {
 
     if (doc.containsKey("password")) {
         String newPassword = doc["password"].as<String>();
-        // Empty keeps the current password; otherwise WPA2 needs 8-64
-        if (newPassword.length() > 0 &&
+        // Empty keeps the current password; otherwise WPA2 needs 8-64. Validated
+        // only when it changes (see the SSID above)
+        if (newPassword.length() > 0 && newPassword != cfg.password &&
             (newPassword.length() < 8 || newPassword.length() > WIFI_PASSWORD_MAX_LEN)) {
             sendJsonError(request, 400, "AP password must be 8-64 characters or empty");
             return;
