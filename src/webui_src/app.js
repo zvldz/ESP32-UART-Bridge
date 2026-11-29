@@ -957,7 +957,6 @@ document.addEventListener('alpine:init', () => {
             }
         },
 
-        // Handle Device 4 role change - update port defaults
         // WiFi mode changed by the user: a Device 4 TX target from the client network is
         // unreachable in AP mode, so point it at the AP subnet broadcast (a manually entered
         // 192.168.4.x address is kept)
@@ -969,6 +968,7 @@ document.addEventListener('alpine:init', () => {
             }
         },
 
+        // Handle Device 4 role change - update port and target IP defaults
         onDevice4RoleChange(newRole, oldRole) {
             const baseRole = newRole?.split('_')[0];
             const oldBase = oldRole?.split('_')[0];
@@ -1940,6 +1940,7 @@ document.addEventListener('alpine:init', () => {
         count: 0,
         entries: [],
         loaded: false,
+        entriesTotal: 0,  // Crash total the loaded rows belong to
         expandedIndex: null,
 
         // Computed: badge color
@@ -1952,18 +1953,6 @@ document.addEventListener('alpine:init', () => {
         // Computed: show clear button
         get showClearButton() {
             return this.count > 0;
-        },
-
-        // Fetch crash count only (for badge)
-        async fetchCount() {
-            try {
-                const response = await fetch('/crashlog_json');
-                if (!response.ok) return;
-                const data = await response.json();
-                this.count = data.total || 0;
-            } catch (err) {
-                console.log('Could not load crash count');
-            }
         },
 
         // Fetch full crash data (when section opened)
