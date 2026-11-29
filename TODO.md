@@ -13,11 +13,13 @@
 
 - [ ] **Dynamic UDP connect button in terminal window** 🔵 LOW — add a small connect widget near the terminal (target IP + port fields, connect/disconnect toggle) that opens a UDP session on the fly without touching the persistent Device 4 config. Useful for quick one-off inspection sessions.
 
-- [ ] **Migrate status/logs/crash polling to WebSocket** 🟡 LOW-MEDIUM — most of the web UI still polls `/api/status`, `/api/crashlog_json`, log fetches on `setInterval` (~5s each). Same pattern as `/ws/terminal` — one persistent WS pushes updates when they happen. Wins: less HTTP+mDNS churn (fewer stale-DNS glitches, one resolve per session vs one per poll), no background-tab throttling, near-real-time UI. Cost: new endpoint + server-side broadcaster + client subscribe/reconnect logic; REST endpoints stay for external tools (MP plugin, curl). Not urgent — polling works fine; do when there's a specific reason (e.g. real-time telemetry in UI).
+- [ ] **Migrate status/logs/crash polling to WebSocket** 🟡 LOW-MEDIUM — most of the web UI still polls `/api/status` (which also carries the crash count) and the logs on `setInterval` (~5s each; paused in hidden tabs and during firmware upload since 2.30). Same pattern as `/ws/terminal` — one persistent WS pushes updates when they happen. Wins: less HTTP+mDNS churn (fewer stale-DNS glitches, one resolve per session vs one per poll), no background-tab throttling, near-real-time UI. Cost: new endpoint + server-side broadcaster + client subscribe/reconnect logic; REST endpoints stay for external tools (MP plugin, curl). Not urgent — polling works fine; do when there's a specific reason (e.g. real-time telemetry in UI).
 
 - [ ] **pioarduino platform upgrade** — will ship as its own dedicated release (likely a patch bump that contains ONLY the platform upgrade, no unrelated changes bundled) so rollback is a single revert if the new platform misbehaves in the field
   - Currently frozen at `55.03.35` (Arduino 3.3.5 / ESP-IDF 5.5.1) — see "Known Issues & Warnings" section for the original BLE BTDM regression that caused the pin
-  - Target: `55.03.38-1` (Arduino 3.3.8 / ESP-IDF 5.5.4) — ESP-IDF 5.5.3 shipped fixes matching our symptoms (`Fixed crash in btdm_controller_task on ESP32`, `Fixed scan HCI command timeout issue on ESP32`), 5.5.4 closes a NimBLE host regression from 5.5.3
+  - Target (re-checked 2026-11): the latest 3.3.x line - `55.03.312-1` (Arduino 3.3.12 / ESP-IDF 5.5.5) as of 2026-09. ESP-IDF 5.5.3 shipped fixes matching our symptoms (`Fixed crash in btdm_controller_task on ESP32`, `Fixed scan HCI command timeout issue on ESP32`), 5.5.4 closes a NimBLE host regression from 5.5.3
+  - **Later, separate step: ESP-IDF 6.1 / Arduino core 4.0** (pioarduino 61.04.x). Known from the external PR #4 review: `esp_bt_dev_set_device_name` -> `esp_bt_gap_set_device_name`; USB Host moved out of IDF core into the `espressif/usb` component (and `usb_config_desc_t` lost `val[0]`); core 4.0 `initArduino()` frees BT controller memory unless `bleInUse()` / `btClassicInUse()` are overridden (boot loop "HLI Magic mismatch" otherwise - follow the Device 5 role, not an unconditional true); about +6 % flash, so the BLE builds needed `-Os`; do NOT patch files inside the PlatformIO package (the PR's patch script) - check that `CONFIG_ARDUINO_SELECTIVE_*` still keeps the Arduino BLE library out; do not pull `espressif/esp-modbus` (it is why the PR needed IPv6 in every sdkconfig)
+  - **Also in this step (planned since the audit): ESPAsyncWebServer 3.11.2 -> 3.12.1** (AsyncTCP 3.5.0 stays) as its own commit - 3.12.0 reworked the WebSocket layer (torn frames, use-after-free on abort/close), exactly where the terminal and log streams run. Test: terminal under saturation, several clients connecting/dropping, reconnect after sleep, binary recording, web OTA, config import
   - **Migration approach**: use conditional compilation on `ESP_ARDUINO_VERSION` so the code compiles cleanly on BOTH the old (3.3.5) and the new (3.3.8) platform. Lets us flip `platformio.ini` between versions for A/B testing without editing source. Remove the `#ifdef` guards after 2-3 months of stable operation on 3.3.8 (e.g. v2.20.2 → v2.20.5).
     ```cpp
     #include "esp_arduino_version.h"
@@ -28,7 +30,7 @@
     #endif
     ```
   - **Migration steps** (all work happens on a dedicated branch, e.g. `pioarduino-3.3.8`, never on `main`):
-    1. Branch off `main`, bump platform URL to `55.03.38-1`
+    1. Branch off the current code (the `audit` branch, or `main` once it is merged), bump the platform URL; delete `managed_components/` and the root `sdkconfig.*` caches before the first build
     2. Wrap `esp32-hal-bt-mem.h` include in `bluetooth_ble.cpp:11-15` in an `#if ESP_ARDUINO_VERSION >= ESP_ARDUINO_VERSION_VAL(3,3,7)` block (S3 only). MiniKit already handled via existing `btInUse()` override, no change there
     3. **Try full clean build** — the compiler will surface any other API breaking changes between Arduino 3.3.5 → 3.3.8 or ESP-IDF 5.5.1 → 5.5.4. Wrap each in `ESP_ARDUINO_VERSION` guards too. Don't speculate ahead — react only to what actually breaks
     4. Delete cached `sdkconfig.{env}` files if sdkconfig keys changed (see MEMORY note about sdkconfig cache gotcha)
@@ -37,7 +39,7 @@
        - Zero (S3): regression check — BLE, WiFi, USB Host, UART2 still working
     6. If sanity passes → cut a **beta release from the branch** (`v2.X.Y-beta1`, tag from the branch not main) so a few users can soak it in real conditions. Beta scope in CHANGELOG must be limited to the pioarduino bump — no other unrelated changes tag along
     7. Only after beta soaks clean for the required window → merge branch into `main`, promote to stable release, remove the Known Issue note, drop the pin. Guards stay in code for 2-3 months of soak, then get removed in a separate cleanup commit
-  - **Do this LAST** in the sequence: backend libs (done) → Alpine → xterm → pioarduino. Each is a separate release cycle with soak time — never bundle
+  - **Order (user, 2026-11-29)**: 2.30 audit branch -> version upgrades (this task + the web server bump) -> hardware testing -> merge into `main` -> new features (R2D2 etc.). Backend libs, Alpine and xterm were already upgraded in v2.20.2. Each platform step is its own release with soak time — never bundle with features
 
 #### Network Improvements
 
@@ -194,14 +196,19 @@
 
 #### Testing Without Hardware (2.30 cycle, three tiers by ROI)
 
-- [ ] **Tier 1 — host unit tests (PlatformIO `native` env + Unity)**. The logic is already
+**Status (2026-11-29):** Tier 1 and Tier 2 DONE on the audit branch - `pio test -e native` runs 20 suites / 152 tests
+(buffers, pool, pipeline flows, all senders, SPP TX gate, UART1 TX service, SBUS router/parser, CRSF/MAVLink parsers
+with replayed ArduPilot SITL telemetry, RAW parser, MAVLink router, rate limiter, config clamps, WiFi selection, quick
+reset); `python test/wokwi/run_all.py` runs 7 MiniKit cases. Tier 3 not started.
+
+- [x] **Tier 1 — host unit tests (PlatformIO `native` env + Unity)**. The logic is already
   isolated in classes; the one-time work is thin stubs (FreeRTOS mutexes/portENTER_CRITICAL
   as no-ops, Arduino millis/micros, log_msg, heap_caps). Targets: CircularBuffer
   (SPSC + evict-generation), packet pool, SBUS/CRSF/MAVLink parsers on byte dumps
   (valid/corrupted/fragmented), SbusRouter FSM (failover, priorities, timing keeper with
   mocked millis — settles the R3 repeat question), sender queue caps/eviction, config
   clamps (ArduinoJson compiles natively). Would have caught: S1-007, S2-002, S4-008, S4-012.
-- [ ] **Tier 2 — Wokwi for VS Code (+ IoT Gateway)**. Boot-smoke per config matrix
+- [x] **Tier 2 — Wokwi for VS Code (+ IoT Gateway)** (MiniKit only, see below). Boot-smoke per config matrix
   ("no ERROR / Guru Meditation in boot log") plus LIVE Web UI: WiFi AP/Client comes up with
   a real LAN IP, so config import/export and the S1-003/S1-004 failure paths are clickable.
   Would have caught S4-004 instantly. Unverified: UART line-inversion emulation (SBUS 8E2
@@ -216,8 +223,10 @@
   token in `.wokwi-token`) and checks the serial log. Verified end-to-end: config applied
   from LittleFS, WiFi client to `Wokwi-GUEST`, our USB-logger output, `setup() complete`,
   web server started. Learned along the way:
-  - **S3 boards don't boot**: `HWCDC::begin()` spins in the unemulated USB Serial/JTAG ISR
-    (IWDT). Only classic ESP32 (MiniKit) targets work.
+  - **S3 boards cannot run at all**: Wokwi models the ESP32-S3 as a SINGLE-core chip, and IDF
+    aborts in start_other_core() before app_main because the firmware is built dual-core
+    (re-checked 2026-11-29 with xiao_production). Only classic ESP32 (MiniKit) targets work.
+    Also not emulated: a reset button on EN (no reboot). `expect-pin` checks GPIO levels.
   - **`minikit_debug` panics at IDF startup** in Wokwi (IWDT in heap_task_info.c, before
     app_main) — emulator artifact of CONFIG_HEAP_TASK_TRACKING; real MiniKit boots fine.
     Hence `[env:wokwi_diag]` = minikit_debug without heap tracking/poisoning, plus -D DEBUG
@@ -231,9 +240,10 @@
     baud the UART is configured for — verified at 420000 (CRSF) and 100000 8E2 inverted (SBUS);
     jumpers in a per-case `diagrams/*.json` give loopbacks (bridge round trip D2 -> UART1 -> D2).
     Automation scenarios (`scenarios/*.yaml`: wait-serial / write-serial / delay) make PASS
-    require every step. Whole matrix: `python test/wokwi/run_all.py` (5 cases). SBUS failover
+    require every step. Whole matrix: `python test/wokwi/run_all.py`. SBUS failover
     now covered by a custom chip (test/wokwi/chips/sbus-gen: SBUS frames every 14 ms, `value`
-    and `enabled` controls toggled from scenarios via set-control) - run_all.py = 6 cases.
+    and `enabled` controls toggled from scenarios via set-control; a `failsafe` control raises the
+    SBUS failsafe flag) - run_all.py = 7 cases.
     Chip gotcha: a chip UART needs a real RX pin - `rx = NO_PIN` (allowed by the docs) silently
     never transmits. Debug chips with a logic analyzer part + `wokwi-cli --vcd-file`. Still
     text-only: MAVLink binary assertions (wait-serial matches text; use native tests instead).
@@ -247,6 +257,24 @@
     paid **Hobby** plan per Wokwi pricing — our Community license can't use it. Web paths
     (config import/export, role changes via UI) stay on the hardware pass unless the plan is
     upgraded.
+
+#### Deferred from the 2.30 audit
+
+- [ ] **Saturation bench** (S4-015 a/b, F-014): D1 drops the NEWEST bytes on overflow while D2/D3/USB/UDP evict the
+  OLDEST; D2-UART/D3-UART/USB reads are gated on UART1 TX free space (pre-pipeline leftover); the bridge task can wait
+  up to 5 ms per packet for a sender queue lock held by UdpSender during writeTo. Decide on a high-baud D1 into a slow
+  output, then unify
+- [ ] **USB Host throughput** (S5-031): the host task loop moves one 64-byte URB per >= 11 ms per direction
+  (~5.8 KB/s). Enough for the supported radio modems (<= 57600 baud); fix when a faster host device is a target
+  (short lib-event timeout or a separate task, IN transfers of 512+ B, several URBs in flight)
+- [ ] **`CircularBuffer::writeAll()`** - whole-or-nothing write under the same critical section (today callers that
+  need message boundaries pre-check `freeSpace()` by hand: UDP log drain, USB whole-message)
+- [ ] **Ports from external PR #4** (author visilya, credit when porting): NMEA parser + TCP output (needs the
+  lifecycle rework noted in the review), UART command presets for Device 1 + after-connect auto-send (POST only,
+  locking, empty defaults), USB Serial/JTAG kept alive across boot on S3 (COM port no longer drops), LED R/G swap
+- [ ] **PlatformIO output hang** (S0-008): `pio` hangs silently when its output is redirected on Windows and a build
+  script prints `→`/emoji - pio's output thread dies on UnicodeEncodeError (`proc.py` catches only IOError). Not fixed
+  in 6.2.0 or develop (same class as platformio-core#5053). Workaround PYTHONUTF8=1; re-check on a PlatformIO update
 
 ### Future Considerations (Low Priority)
 
@@ -273,6 +301,11 @@
 #### BLE Remaining Tasks
 
   - [ ] **LOW**: Check encryption before sending notifications (`desc.sec_state.encrypted`)
+  - [ ] **CHECK FIRST on hardware (audit S5-036 item 8)**: the NUS characteristics require authenticated (MITM) access
+    (`bluetooth_ble_gatt.c`: READ_ENC|READ_AUTHEN, WRITE_ENC|WRITE_AUTHEN) while pairing is Just Works (`sm_io_cap`
+    NO_IO, `sm_mitm` 0) = encrypted but unauthenticated, so NimBLE may reject RX writes (phone -> bridge) with
+    "Insufficient Authentication". Write to RX from a bonded phone and watch UART1 + ATT errors. Pairing area is
+    sensitive (many iterations) - change only after this test
 
   **Reference**: BLE GATT SBUS (NUS + Just Works pairing + bond persistence + WiFi coexistence) — implemented.
   Heap: S3 ~60KB free (min ~38KB), MiniKit ~42KB free (min ~16KB). WiFi + BLE + UDP + WebServer work simultaneously.
@@ -455,7 +488,7 @@
 ## Known Issues & Warnings
 
 ℹ️ **Debug builds `zero_ble_debug` and `minikit_bt_debug` do not fit the 4MB app slot**
-- App slots in `partitions_custom_4mb.csv` are 0x190000 = 1,638,400 B (1600 KiB). Measured (2026-10): `zero_ble_debug` 102.6% of the slot (link ok, image does not fit), `minikit_bt_debug` 109.1% (~1.79 MB). All production builds fit (worst: `zero_ble_production` 94.5%).
+- App slots in `partitions_custom_4mb.csv` are 0x190000 = 1,638,400 B (1600 KiB). Measured: `zero_ble_debug` 103.1% of the slot (2026-11-29; link ok, image does not fit), `minikit_bt_debug` 109.1% (~1.79 MB, 2026-10). All production builds fit (worst: `zero_ble_production` 94.9%). Release builds are not affected (CI builds only `*_production`).
 - On the 8MB Zero no issue: slots in `partitions_custom_8mb.csv` are 2 MB.
 - Decision so far: accept the limitation, debug builds are dev-only. Not a size problem of our code: debug adds IDF debug machinery (logging, asserts, stack checks), see audit notes.
 
