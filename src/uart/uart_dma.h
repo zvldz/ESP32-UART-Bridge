@@ -19,6 +19,13 @@ public:
         size_t dmaRxBufSize = 4096;       // DMA RX buffer size (4KB)
         size_t dmaTxBufSize = 4096;       // DMA TX buffer size (4KB)
         size_t ringBufSize = 8192;        // Application ring buffer size (8KB)
+#elif defined(BLE_ENABLED)
+        // S3 with BLE: the driver buffers are internal RAM, which BLE + WiFi leave
+        // short in UART bridge mode - same driver sizes as MiniKit. The ring
+        // stays large: it lives in PSRAM (allocCpuBuffer)
+        size_t dmaRxBufSize = 4096;       // DMA RX buffer size (4KB)
+        size_t dmaTxBufSize = 4096;       // DMA TX buffer size (4KB)
+        size_t ringBufSize = 16384;       // Application ring buffer size (16KB)
 #else
         size_t dmaRxBufSize = 8192;       // DMA RX buffer size (8KB)
         size_t dmaTxBufSize = 8192;       // DMA TX buffer size (8KB)
