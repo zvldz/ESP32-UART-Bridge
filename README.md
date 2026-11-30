@@ -1,6 +1,6 @@
 # ESP32 UART Bridge
 
-[![PlatformIO](https://img.shields.io/badge/PlatformIO-5.0%2B-blue)](https://platformio.org/)
+[![PlatformIO](https://img.shields.io/badge/PlatformIO-6.2%2B-blue)](https://platformio.org/)
 [![ESP32](https://img.shields.io/badge/ESP32-S3-green)](https://www.espressif.com/en/products/socs/esp32-s3)
 [![Board](https://img.shields.io/badge/Board-Waveshare_S3_Zero-blue)](https://www.waveshare.com/wiki/ESP32-S3-Zero)
 [![Version](https://img.shields.io/badge/Version-2.20.2-brightgreen)]()
@@ -17,6 +17,18 @@ Universal UART to USB bridge with web configuration interface for any serial com
 <a href="https://zvldz.github.io/ESP32-UART-Bridge/" target="_blank"><img src="https://img.shields.io/badge/Web_Flasher-Flash_from_Browser-blue?style=for-the-badge" alt="Web Flasher" height="36"></a>
 
 Flash firmware directly from your browser — no tools required (Chrome/Edge only).
+
+### ⚠️ Upgrading to v2.30 from an older version: flash once with the web flasher
+
+v2.30 changes the flash layout of all 4 MB boards (ESP32-S3-Zero, Super Mini, XIAO ESP32-S3, MiniKit): the firmware slots grow from 1600 KB to 1920 KB and the file system (configuration and crash log) moves and shrinks to 128 KB. The ESP32-S3-Zero N8R8 (8 MB) is not affected.
+
+An OTA update (Firmware Update in the web interface) replaces only the firmware, never the partition table. It may still install v2.30, but the device keeps the old 1600 KB slots, and a later, larger version will be refused with "Not Enough Space". The web interface shows "Flash layout: old" under Device Info on such a device. To get the new layout:
+
+1. In the web interface, open **Configuration Backup** and click **Export Config** (the file system starts empty after the upgrade)
+2. Flash v2.30 with the [web flasher](https://zvldz.github.io/ESP32-UART-Bridge/) over USB
+3. Open the web interface again and restore the settings with **Import Config**
+
+This is needed only once; later versions update over the air as before.
 
 ## Features
 
@@ -546,8 +558,9 @@ SBUS is a digital RC protocol used by FrSky, Futaba, and compatible receivers. S
 ## Building from Source
 
 ### Requirements
-- VSCode with PlatformIO extension
+- VSCode with the PlatformIO or pioarduino IDE extension; PlatformIO Core 6.2.0 or newer (the platform, pioarduino 61.04.00 = Arduino core 4.0 / ESP-IDF 6.1, refuses older Core)
 - ESP32 platform support (automatically installed)
+- Windows command line: run `pio` from cmd or PowerShell; the ESP-IDF tools installer refuses MSYS/Git Bash
 
 ### Build Instructions
 1. Clone repository

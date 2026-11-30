@@ -4,7 +4,13 @@
 
 > **Not released yet.** This version is on the `audit` branch and has not passed the hardware test yet; builds, host unit tests and Wokwi simulation pass.
 
-Code-audit release: a staged review of the whole firmware and web UI (build, config, buffers, task setup, data path, transports, parsers, diagnostics, web interface) followed by an independent review of the fixes themselves. The platform and core library versions are unchanged (pioarduino 55.03.35 / Arduino 3.3.5 / IDF 5.5.1).
+Code-audit release: a staged review of the whole firmware and web UI (build, config, buffers, task setup, data path, transports, parsers, diagnostics, web interface) followed by an independent review of the fixes themselves. It also moves to a new platform (pioarduino 61.04.00 / Arduino core 4.0.0 / ESP-IDF 6.1.1) and a new flash layout on 4 MB boards.
+
+> **⚠️ Breaking change - install this version with the [web flasher](https://zvldz.github.io/ESP32-UART-Bridge/), not over the air.**
+>
+> All 4 MB boards (ESP32-S3-Zero, Super Mini, XIAO ESP32-S3, MiniKit) get a new partition table: firmware slots grow from 1600 KB to 1920 KB, the file system (config + crash log) shrinks from 384 KB to 128 KB. An OTA update replaces only the firmware, never the partition table: it may still install, but the device keeps the old 1600 KB slots (Device Info shows "Flash layout: old"), and a later, larger version will be refused with "Not Enough Space". Flashing once over USB fixes it for good.
+>
+> **Before flashing, export your configuration** (Configuration Backup → Export Config): the file system moves and starts empty; restore it with Import Config after flashing. ESP32-S3-Zero N8R8 (8 MB) is not affected.
 
 ### New Features
 - **Hidden WiFi networks**: each client network has a "Hidden network" checkbox; hidden networks are joined directly instead of being expected in the scan results
@@ -58,15 +64,23 @@ Code-audit release: a staged review of the whole firmware and web UI (build, con
 - **Status**: "No connection to device" when polling fails; WiFi signal bars in client mode; the status block shows the saved configuration, not unsaved edits; Terminal protocol named in Protocol Statistics
 - **Load on the device**: the crash badge count comes with the status poll (the crash log file is no longer parsed every 5 s); polling pauses in hidden tabs and during firmware upload and never overlaps; a forgotten tab no longer keeps a temporary WiFi network on
 - **Crash History**: clearing asks first; crash details are escaped; "Copy addr2line" uses the right toolchain on MiniKit
+- **Device Info** shows "Flash layout: old" with a link to the web flasher when the device still has the 1600 KB slots
 - **Texts**: AP channels 1-11, Auto Broadcast description, default AP name ESP-Bridge-xxxx, hostname letters in either case, per-board Device 3 SBUS pin, MiniKit BLE recognised as MiniKit
+
+### Platform and libraries
+- **pioarduino 61.04.00 = Arduino core 4.0.0 / ESP-IDF 6.1.1** (was 55.03.35 / 3.3.5 / 5.5.1). USB Host now comes from the `espressif/usb` component; Bluetooth memory is kept through the new `bleInUse()` / `btClassicInUse()` hooks (without them the core frees the controller memory at boot); the Classic BT name uses the new GAP API. MiniKit BT now releases the unused BLE half of the controller memory. The NimBLE `MODLOG_1` build workaround is gone. Building needs PlatformIO Core 6.2.0 or newer. Thanks to visilya: the IDF 6 / core 4.0 notes in [PR #4](https://github.com/zvldz/ESP32-UART-Bridge/pull/4) mapped out most of the migration
+- **Libraries**: ESPAsyncWebServer 3.12.1 (reworked WebSocket layer: torn frames, use-after-free on abort/close, long fragmented messages) with AsyncTCP 3.6.1, FastLED 3.10.10, TaskScheduler 4.1.1; web UI on Alpine.js 3.17.5. ArduinoOTA is no longer linked by accident (-7 KB flash, -1.8 KB RAM)
+- **Flash use** of the production builds in the new 1920 KB slot: 70-83 %
 
 ### Build
 - **Smaller firmware**: unused framework components are removed and only the reachable Arduino libraries are compiled (-19…22 KB on production builds, faster clean builds); embedded web files use zopfli (-5.8 KB)
-- **Pinned library versions**: ArduinoJson 7.4.3, FastLED 3.10.8 (-48 KB on S3 builds vs 3.10.5), TaskScheduler 4.0.8, AsyncTCP 3.5.0, ESPAsyncWebServer 3.11.2
+- **Pinned library versions**: every library is pinned to an exact version (no version ranges)
+- **Telemetry log**: the "iteration limit" warning is logged at most once per 5 s with a count instead of on every pass during a burst (from PR #4)
 - **README badge** shows stable releases only
 
 ### Testing
-- **Host unit tests** (`pio test -e native`): 20 suites, 152 tests - buffers, memory pool, pipeline flows, packet/UDP/USB/BLE senders, SPP TX gate, UART1 TX service, SBUS router and parser, CRSF and MAVLink parsers (incl. replayed ArduPilot SITL telemetry), RAW parser, MAVLink router, rate limiter, config clamps and JSON fields, WiFi network selection, quick reset
+- **Host unit tests** (`pio test -e native`): 25 suites, 193 tests - buffers, memory pool, pipeline flows, packet/UDP/USB/BLE senders, SPP TX gate, UART1 TX service, SBUS router and parser, CRSF and MAVLink parsers (incl. replayed ArduPilot SITL telemetry), RAW parser, MAVLink router, rate limiter, config clamps and JSON fields, WiFi network selection, quick reset, crash log, USB Host pipe recovery, log output, config save/load round trip
+- **Web UI tests** (`node --test test/webui/*.test.js`): the store logic of app.js in Node with stub Alpine/DOM/fetch, plus a field contract between the UI and the backend for /save, /api/config and /api/status
 - **Wokwi simulation** (`python test/wokwi/run_all.py`, MiniKit): boot with web server, UART loopback, CRSF injection, SBUS input and failover with a custom SBUS generator chip
 
 ## v2.20.2
