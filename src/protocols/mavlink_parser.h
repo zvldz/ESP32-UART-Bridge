@@ -150,14 +150,34 @@ public:
         for (size_t i = 0; i < view.safeLen; i++) {
             uint8_t byte = view.ptr[i];
             
-            // Standard pymavlink byte-wise parsing
-            uint8_t parseResult = mavlink_parse_char(
-                rxChannel,
-                byte,
-                &rxMessage,
-                &rxStatus
-            );
-            
+            // Byte-wise framing. mavlink_frame_char() reports a bad CRC instead of
+            // hiding it (as mavlink_parse_char() does), so a message missing from
+            // our headers can be told apart from a damaged one
+            uint8_t parseResult = mavlink_frame_char(rxChannel, byte, &rxMessage, &rxStatus);
+            if (parseResult == MAVLINK_FRAMING_BAD_CRC && isUnknownV2Message(rxMessage)) {
+                // A message newer than our headers: its CRC cannot be checked
+                // without the CRC_EXTRA seed. Forward it as received (the library
+                // keeps the wire CRC for re-serialization); the receiver, which
+                // knows the message, checks it
+                parseResult = MAVLINK_FRAMING_OK;
+                noteUnknownMessage(rxMessage.msgid, currentTime);
+            } else if (parseResult == MAVLINK_FRAMING_BAD_CRC ||
+                       parseResult == MAVLINK_FRAMING_BAD_SIGNATURE) {
+                // Same recovery as mavlink_parse_char(): count the error, restart
+                // the channel, and resync if this byte is itself a start marker
+                mavlink_status_t* chanStatus = mavlink_get_channel_status(rxChannel);
+                mavlink_message_t* chanMsg = mavlink_get_channel_buffer(rxChannel);
+                chanStatus->parse_error++;
+                chanStatus->msg_received = MAVLINK_FRAMING_INCOMPLETE;
+                chanStatus->parse_state = MAVLINK_PARSE_STATE_IDLE;
+                if (byte == MAVLINK_STX) {
+                    chanStatus->parse_state = MAVLINK_PARSE_STATE_GOT_STX;
+                    chanMsg->len = 0;
+                    mavlink_start_checksum(chanMsg);
+                }
+                parseResult = MAVLINK_FRAMING_INCOMPLETE;
+            }
+
             // Count detection errors (CRC, signature, bad length / flags).
             // mavlink_parse_char() hides BAD_CRC / BAD_SIGNATURE by returning 0,
             // but the library publishes the number of parse errors seen since the
@@ -268,6 +288,32 @@ public:
     void setRoutingEnabled(bool enabled) { routingEnabled = enabled; }
 
 private:
+    // Messages forwarded without a CRC check (unknown to our headers)
+    uint32_t unknownForwarded = 0;
+    uint32_t lastUnknownMsgId = 0;
+    uint32_t lastUnknownLogMs = 0;
+
+    // A complete MAVLink 2 frame whose message ID our headers do not define.
+    // Limited to IDs above 255: every message added since MAVLink 1 ran out of
+    // IDs is above it, and the limit keeps most line noise (random "frames"
+    // with low IDs, false v1 frames) out of the forwarded stream
+    static bool isUnknownV2Message(const mavlink_message_t& msg) {
+        return msg.magic == MAVLINK_STX && msg.msgid > 255 &&
+               mavlink_get_msg_entry(msg.msgid) == nullptr;
+    }
+
+    // Count forwarded unknown messages; report at most once per 10 s
+    void noteUnknownMessage(uint32_t msgid, uint32_t now) {
+        unknownForwarded++;
+        lastUnknownMsgId = msgid;
+        if (now - lastUnknownLogMs >= 10000) {
+            log_msg(LOG_INFO, "MAVLink: forwarded %u message(s) with an ID unknown to this firmware (last ID %u)",
+                    (unsigned)unknownForwarded, (unsigned)lastUnknownMsgId);
+            unknownForwarded = 0;
+            lastUnknownLogMs = now;
+        }
+    }
+
     // Handle successfully parsed message
     void handleParsedMessage(mavlink_message_t* msg, uint32_t currentTime,
                             ParsedPacket* tempPackets, size_t& packetCount, 

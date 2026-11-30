@@ -138,6 +138,72 @@ void test_bad_crc_counted_as_detection_error_S6_009() {
     TEST_ASSERT_EQUAL(1, stats.detectionErrors);
 }
 
+// A MAVLink 2 message our headers do not define, built the way a newer
+// autopilot would (its own CRC_EXTRA seed); channel 3 so the parser's
+// channel 0 state is untouched
+static std::vector<uint8_t> unknown_v2(uint32_t msgid, uint8_t crcExtra, uint8_t len = 12) {
+    mavlink_message_t m;
+    memset(&m, 0, sizeof(m));
+    m.msgid = msgid;
+    for (uint8_t i = 0; i < len; i++) _MAV_PAYLOAD_NON_CONST(&m)[i] = (uint8_t)(i + 1);
+    mavlink_finalize_message_chan(&m, 1, 1, MAVLINK_COMM_3, len, len, crcExtra);
+    return to_bytes(m);
+}
+
+// Unknown IDs are forwarded as received (byte-exact, wire CRC kept), as broadcast
+void test_unknown_message_forwarded_byte_exact() {
+    TEST_ASSERT_NULL(mavlink_get_msg_entry(60000));
+    parser->setRoutingEnabled(true);
+    auto u = unknown_v2(60000, 77);
+    feed(u);
+    feed(heartbeat());
+    ParseResult r = parser->parse(buf, millis());
+    TEST_ASSERT_EQUAL(2, r.count);
+    TEST_ASSERT_EQUAL(60000, r.packets[0].protocolMsgId);
+    TEST_ASSERT_EQUAL(u.size(), r.packets[0].size);
+    TEST_ASSERT_EQUAL_MEMORY(u.data(), r.packets[0].data, u.size());
+    TEST_ASSERT_EQUAL(0, r.packets[0].routing.mavlink.targetSys);
+    TEST_ASSERT_EQUAL(MAVLINK_MSG_ID_HEARTBEAT, r.packets[1].protocolMsgId);
+    r.free();
+}
+
+// Not a detection error
+void test_unknown_message_not_counted_as_error() {
+    ProtocolStats stats;
+    parser->setStats(&stats);
+    feed(unknown_v2(60000, 77));
+    feed(heartbeat());
+    Collected c = parse_all();
+    TEST_ASSERT_EQUAL(2, c.packets);
+    TEST_ASSERT_EQUAL(0, stats.detectionErrors);
+}
+
+// A known message with a bad CRC is still dropped and counted
+void test_known_message_with_bad_crc_still_dropped() {
+    ProtocolStats stats;
+    parser->setStats(&stats);
+    auto hb = heartbeat();
+    hb[hb.size() - 2] ^= 0x5A;
+    feed(hb);
+    feed(unknown_v2(60000, 77));
+    feed(heartbeat());
+    Collected c = parse_all();
+    TEST_ASSERT_EQUAL(2, c.packets);   // The unknown one and the good heartbeat
+    TEST_ASSERT_EQUAL(1, stats.detectionErrors);
+}
+
+// Unknown IDs up to 255 are not forwarded (MAVLink 1 range; keeps line noise out)
+void test_unknown_low_id_dropped() {
+    uint32_t id = 0;
+    for (uint32_t i = 1; i < 256 && !id; i++) if (!mavlink_get_msg_entry(i)) id = i;
+    TEST_ASSERT_TRUE(id > 0);
+    feed(unknown_v2(id, 77));
+    feed(heartbeat());
+    Collected c = parse_all();
+    TEST_ASSERT_EQUAL(1, c.packets);
+    TEST_ASSERT_EQUAL(MAVLINK_MSG_ID_HEARTBEAT, c.ids[0]);
+}
+
 void test_routing_targets_extracted_when_enabled() {
     parser->setRoutingEnabled(true);
     feed(command_long(1, 1));
@@ -250,5 +316,9 @@ int main() {
     RUN_TEST(test_dense_burst_of_small_frames_not_lost);
     RUN_TEST(test_cap_defers_at_frame_boundary_S6_003);
     RUN_TEST(test_real_ardupilot_stream_byte_exact);
+    RUN_TEST(test_unknown_message_forwarded_byte_exact);
+    RUN_TEST(test_unknown_message_not_counted_as_error);
+    RUN_TEST(test_known_message_with_bad_crc_still_dropped);
+    RUN_TEST(test_unknown_low_id_dropped);
     return UNITY_END();
 }
