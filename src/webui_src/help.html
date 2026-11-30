@@ -410,6 +410,7 @@
                     <tr><td>Forgot WiFi password</td><td>Hold BOOT 5s to reset (S3 only). MiniKit: use Factory Reset in web UI</td></tr>
                     <tr><td>Frequent crashes</td><td>Check Crash History on main page for patterns</td></tr>
                     <tr><td>Mission Planner reset loops</td><td>Enable "Disable RTS resets on ESP32 SerialUSB" in Mission Planner connection settings. ESP32-S3's native USB outputs bootloader messages that can confuse some applications.</td></tr>
+                    <tr><td>Bridge stops after closing a terminal (no WiFi, COM port still there)</td><td>The DTR/RTS lines reset the chip into the bootloader (USB hardware, not firmware). Press RESET or power-cycle, and turn off DTR/RTS in the terminal program (RealTerm: Pins tab, clear DTR and RTS before closing)</td></tr>
                 </table>
             </div>
         </div>

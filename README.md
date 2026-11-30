@@ -593,18 +593,20 @@ Each board has multiple build variants:
 ## Application Compatibility Notes
 
 ### USB Reset Behavior
-The ESP32-S3's native USB implementation outputs bootloader messages when DTR/RTS lines are toggled. This can cause issues with some applications that interpret these messages as data.
+The ESP32-S3's native USB port resets the chip when the DTR/RTS lines are toggled — this is how flashing tools enter the bootloader without buttons. It is built into the chip's USB hardware and cannot be turned off in firmware. A terminal program that changes DTR/RTS while opening or **closing** the port can therefore restart the bridge, or put it into the ROM bootloader. MiniKit behaves the same through the auto-reset circuit of its USB-serial chip.
 
 **Common symptoms:**
 - Connection resets repeatedly
 - Application fails to establish stable connection
-- Unexpected data appears in terminal
+- Unexpected data (bootloader messages) appears in terminal
+- **The bridge stops completely after the port is closed**: no WiFi, no web interface, no data, while the COM port is still there. The chip is waiting in the bootloader; press RESET (or power-cycle) to start the firmware again, and stop the application from driving DTR/RTS
 
 **Known affected applications and solutions:**
 - **Mission Planner**: Enable "Disable RTS resets on ESP32 SerialUSB" in connection settings
 - **QGroundControl**: Usually works without modification
 - **Arduino IDE**: May require manual reset timing during upload
 - **PuTTY/Terminal programs**: Disable "DTR/RTS flow control" in serial settings
+- **RealTerm**: on the Pins tab clear DTR and RTS before closing the port
 - **ModbusPoll and similar**: Turn off hardware handshaking
 
 **General fix:** Look for options to disable DTR/RTS control, hardware flow control, or "serial handshaking" in your application's connection settings.
