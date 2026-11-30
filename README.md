@@ -430,6 +430,12 @@ When Device 4 is enabled, additional settings appear:
 - **Auto Broadcast**: Automatically discover UDP targets on network (Client mode + UDP TX only)
 - **Network Log Level**: Only visible when Device 4 is active
 
+**Nothing arrives on a Windows PC** while the Device 4 TX counter in the web interface grows: the Windows firewall drops incoming UDP, also on a "Private" network, unless the program or port is allowed (Mission Planner usually asks on first start, `nc`/`ncat` and scripts do not). Allow the ports instead of turning the firewall off — in PowerShell as administrator:
+```powershell
+New-NetFirewallRule -DisplayName "ESP-Bridge UDP" -Direction Inbound -Protocol UDP -LocalPort 14550,14560 -Profile Private -Action Allow
+```
+Also check that the target IP is the PC's address in the bridge's network (`ipconfig`), and that the listener does not run inside WSL2 (it sits behind its own NAT).
+
 ## SBUS Protocol Support
 
 SBUS is a digital RC protocol used by FrSky, Futaba, and compatible receivers. Standard configuration: 100000 baud, 8E2, inverted signal.
