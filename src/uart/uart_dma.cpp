@@ -3,6 +3,19 @@
 #include "defines.h"  // For RTS_PIN, CTS_PIN
 #include "config.h"   // For conversion functions
 #include <cstring>
+#include "esp_heap_caps.h"
+
+// The application ring and the event task's read buffer are touched only by
+// tasks (no ISR, no DMA - the UART driver keeps its own internal buffers), so
+// they go to PSRAM where there is one, keeping internal RAM for WiFi/BLE;
+// boards without PSRAM get internal RAM as before
+static uint8_t* allocCpuBuffer(size_t size) {
+    void* p = heap_caps_malloc(size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (!p) {
+        p = heap_caps_malloc(size, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+    }
+    return static_cast<uint8_t*>(p);
+}
 
 // Constructor with DMA configuration
 UartDMA::UartDMA(uart_port_t uart, const DmaConfig& cfg)
@@ -31,9 +44,9 @@ UartDMA::UartDMA(uart_port_t uart, const DmaConfig& cfg)
     initialized = false;
     
     // Allocate ring buffer with configured size
-    rx_ring_buf = static_cast<uint8_t*>(heap_caps_malloc(RING_BUF_SIZE, MALLOC_CAP_DMA));
+    rx_ring_buf = allocCpuBuffer(RING_BUF_SIZE);
     if (!rx_ring_buf) {
-        log_msg(LOG_ERROR, "Failed to allocate DMA ring buffer of size %d", RING_BUF_SIZE);
+        log_msg(LOG_ERROR, "Failed to allocate UART ring buffer of size %d", RING_BUF_SIZE);
         return;  // Critical error - cannot continue without buffer
     }
     
@@ -205,10 +218,10 @@ void UartDMA::begin(uint32_t baudrate, int8_t rxPin, int8_t txPin) {
 void UartDMA::uartEventTask(void* pvParameters) {
     UartDMA* uart = static_cast<UartDMA*>(pvParameters);
     uart_event_t event;
-    uint8_t* dtmp = static_cast<uint8_t*>(heap_caps_malloc(uart->DMA_RX_BUF_SIZE, MALLOC_CAP_DMA));
-    
+    uint8_t* dtmp = allocCpuBuffer(uart->DMA_RX_BUF_SIZE);
+
     if (!dtmp) {
-        log_msg(LOG_ERROR, "Failed to allocate DMA event buffer");
+        log_msg(LOG_ERROR, "Failed to allocate UART event buffer");
         uart->event_task_handle = nullptr;  // end() must not delete a task that is gone
         vTaskDelete(nullptr);
         return;
