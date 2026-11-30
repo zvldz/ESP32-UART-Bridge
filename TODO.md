@@ -402,6 +402,12 @@ terminal socket, polling, crash log). Tier 3 not started.
     2. A dedicated user pin-override file (e.g. `pins_local.h` / an ini fragment) that is gitignored and included if present — convenient to edit, lives outside the tracked source, still resolved at compile time.
     3. A `cyd` (or generic) board env in `platformio.ini` — treats a custom board as a new env, consistent with the existing "board = compile-time" model.
   - Reference: fork commit `e007dc525` (the whole diff vs our main is +4 lines in `config.h`).
+  - **Second data point: single-core boards** — fork `0xD34D` (commit `576bcbb`, on v2.19.0) added XIAO ESP32-C6 (single-core RISC-V, 160 MHz, no USB OTG): removed our multi-core `#error`, pinned every task to core 0, disabled Device 2 UART / Device 3 / USB Host / brownout tweak, RISC-V crash fields (`mcause`/`mtval`, no backtrace). Worked for the author with light use (web terminal); under load the WiFi/web tasks preempt the bridge on one core - never tested
+  - **Direction (user, 2026-11-30): no official support, but buildable "at your own risk" without editing code.** One mechanism for custom pins and unsupported chips:
+    - `[platformio] extra_configs = platformio_local*.ini` (glob: no file, nothing loaded) + gitignore it; a user adds their own env there (board, `-D UART1_TX_PIN=...`, LED/button pins) - nothing in the tracked source changes, a project update never overwrites it
+    - pin `#define`s `#ifndef`-guarded (option 1 above) so `-D` wins
+    - the multi-core `#error` stays, but is skipped with an explicit `-D ALLOW_UNSUPPORTED_BOARD` (so nobody builds for a single-core chip by accident); core numbers in `defines.h` fall back to 0 under `CONFIG_FREERTOS_UNICORE`
+    - README: a short "Unsupported boards" note with an example env and the limits (no CI builds, no web flasher images, no testing; single core = lower throughput)
 
 #### Memory Optimization (MiniKit) 🔵 LOW PRIORITY
 
