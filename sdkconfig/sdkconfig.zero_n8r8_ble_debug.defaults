@@ -31,6 +31,11 @@ CONFIG_USB_HOST_SET_ADDR_RECOVERY_MS=100
 # PSRAM (N8R8: 8MB OPI/Octal)
 CONFIG_SPIRAM=y
 CONFIG_SPIRAM_USE_MALLOC=y
+# BLE leaves little internal RAM on IDF 6: plain malloc() above 4 KB (web server,
+# JSON documents, library queues) goes to PSRAM. Allocations that ask for
+# internal/DMA memory explicitly (UART DMA, fast bridge buffers, WiFi/BT drivers,
+# task stacks) are not affected
+CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=4096
 CONFIG_SPIRAM_ALLOW_STACK_EXTERNAL_MEMORY=y
 CONFIG_SPIRAM_MODE_OCT=y
 CONFIG_SPIRAM_SPEED_80M=y
