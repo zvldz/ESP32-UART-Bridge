@@ -23,7 +23,10 @@ private:
     uint8_t targetCount = 0;
 
     // Batch buffer constants
-    static constexpr size_t MTU_SIZE = 1400;
+    // Datagram payload cap for batching: 1200 B is the safe size for UDP under
+    // any tunnel (WireGuard, OpenVPN, IPSec, PPPoE; RFC 8085). Larger datagrams
+    // fragment there, and one lost fragment drops every frame batched into it
+    static constexpr size_t MTU_SIZE = 1200;
     static constexpr size_t MAX_BATCH_PACKETS = 10;
 
     // Atomic packet batch state (for packets with keepWhole=true)
