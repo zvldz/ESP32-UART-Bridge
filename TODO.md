@@ -19,13 +19,13 @@
   - Done in code: `espressif/usb` managed component for the S3 envs (`custom_component_add`), `usb_config_desc_t` without `val[]`, Arduino 4.0 BT memory hooks `bleInUse()` / `btClassicInUse()`, `esp_bt_gap_set_device_name()`, `MODLOG_1` NimBLE workaround dropped. Needs PlatformIO Core >= 6.2.0; on Windows run pio from cmd/PowerShell (the IDF tools installer refuses MSys/Git Bash). The Arduino BLE library stays out without patching the PlatformIO package; no `esp-modbus`, no IPv6
   - Sizes (1920 KB slot): zero 72.5 %, zero_ble 83.3 %, xiao 69.9 %, minikit_bt 77.2 %, minikit_ble 81.6 % (+34..78 KB vs 3.3.5)
   - [ ] **Hardware checks for the platform step** (first in the hardware pass): MiniKit BLE NUS pairing + RX/TX (the BTDM regression that caused the old 3.3.5 pin); MiniKit BT SPP start + free heap (the unused BLE half of the controller memory is now released); S3 BLE; USB Host on the new component (connect, data both ways, re-plug, pipe recovery); WiFi AP/STA, web UI and WebSocket terminal under load (ESPAsyncWebServer 3.12 WS rework), several clients, web OTA, config import; LED patterns (FastLED 3.10.10)
-  - [ ] **Revisit flash-size trade-offs** now that the slots are 1920 KB: `-Os` on `minikit_bt_production` (back to -O2 after a CPU/size measurement), `SBUS_MAVLINK_SUPPORT` (a feature decision, measure its cost), debug envs fit again (2026-11-30: zero_ble_debug 91.5 %, minikit_bt_debug 93.3 % - the margin is only 130-170 KB)
-  - [ ] Arduino 4.0 pulls new managed components `espressif/dm9051`, `ksz8851snl`, `w5500` (Ethernet PHY): candidates for `custom_component_remove` like `lan867x` (check that nothing links them)
+  - [ ] **Revisit flash-size trade-offs** now that the slots are 1920 KB: `-Os` on `minikit_bt_production` - DONE, back to -O2 (`ca1be21`, 86.1 %; check BT SPP throughput/CPU on hardware), `SBUS_MAVLINK_SUPPORT` (a feature decision, measure its cost), debug envs fit again (2026-11-30: zero_ble_debug 91.5 %, minikit_bt_debug 93.3 % - the margin is only 130-170 KB)
+  - [x] Arduino 4.0 Ethernet components `dm9051`, `ksz8851snl`, `w5500` added to `custom_component_remove` (`3e63d6b`; nothing was linked)
   - [ ] "Known Issues & Warnings": drop the 3.3.5-pin BLE note once MiniKit BLE passes on hardware
 
 #### Network Improvements
 
-- [ ] **UDP batching MTU: default 1400 → 1200 (safe under any tunnel)** 🟡 MEDIUM-HIGH
+- [x] **UDP batching MTU: default 1400 → 1200 (safe under any tunnel)** — DONE in 2.30.0-alpha1 (`dc09b4f`; the UI knob stays TBD)
   - `udp_sender.h::MTU_SIZE` is `constexpr 1400` — chosen for max efficiency on direct LAN (MTU 1500 − IP20 − UDP8 = 1472 payload cap, 1400 leaves a ~72 byte cushion). Works everywhere as long as the path is LAN or WiFi direct
   - **Breaks** the moment ESP sits inside any tunnel:
     - WireGuard: outer 1500 − WG header ~60 = 1420 inner MTU. Our 1400 payload + our own UDP+IP 28 = 1428 IP packet → on the boundary, fragmentation risk. WG frequently configured with `MTU 1280` for IPv6 safety — there our 1400 fragments immediately
@@ -257,7 +257,7 @@ terminal socket, polling, crash log). Tier 3 not started.
 - [ ] **Ports from external PR #4** (author visilya, credit when porting): NMEA parser + TCP output (needs the
   lifecycle rework noted in the review), UART command presets for Device 1 + after-connect auto-send (POST only,
   locking, empty defaults), USB Serial/JTAG kept alive across boot on S3 (COM port no longer drops), LED R/G swap
-  - [ ] **BLE advertising interval 20-40 ms -> 100-150 ms** (`bluetooth_ble.cpp` ble_advertise): the author saw
+  - [x] **BLE advertising interval 20-40 ms -> 100-150 ms** - DONE (`5280f36`) (`bluetooth_ble.cpp` ble_advertise): the author saw
     WiFi starved on the shared radio while advertising (AP-mode frames > ~1000 B dropped, web UI timeouts).
     Advertising runs only while no BLE client is connected; cost = slightly slower discovery. Take it, own commit
   - [ ] **Coex `ESP_COEX_PREFER_WIFI`** (`esp_coex_preference_set` after BLE init, default is BALANCE): same

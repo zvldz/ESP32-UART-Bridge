@@ -1,8 +1,8 @@
 # CHANGELOG
 
-## v2.30.0 (unreleased)
+## v2.30.0-alpha1
 
-> **Not released yet.** This version is on the `audit` branch and has not passed the hardware test yet; builds, host unit tests and Wokwi simulation pass.
+> **Pre-release for testing.** Built from the `audit` branch; it has not passed the hardware test yet (builds, host unit tests and Wokwi simulation pass). Please report what works and what does not.
 
 Code-audit release: a staged review of the whole firmware and web UI (build, config, buffers, task setup, data path, transports, parsers, diagnostics, web interface) followed by an independent review of the fixes themselves. It also moves to a new platform (pioarduino 61.04.00 / Arduino core 4.0.0 / ESP-IDF 6.1.1) and a new flash layout on 4 MB boards.
 
@@ -50,6 +50,9 @@ Code-audit release: a staged review of the whole firmware and web UI (build, con
 - **CRSF**: ATT scale and sign fixed; BARO_ALTITUDE decoded by payload length (3-byte vario packing used by Betaflight/ArduPilot, metre-resolution altitude), so the ALT line appears; Device 1 RX bytes no longer counted twice
 - **SBUS**: S.BUS2 slot footer 0x34 accepted; one set of flag masks (CH17/CH18/frame lost/failsafe) for all SBUS code; the web RC monitor shows only the frames the router actually sent out
 - **RAW**: the emergency flush timeout is 15 ms (it was 15 s)
+- **MAVLink messages newer than the firmware** are forwarded instead of dropped: a MAVLink 2 message whose ID the bridge does not know (its CRC cannot be checked here) goes out unchanged as broadcast and the receiver checks it, as mavlink-router does. Damaged known messages are still dropped. The message headers are regenerated (MAVLink definitions of 2026-11-28): 7 new messages known, e.g. RADIO_RC_CHANNELS, AIRSPEED, RELAY_STATUS, PARAM_ERROR
+- **UDP**: batched datagrams are at most 1200 bytes (was 1400), so they are not fragmented under a VPN or tunnel (WireGuard, OpenVPN, IPSec, PPPoE), where one lost fragment dropped every frame in the datagram
+- **BLE advertising** every 100-150 ms (was 20-40 ms) while no client is connected: fast advertising took radio time from WiFi (large frames lost in AP mode, web UI timeouts). From PR #4
 - **Protocol statistics**: real average packet/chunk size (RAW showed the last chunk), no overflow after long uptimes; shared RAW/MAVLink cards are labelled "Summary"
 
 ### Web Interface
@@ -70,7 +73,8 @@ Code-audit release: a staged review of the whole firmware and web UI (build, con
 ### Platform and libraries
 - **pioarduino 61.04.00 = Arduino core 4.0.0 / ESP-IDF 6.1.1** (was 55.03.35 / 3.3.5 / 5.5.1). USB Host now comes from the `espressif/usb` component; Bluetooth memory is kept through the new `bleInUse()` / `btClassicInUse()` hooks (without them the core frees the controller memory at boot); the Classic BT name uses the new GAP API. MiniKit BT now releases the unused BLE half of the controller memory. The NimBLE `MODLOG_1` build workaround is gone. Building needs PlatformIO Core 6.2.0 or newer. Thanks to visilya: the IDF 6 / core 4.0 notes in [PR #4](https://github.com/zvldz/ESP32-UART-Bridge/pull/4) mapped out most of the migration
 - **Libraries**: ESPAsyncWebServer 3.12.1 (reworked WebSocket layer: torn frames, use-after-free on abort/close, long fragmented messages) with AsyncTCP 3.6.1, FastLED 3.10.10, TaskScheduler 4.1.1; web UI on Alpine.js 3.17.5. ArduinoOTA is no longer linked by accident (-7 KB flash, -1.8 KB RAM)
-- **Flash use** of the production builds in the new 1920 KB slot: 70-83 %
+- **MiniKit BT** is built with -O2 again like every other build (-Os was only there to fit the old slot); the Ethernet drivers Arduino 4.0 pulls in are no longer compiled
+- **Flash use** of the production builds in the new 1920 KB slot: 70-86 %; the debug builds fit again, and the BLE debug builds now include heap debugging like the others
 
 ### Build
 - **Smaller firmware**: unused framework components are removed and only the reachable Arduino libraries are compiled (-19…22 KB on production builds, faster clean builds); embedded web files use zopfli (-5.8 KB)
@@ -79,7 +83,7 @@ Code-audit release: a staged review of the whole firmware and web UI (build, con
 - **README badge** shows stable releases only
 
 ### Testing
-- **Host unit tests** (`pio test -e native`): 25 suites, 193 tests - buffers, memory pool, pipeline flows, packet/UDP/USB/BLE senders, SPP TX gate, UART1 TX service, SBUS router and parser, CRSF and MAVLink parsers (incl. replayed ArduPilot SITL telemetry), RAW parser, MAVLink router, rate limiter, config clamps and JSON fields, WiFi network selection, quick reset, crash log, USB Host pipe recovery, log output, config save/load round trip
+- **Host unit tests** (`pio test -e native`): 25 suites, 197 tests - buffers, memory pool, pipeline flows, packet/UDP/USB/BLE senders, SPP TX gate, UART1 TX service, SBUS router and parser, CRSF and MAVLink parsers (incl. replayed ArduPilot SITL telemetry), RAW parser, MAVLink router, rate limiter, config clamps and JSON fields, WiFi network selection, quick reset, crash log, USB Host pipe recovery, log output, config save/load round trip
 - **Web UI tests** (`node --test test/webui/*.test.js`): the store logic of app.js in Node with stub Alpine/DOM/fetch, plus a field contract between the UI and the backend for /save, /api/config and /api/status
 - **Wokwi simulation** (`python test/wokwi/run_all.py`, MiniKit): boot with web server, UART loopback, CRSF injection, SBUS input and failover with a custom SBUS generator chip
 
