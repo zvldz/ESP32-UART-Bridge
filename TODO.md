@@ -453,6 +453,12 @@ terminal socket, polling, crash log). Tier 3 not started.
   - [ ] VTX control via MSP-over-CRSF (Phase 5, requires bidirectional wiring)
   - Alternative: direct VTX protocols (SmartAudio by TBS, IRC Tramp by ImmersionRC) — low priority
   - **Reference**: [ExpressLRS crsf_protocol.h](https://github.com/ExpressLRS/ExpressLRS/blob/master/src/lib/CrsfProtocol/crsf_protocol.h), [CRSF wiki](https://github.com/crsf-wg/crsf/wiki), [TBS spec](https://github.com/tbs-fpv/tbs-crsf-spec)
+- [ ] **MAVLink 2.1: 32-bit system IDs (SYSID32 / TARGET32)** 🔵 LOW - FUTURE, on demand
+  - What: header extensions for more than 255 vehicles in one network (drone light shows; a 32-bit ID can be the vehicle's IPv4 address). RFC: mavlink/rfcs#20 (Tridgell, 2022). pymavlink generator since 2026-09-27 (`312df8c5`, mavlink/mavlink#2622), ArduPilot master since 2026-10-04 (ArduPilot#33734), PRs for MAVProxy / Mission Planner / QGC, PX4 mentions it
+  - Backward compatible: the flags are set only when an ID is > 255, so normal networks send plain MAVLink 2 and the bridge is unaffected. A SYSID32 frame is dropped in MAVLink mode (unknown incompat flags; forwarding of unknown message IDs does not help, the header itself is not understood); RAW mode passes it
+  - Our headers are generated with pymavlink v2.4.50 (2026-09-24), the last release before SYSID32, on purpose: newer generators widen `mavlink_message_t.sysid` to 32 bits
+  - To support it: regenerate with a newer pymavlink; widen sysid in our code (`routing.mavlink.sysId`, MAVLink router tables, the parser's `lastSeq[256]` diagnostics indexed by sysid); take the wide target from TARGET32. Do it when ArduPilot ships it in a stable release and GCS support settles
+
 - [ ] **MSP Protocol** (Betaflight/iNav) 🟡 MEDIUM PRIORITY
   - MSPv1 (`$M`) + MSPv2 (`$X`) frame parsing, CRC validation
   - Passive telemetry extraction from FC responses (no polling needed when GCS is connected)
