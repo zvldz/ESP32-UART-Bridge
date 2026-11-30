@@ -194,8 +194,12 @@ static void ble_advertise(void) {
     memset(&adv_params, 0, sizeof(adv_params));
     adv_params.conn_mode = BLE_GAP_CONN_MODE_UND;  // Undirected connectable
     adv_params.disc_mode = BLE_GAP_DISC_MODE_GEN;  // General discoverable
-    adv_params.itvl_min = 0x20;  // 20ms
-    adv_params.itvl_max = 0x40;  // 40ms
+    // Units of 0.625 ms. WiFi and BLE share one radio: advertising every
+    // 20-40 ms starved WiFi (large frames dropped in AP mode, web UI timeouts).
+    // Advertising runs only while no client is connected; 100-150 ms keeps
+    // discovery quick
+    adv_params.itvl_min = 0xA0;  // 100ms
+    adv_params.itvl_max = 0xF0;  // 150ms
 
     rc = ble_gap_adv_start(BLE_OWN_ADDR_PUBLIC, NULL, BLE_HS_FOREVER,
                            &adv_params, ble_gap_event_handler, NULL);
