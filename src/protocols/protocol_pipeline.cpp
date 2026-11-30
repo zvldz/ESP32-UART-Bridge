@@ -809,7 +809,17 @@ void ProtocolPipeline::processTelemetryFlow() {
 
                 // Log if we hit limits (for debugging)
                 if (iterations >= MAX_ITERATIONS) {
-                    log_msg(LOG_WARNING, "Telemetry processing hit iteration limit (%zu)", iterations);
+                    // Normal under bursts (log or parameter download): logged at
+                    // most once per 5 s with a count, not on every pass
+                    static uint32_t lastIterLimitLog = 0;
+                    static uint32_t iterLimitHits = 0;
+                    iterLimitHits++;
+                    if (millis() - lastIterLimitLog >= 5000) {
+                        log_msg(LOG_WARNING, "Telemetry processing hit iteration limit (%zu), %u times in last 5s",
+                                iterations, (unsigned)iterLimitHits);
+                        iterLimitHits = 0;
+                        lastIterLimitLog = millis();
+                    }
                 } else if ((millis() - startTime) >= MAX_TIME_MS) {
                     log_msg(LOG_DEBUG, "Telemetry processing hit time limit after %zu iterations", iterations);
                 }
