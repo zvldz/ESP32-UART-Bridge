@@ -196,10 +196,7 @@ def process_html_files(source, target, env):
         # Alpine application (main entry point)
         "app.js",
         # Utility modules
-        "utils.js",
-        "form-utils.js",
-        # TODO: Migrate crash-log.js to Alpine templates
-        "crash-log.js"
+        "utils.js"
     ]
     
     # Check if regeneration needed
