@@ -132,7 +132,9 @@ void setup() {
     // NOW initialize logging
     logging_init();
 
-    log_msg(LOG_INFO, "%s v%s starting", config.device_name.c_str(), config.device_version.c_str());
+    // Build time tells apart two images with the same version string
+    log_msg(LOG_INFO, "%s v%s starting (built %s %s)", config.device_name.c_str(),
+            config.device_version.c_str(), __DATE__, __TIME__);
 
     // Initialize filesystem
     log_msg(LOG_INFO, "Initializing LittleFS...");
