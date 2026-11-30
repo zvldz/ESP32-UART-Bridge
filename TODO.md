@@ -19,7 +19,7 @@
   - Done in code: `espressif/usb` managed component for the S3 envs (`custom_component_add`), `usb_config_desc_t` without `val[]`, Arduino 4.0 BT memory hooks `bleInUse()` / `btClassicInUse()`, `esp_bt_gap_set_device_name()`, `MODLOG_1` NimBLE workaround dropped. Needs PlatformIO Core >= 6.2.0; on Windows run pio from cmd/PowerShell (the IDF tools installer refuses MSys/Git Bash). The Arduino BLE library stays out without patching the PlatformIO package; no `esp-modbus`, no IPv6
   - Sizes (1920 KB slot): zero 72.5 %, zero_ble 83.3 %, xiao 69.9 %, minikit_bt 77.2 %, minikit_ble 81.6 % (+34..78 KB vs 3.3.5)
   - [ ] **Hardware checks for the platform step** (first in the hardware pass): MiniKit BLE NUS pairing + RX/TX (the BTDM regression that caused the old 3.3.5 pin); MiniKit BT SPP start + free heap (the unused BLE half of the controller memory is now released); S3 BLE; USB Host on the new component (connect, data both ways, re-plug, pipe recovery); WiFi AP/STA, web UI and WebSocket terminal under load (ESPAsyncWebServer 3.12 WS rework), several clients, web OTA, config import; LED patterns (FastLED 3.10.10)
-  - [ ] **Revisit flash-size trade-offs** now that the slots are 1920 KB: `-Os` on `minikit_bt_production` (back to -O2 after a CPU/size measurement), `SBUS_MAVLINK_SUPPORT` (a feature decision, measure its cost), debug envs should fit again - build them and close the audit OPEN LIMITATION
+  - [ ] **Revisit flash-size trade-offs** now that the slots are 1920 KB: `-Os` on `minikit_bt_production` (back to -O2 after a CPU/size measurement), `SBUS_MAVLINK_SUPPORT` (a feature decision, measure its cost), debug envs fit again (2026-11-30: zero_ble_debug 91.5 %, minikit_bt_debug 93.3 % - the margin is only 130-170 KB)
   - [ ] Arduino 4.0 pulls new managed components `espressif/dm9051`, `ksz8851snl`, `w5500` (Ethernet PHY): candidates for `custom_component_remove` like `lan867x` (check that nothing links them)
   - [ ] "Known Issues & Warnings": drop the 3.3.5-pin BLE note once MiniKit BLE passes on hardware
 
@@ -480,31 +480,7 @@ terminal socket, polling, crash log). Tier 3 not started.
 
 ## Known Issues & Warnings
 
-ℹ️ **Debug builds `zero_ble_debug` and `minikit_bt_debug` do not fit the 4MB app slot**
-- App slots in `partitions_custom_4mb.csv` are 0x190000 = 1,638,400 B (1600 KiB). Measured: `zero_ble_debug` 103.1% of the slot (2026-11-29; link ok, image does not fit), `minikit_bt_debug` 109.1% (~1.79 MB, 2026-10). All production builds fit (worst: `zero_ble_production` 94.9%). Release builds are not affected (CI builds only `*_production`).
-- On the 8MB Zero no issue: slots in `partitions_custom_8mb.csv` are 2 MB.
-- Decision so far: accept the limitation, debug builds are dev-only. Not a size problem of our code: debug adds IDF debug machinery (logging, asserts, stack checks), see audit notes.
-
-**Option: re-layout the 4MB partition table (no LittleFS shrink needed)**
-- Observation: the current table ends at 0x3A0000 (spiffs 0x340000 + 0x60000) but the flash is 4MB = 0x400000, so **384 KB at the end of flash is unused**. (The earlier idea of shrinking LittleFS 384→192 KB and coredump 64→32 KB is therefore not needed.)
-- Proposed table (nvs/otadata unchanged, slots +192 KB each, LittleFS size unchanged):
-  ```
-  nvs,      data, nvs,      0x9000,   0x5000
-  otadata,  data, ota,      0xe000,   0x2000
-  app0,     app,  ota_0,    0x10000,  0x1C0000   # 1.75 MB (was 0x190000)
-  app1,     app,  ota_1,    0x1D0000, 0x1C0000
-  coredump, data, coredump, 0x390000, 0x10000    # moved (was 0x330000)
-  spiffs,   data, spiffs,   0x3A0000, 0x60000    # moved (was 0x340000), same 384 KB
-  ```
-  Slot = 1,835,008 B: `zero_ble_debug` (~1.68 MB) and `minikit_bt_debug` (~1.79 MB, ~47 KB margin) would both fit.
-- Compatibility: the partition table is written only by a USB/esptool/web-flasher flash, never by OTA. Firmware does not hard-code offsets (LittleFS is opened by label, no 0x340000/0x330000 anywhere in the repo), so new firmware runs on both old and new tables. Devices updated by OTA keep the old table and keep their config; production images still fit the old 1600 KiB slot.
-- Cost (the "breaking" part): a full USB/web-flasher write of the new table moves `spiffs` and `coredump`, so `config.json` and crash logs on that device are lost (NVS offset is unchanged: Preferences and the quick-reset counter survive). Mitigation: export the config in the web UI before reflashing, import afterwards. Only affects people who reflash fully; nobody needs the new table unless they run a debug build or the firmware outgrows 1600 KiB.
-- To check before doing it: how the web flasher (`docs/`) writes the partition table / whether it erases the whole chip; intent of the unused tail (history only says "partition refactoring for OTA"); whether the release zip must ship a different partitions bin for 4MB boards. Best done as part of release preparation after the audit stages, not before.
-- Alternative if the table stays untouched: single-slot debug partition table (no OTA) for dev builds only.
-
-
-
-⚠️ **pioarduino pinned to 3.3.5 (ESP-IDF 5.5.1)** — BLE regression on MiniKit at 3.3.6+
+⚠️ **MiniKit BLE on a new platform: check on hardware** — 2.30 moved from the 3.3.5 pin to pioarduino 61.04.00 (ESP-IDF 6.1.1); drop this note once MiniKit BLE pairing + data pass. The history of the pin:
 - pioarduino 3.3.6+ (ESP-IDF 5.5.2) breaks BLE on MiniKit (ESP32 WROOM): pairing succeeds but NUS characteristics inaccessible, no data transfer
 - ESP32-S3 boards not affected — only WROOM BTDM controller
 - Suspected causes (ESP-IDF 5.5.2 changelog): BTDM scheduling priority changes, NimBLE handle duplication fix, HCI status fix
