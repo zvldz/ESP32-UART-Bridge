@@ -54,6 +54,7 @@ Code-audit release: a staged review of the whole firmware and web UI (build, con
 - **RAW**: the emergency flush timeout is 15 ms (it was 15 s)
 - **MAVLink messages newer than the firmware** are forwarded instead of dropped: a MAVLink 2 message whose ID the bridge does not know (its CRC cannot be checked here) goes out unchanged as broadcast and the receiver checks it, as mavlink-router does. Damaged known messages are still dropped. The message headers are regenerated (MAVLink definitions of 2026-11-28): 7 new messages known, e.g. RADIO_RC_CHANNELS, AIRSPEED, RELAY_STATUS, PARAM_ERROR
 - **UDP**: batched datagrams are at most 1200 bytes (was 1400), so they are not fragmented under a VPN or tunnel (WireGuard, OpenVPN, IPSec, PPPoE), where one lost fragment dropped every frame in the datagram
+- **UDP send queue holds a burst**: the bridge hands a whole UART chunk to the senders at once, and the UDP queue (20 packets) overflowed during a MAVLink parameter download - about 45 PARAM_VALUE dropped per download, which the ground station had to request again. It now holds 128 packets / 16 KB, as USB does
 - **BLE advertising** every 100-150 ms (was 20-40 ms) while no client is connected: fast advertising took radio time from WiFi (large frames lost in AP mode, web UI timeouts). From [PR #4](https://github.com/zvldz/ESP32-UART-Bridge/pull/4) by @visilya
 - **Protocol statistics**: real average packet/chunk size (RAW showed the last chunk), no overflow after long uptimes; shared RAW/MAVLink cards are labelled "Summary"
 
