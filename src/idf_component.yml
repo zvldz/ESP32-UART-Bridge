@@ -1,0 +1,10 @@
+## Managed ESP-IDF components for ESP32-UART-Bridge
+## The ESP-IDF component manager resolves these together with the Arduino core's
+## own idf_component.yml (which pulls its bundled-library deps).
+## src/ directly uses: mdns (wifi_manager.cpp), esp-modbus (planned Modbus feature),
+## usb (IDF 6 moved the USB Host stack out of core -> espressif/usb; src/usb/*).
+dependencies:
+  espressif/mdns: "^1"
+  espressif/esp-modbus: "^2.1"
+  espressif/usb: ">=1.0.0-rc0"
+  idf: ">=5.0"

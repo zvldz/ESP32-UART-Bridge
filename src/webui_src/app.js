@@ -13,12 +13,12 @@ const DEFAULT_OUT_RATE = '50';
 // Fields tracked for dirty checking (used in isDirty and _takeSnapshot)
 const TRACKED_FIELDS = [
     'device1Role', 'device2Role', 'device3Role', 'device4Role', 'device5Role',
-    'baudrate', 'databits', 'parity', 'stopbits', 'flowcontrol', 'uart1InvertRx',
+    'baudrate', 'databits', 'parity', 'stopbits', 'flowcontrol', 'uart1InvertRx', 'ledSwapRG',
     'wifiMode', 'ssid', 'password', 'wifiApMode', 'wifiTxPower', 'wifiApChannel', 'mdnsHostname',
     'wifiNetwork0Ssid', 'wifiNetwork0Pass', 'wifiNetwork1Ssid', 'wifiNetwork1Pass',
     'wifiNetwork2Ssid', 'wifiNetwork2Pass', 'wifiNetwork3Ssid', 'wifiNetwork3Pass',
     'wifiNetwork4Ssid', 'wifiNetwork4Pass',
-    'protocolOptimization', 'mavlinkRouting', 'sbusTimingKeeper',
+    'protocolOptimization', 'mavlinkRouting', 'nmeaUsbInputFilter', 'sbusTimingKeeper',
     'device4TargetIP', 'device4TargetPort', 'device4SbusFormat',
     'device4AutoBroadcast', 'device4UdpTimeout', 'udpBatching',
     'device2OutRate', 'device3OutRate', 'device4OutRate', 'btSendRate', 'crsfFilter',
@@ -73,6 +73,8 @@ document.addEventListener('alpine:init', () => {
         stopbits: '1',
         flowcontrol: false,  // Boolean for checkbox
         uart1InvertRx: false, // Hardware-invert D1 RX line (D1_UART1 role only)
+        ledSwapRG: false,     // RGB LED: swap red/green (GRB-wired WS2812)
+        rgbLed: false,        // Board has an RGB LED (from /api/config)
         _customBaudrate: false,  // User selected "Custom" in baudrate dropdown
 
         // WiFi config
@@ -100,6 +102,7 @@ document.addEventListener('alpine:init', () => {
         // Protocol
         protocolOptimization: '0',
         mavlinkRouting: false,
+        nmeaUsbInputFilter: true,
         terminalAnsi: false,
         sbusTimingKeeper: false,
 
@@ -247,6 +250,11 @@ document.addEventListener('alpine:init', () => {
         // Computed: show MAVLink Routing section
         get showMavlinkRouting() {
             return this.protocolOptimization === '1' && !this.isSbusActive;
+        },
+
+        // Computed: show NMEA USB input filter option (NMEA protocol + Device 2 = USB)
+        get showNmeaUsbFilter() {
+            return this.protocolOptimization === '5' && this.device2Role === '2';
         },
 
         // Computed: is Terminal protocol active
@@ -782,7 +790,8 @@ document.addEventListener('alpine:init', () => {
                 { value: '3_0', label: 'SBUS Output', disabled: noSbusIn },
                 { value: '3_1', label: 'SBUS Text Output', disabled: noSbusIn },
                 { value: '4', label: 'SBUS Input', disabled: noSbusIn },
-                { value: '5', label: 'CRSF Text Output', disabled: !crsf }
+                { value: '5', label: 'CRSF Text Output', disabled: !crsf },
+                { value: '6', label: 'NMEA TCP Server', disabled: inputMode }
             ];
         },
 
@@ -894,12 +903,15 @@ document.addEventListener('alpine:init', () => {
             }
 
             // Auto-set protocol optimization based on active mode
-            if (this.isCrsfActive && this.protocolOptimization !== '3') {
+            const isNmeaActive = (this.device4Role?.split('_')[0] === '6');
+            if (isNmeaActive && this.protocolOptimization !== '5') {
+                this.protocolOptimization = '5';
+            } else if (this.isCrsfActive && this.protocolOptimization !== '3') {
                 this.protocolOptimization = '3';
             } else if (this.isSbusActive && this.protocolOptimization !== '2') {
                 this.protocolOptimization = '2';
-            } else if (!this.isSbusActive && !this.isCrsfActive &&
-                       (this.protocolOptimization === '2' || this.protocolOptimization === '3')) {
+            } else if (!this.isSbusActive && !this.isCrsfActive && !isNmeaActive &&
+                       (this.protocolOptimization === '2' || this.protocolOptimization === '3' || this.protocolOptimization === '5')) {
                 this.protocolOptimization = '0';
             }
         },
@@ -915,6 +927,7 @@ document.addEventListener('alpine:init', () => {
                 else if (baseRole === '2') this.device4TargetPort = '14560'; // Logger
                 else if (baseRole === '3') this.device4TargetPort = '14551'; // SBUS TX
                 else if (baseRole === '4') this.device4TargetPort = '14552'; // SBUS RX (listen port)
+                else if (baseRole === '6') this.device4TargetPort = '10110'; // NMEA TCP Server
             }
 
             this._checkAutoSbusIn();
@@ -964,6 +977,8 @@ document.addEventListener('alpine:init', () => {
                 this.stopbits = String(data.stopbits ?? 1);
                 this.flowcontrol = Boolean(data.flowcontrol);  // Convert 0/1 to boolean
                 this.uart1InvertRx = Boolean(data.uart1InvertRx);
+                this.ledSwapRG = Boolean(data.ledSwapRG);
+                this.rgbLed = Boolean(data.rgbLed);
 
                 // WiFi config (strings for x-model select compatibility)
                 this.wifiMode = String(data.wifiMode ?? 0);
@@ -991,6 +1006,7 @@ document.addEventListener('alpine:init', () => {
                 // Protocol (convert to string for x-model select compatibility)
                 this.protocolOptimization = String(data.protocolOptimization ?? 0);
                 this.mavlinkRouting = data.mavlinkRouting ?? false;
+                this.nmeaUsbInputFilter = data.nmeaUsbInputFilter ?? true;
                 this.sbusTimingKeeper = data.sbusTimingKeeper ?? false;
 
                 // Log levels (convert to string for x-model select compatibility)
@@ -1084,6 +1100,7 @@ document.addEventListener('alpine:init', () => {
                 stopbits: parseInt(this.stopbits),
                 flowcontrol: this.flowcontrol ? 1 : 0,  // Convert boolean to 0/1
                 uart1InvertRx: this.uart1InvertRx ? 1 : 0,
+                ledSwapRG: this.ledSwapRG ? 1 : 0,
 
                 // WiFi config
                 wifi_mode: parseInt(this.wifiMode),
@@ -1106,6 +1123,7 @@ document.addEventListener('alpine:init', () => {
                 // Protocol
                 protocol_optimization: parseInt(this.protocolOptimization),
                 mavlink_routing: this.mavlinkRouting,
+                nmea_usb_filter: this.nmeaUsbInputFilter,
                 udp_batching: this.udpBatching,
 
                 // Log levels
@@ -1161,8 +1179,8 @@ document.addEventListener('alpine:init', () => {
             // Device 4 IP validation (only for TX roles when visible and not auto broadcast)
             if (this.showDevice4Network) {
                 const baseRole = this.device4Role?.split('_')[0];
-                // TX roles need valid IP (unless auto broadcast is enabled)
-                if (baseRole !== '4' && !this.device4AutoBroadcast) {
+                // TX roles need valid IP (unless auto broadcast is enabled). NMEA TCP server (6) needs no target IP.
+                if (baseRole !== '4' && baseRole !== '6' && !this.device4AutoBroadcast) {
                     const ip = this.device4TargetIP?.trim();
                     if (!ip) {
                         return 'Target IP required';
@@ -2022,6 +2040,7 @@ document.addEventListener('alpine:init', () => {
         terminal: JSON.parse(localStorage.getItem('ui:terminal')) || false,
         firmwareUpdate: JSON.parse(localStorage.getItem('ui:firmwareUpdate')) || false,
         additionalNetworks: JSON.parse(localStorage.getItem('ui:additionalNetworks')) || false,
+        uartCmds: JSON.parse(localStorage.getItem('ui:uartCmds')) || false,
 
         // Toggle section and trigger side effects
         toggle(section) {
@@ -2042,6 +2061,8 @@ document.addEventListener('alpine:init', () => {
                     Alpine.store('rc').startPolling();
                 } else if (section === 'terminal') {
                     Alpine.store('app').termConnect();
+                } else if (section === 'uartCmds') {
+                    Alpine.store('uartcmd').load();
                 }
             } else {
                 // Side effects on close
@@ -2053,6 +2074,138 @@ document.addEventListener('alpine:init', () => {
                     Alpine.store('app').termDisconnect();
                 }
             }
+        }
+    });
+
+    // =========================================================================
+    // UART COMMANDS STORE - After-connect / Reset Bridge presets + manual send to Device 1
+    // =========================================================================
+    Alpine.store('uartcmd', {
+        loaded: false,
+        busy: false,
+        // Editable presets: text = in the editor, saved = stored on the device
+        presets: {
+            afterConnect: {
+                text: '', saved: '', url: '/afterconnect', title: 'After connect commands',
+                button: 'Send after connect commands', color: '#ff9800', rows: 4,
+                hint: 'Settings the bridged module needs after every connection.'
+            },
+            saveParams: {
+                text: '', saved: '', url: '/save_params', title: 'Save to module',
+                button: 'Save to module', color: '#4CAF50', rows: 1,
+                hint: "Writes the module's current settings to its own flash. Send only when needed."
+            },
+            resetBridge: {
+                text: '', saved: '', url: '/reset_bridge', title: 'Reset Bridge',
+                button: 'Reset Bridge', color: '#f44336', rows: 1,
+                hint: 'Restarts the bridged module.'
+            }
+        },
+        afterConnectAuto: false,
+        lastAutoSecAgo: -1,
+        sendText: '',
+        msg: '',
+        msgOk: true,
+        _msgTimer: null,
+
+        dirty(key) {
+            const p = this.presets[key];
+            return p.text !== p.saved;
+        },
+
+        showMsg(text, ok = true) {
+            this.msg = text;
+            this.msgOk = ok;
+            clearTimeout(this._msgTimer);
+            this._msgTimer = setTimeout(() => this.msg = '', 5000);
+        },
+
+        async request(url, body) {
+            const opts = body === undefined ? {} : {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(body)
+            };
+            const response = await fetch(url, opts);
+            const data = await response.json().catch(() => ({}));
+            if (!response.ok || data.status !== 'ok') {
+                throw new Error(data.message || `HTTP ${response.status}`);
+            }
+            return data;
+        },
+
+        async run(fn) {
+            this.busy = true;
+            try {
+                await fn();
+            } catch (err) {
+                this.showMsg('Error: ' + err.message, false);
+            } finally {
+                this.busy = false;
+            }
+        },
+
+        // Apply server state; with onlyKey, unsaved edits of other presets are kept
+        apply(data, onlyKey = null) {
+            for (const key of Object.keys(this.presets)) {
+                if (onlyKey && key !== onlyKey) continue;
+                this.presets[key].text = this.presets[key].saved = data[key] || '';
+            }
+        },
+
+        async load() {
+            await this.run(async () => {
+                const data = await this.request('/uart_cmds');
+                this.apply(data);
+                this.afterConnectAuto = Boolean(data.afterConnectAuto);
+                this.lastAutoSecAgo = data.afterConnectLastAutoSecAgo ?? -1;
+                if (!this.sendText) this.sendText = data.send || '';
+                this.loaded = true;
+            });
+        },
+
+        // Toggle automatic sending of After connect commands (saved immediately)
+        async setAuto(enabled) {
+            await this.run(async () => {
+                const data = await this.request('/uart_cmds', { afterConnectAuto: enabled });
+                this.afterConnectAuto = Boolean(data.afterConnectAuto);
+                this.showMsg('Automatic sending ' + (this.afterConnectAuto ? 'enabled' : 'disabled'));
+            });
+            return this.afterConnectAuto;  // caller syncs the checkbox (reverts it on error)
+        },
+
+        async save(key) {
+            await this.run(async () => {
+                const data = await this.request('/uart_cmds', { [key]: this.presets[key].text });
+                this.apply(data, key);
+                this.showMsg(this.presets[key].title + ': saved');
+            });
+        },
+
+        async restoreDefaults(key) {
+            if (!confirm('Restore default "' + this.presets[key].title + '" commands?')) return;
+            await this.run(async () => {
+                const data = await this.request('/uart_cmds', { defaults: key });
+                this.apply(data, key);
+                this.showMsg(this.presets[key].title + ': defaults restored');
+            });
+        },
+
+        async sendPreset(key) {
+            const p = this.presets[key];
+            if (!confirm('Send "' + p.title + '" to UART Bridge?\n\n' + p.saved)) return;
+            await this.run(async () => {
+                const data = await this.request(p.url, {});
+                this.showMsg(data.message || 'Sent');
+            });
+        },
+
+        async send() {
+            if (!this.sendText.trim()) return;
+            await this.run(async () => {
+                const data = await this.request('/uart_send', { data: this.sendText });
+                this.showMsg(data.message || 'Sent');
+            });
         }
     });
 

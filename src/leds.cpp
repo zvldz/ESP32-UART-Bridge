@@ -1,4 +1,5 @@
 #include "leds.h"
+#include "gnss_status.h"
 #include "logging.h"
 #include "defines.h"
 #include <Arduino.h>
@@ -9,7 +10,22 @@ static const uint8_t LED_BRIGHTNESS = 25;        // Normal brightness (10%)
 
 // FastLED configuration
 #define NUM_LEDS 1
-static CRGB leds[NUM_LEDS];
+extern Config config;
+static CRGB leds[NUM_LEDS];        // Logical colors (what the code means)
+#if !defined(LED_TYPE_SINGLE_COLOR)
+static CRGB ledsOut[NUM_LEDS];     // Sent to the LED (red/green swapped if configured)
+
+// Single output path: apply config.ledSwapRG, then show. Some WS2812 variants are
+// wired GRB, others RGB; addLeds() is fixed at RGB, so GRB boards need the swap.
+static void ledShow() {
+    for (int i = 0; i < NUM_LEDS; i++) {
+        ledsOut[i] = config.ledSwapRG ? CRGB(leds[i].g, leds[i].r, leds[i].b) : leds[i];
+    }
+    FastLED.show();
+}
+#else
+static void ledShow() { FastLED.show(); }
+#endif
 
 // Mutex for thread-safe LED access
 static SemaphoreHandle_t ledMutex = NULL;
@@ -127,7 +143,7 @@ static bool processBlinkPatternUnderMutex(BlinkType type) {
   #endif
 #else
             leds[0] = CRGB::Black;
-            FastLED.show();
+            ledShow();
 #endif
             blink.isOn = false;
 
@@ -173,7 +189,7 @@ static bool processBlinkPatternUnderMutex(BlinkType type) {
   #endif
 #else
             leds[0] = CRGB(blink.colorValue);
-            FastLED.show();
+            ledShow();
 #endif
             blink.isOn = true;
             blink.nextTime = now + blink.onTime;
@@ -279,7 +295,7 @@ static void processDataActivityUnderMutex() {
   #endif
 #else
         leds[0] = CRGB(pendingColor);
-        FastLED.show();
+        ledShow();
 #endif
         ledIsOn = true;
         ledOffTime = now + LED_DATA_FLASH_MS;
@@ -295,7 +311,7 @@ static void processDataActivityUnderMutex() {
   #endif
 #else
         leds[0] = CRGB::Black;
-        FastLED.show();
+        ledShow();
 #endif
         ledOffTime = 0;
         ledIsOn = false;
@@ -353,7 +369,7 @@ void leds_init() {
 #else
     // Zero/SuperMini: FastLED for RGB LED
     // Note: Some WS2812 variants use RGB order instead of standard GRB
-    FastLED.addLeds<WS2812B, LED_PIN1, RGB>(leds, NUM_LEDS);
+    FastLED.addLeds<WS2812B, LED_PIN1, RGB>(ledsOut, NUM_LEDS);
     FastLED.setBrightness(LED_BRIGHTNESS);
     FastLED.setMaxPowerInVoltsAndMilliamps(5, 100); // Limit power consumption
 
@@ -367,7 +383,7 @@ void leds_init() {
             if (xSemaphoreTake(ledMutex, pdMS_TO_TICKS(10)) == pdTRUE) {
                 // Use FastLED's HSV for smooth rainbow
                 leds[0] = CHSV(map(i, 0, 360, 0, 255), 255, 255);
-                FastLED.show();
+                ledShow();
                 xSemaphoreGive(ledMutex);
             }
             vTaskDelay(pdMS_TO_TICKS(5));  // ~5ms per step = ~300ms per cycle = ~1 second total
@@ -377,7 +393,7 @@ void leds_init() {
     // Turn off LED after rainbow effect
     if (xSemaphoreTake(ledMutex, pdMS_TO_TICKS(10)) == pdTRUE) {
         leds[0] = CRGB::Black;
-        FastLED.show();
+        ledShow();
         xSemaphoreGive(ledMutex);
     }
 
@@ -430,7 +446,7 @@ static bool processFadeUnderMutex() {
     // Blend colors and display
     CRGB blended = blend(fadeState.color1, fadeState.color2, fadeState.position);
     leds[0] = blended;
-    FastLED.show();
+    ledShow();
 
     fadeState.nextStep = now + FADE_STEP_MS;
     return true;
@@ -491,7 +507,7 @@ static void setStaticLED(CRGB color) {
         log_msg(LOG_DEBUG, "setStaticLED: single-color %s", (color == CRGB::Black) ? "OFF" : "ON");
 #else
         leds[0] = color;
-        FastLED.show();
+        ledShow();
 #endif
         xSemaphoreGive(ledMutex);
     } else {
@@ -538,6 +554,52 @@ void led_blink_click_feedback(int clickCount) {
 }
 
 // Process LED updates from main loop
+// GNSS jamming status overlay ($PQTMJAMMINGSTATUS from Device 1), RGB LEDs only.
+// While a fresh status (<= GNSS_JAM_STATUS_TIMEOUT_MS) is present it replaces the normal
+// WiFi/BLE/data indication: 1 = green, 2 = yellow, 3 = red blinking. 0 (unknown) or no
+// status -> normal indication.
+#define JAM_CRITICAL_BLINK_MS  250
+static volatile uint8_t jamStatus = 0;
+static volatile unsigned long jamUpdatedMs = 0;
+static bool jamOverlayShown = false;   // accessed under ledMutex / main loop only
+
+void led_set_jamming_status(uint8_t status) {
+    jamStatus = status;
+    jamUpdatedMs = millis();
+}
+
+#if !defined(LED_TYPE_SINGLE_COLOR)
+// Returns true while the overlay owns the LED. Sets restoreNeeded when it just ended.
+static bool processJammingOverlayUnderMutex(bool& restoreNeeded) {
+    unsigned long now = millis();
+    uint8_t status = jamStatus;
+    bool fresh = jamUpdatedMs != 0 && (now - jamUpdatedMs) <= GNSS_JAM_STATUS_TIMEOUT_MS &&
+                 status >= 1 && status <= 3;
+    if (!fresh) {
+        if (jamOverlayShown) {
+            jamOverlayShown = false;
+            restoreNeeded = true;
+        }
+        return false;
+    }
+
+    CRGB color;
+    if (status == 1) {
+        color = CRGB::Green;
+    } else if (status == 2) {
+        color = CRGB(COLOR_YELLOW);
+    } else {
+        color = ((now / JAM_CRITICAL_BLINK_MS) % 2 == 0) ? CRGB::Red : CRGB::Black;
+    }
+    if (!jamOverlayShown || leds[0] != color) {
+        leds[0] = color;
+        ledShow();
+    }
+    jamOverlayShown = true;
+    return true;
+}
+#endif
+
 void led_process_updates() {
     if (!ledMutex) return;
     
@@ -560,9 +622,24 @@ void led_process_updates() {
     // Process pending LED changes after button feedback
     if (ledUpdateNeeded) {
         leds[0] = CRGB(pendingColorValue);
-        FastLED.show();
+        ledShow();
         ledUpdateNeeded = false;
     }
+
+#if !defined(LED_TYPE_SINGLE_COLOR)
+    // GNSS jamming status overrides the normal indication while it is fresh
+    bool jamRestoreNeeded = false;
+    if (processJammingOverlayUnderMutex(jamRestoreNeeded)) {
+        xSemaphoreGive(ledMutex);
+        return;
+    }
+    if (jamRestoreNeeded) {
+        // Overlay just ended: re-apply the normal mode (static colors are only set on change)
+        xSemaphoreGive(ledMutex);
+        led_set_mode(currentLedMode);
+        return;
+    }
+#endif
     
     // Client modes
     if (currentLedMode == LED_MODE_WIFI_CLIENT_SEARCHING) {

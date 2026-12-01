@@ -54,3 +54,9 @@ notes.txt
 todo_temp.md
 
 
+
+# Local diff exports
+/*.patch
+
+# Local UART Bridge command presets (template: src/uart_cmds_local.example.h)
+src/uart_cmds_local.h

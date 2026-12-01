@@ -19,6 +19,12 @@ public:
         size_t dmaRxBufSize = 4096;       // DMA RX buffer size (4KB)
         size_t dmaTxBufSize = 4096;       // DMA TX buffer size (4KB)
         size_t ringBufSize = 8192;        // Application ring buffer size (8KB)
+#elif defined(BLE_ENABLED)
+        // S3 + BLE: internal RAM is tight (BLE ~56KB). Driver buffers must stay internal,
+        // so keep them at 4KB (~0.35s at 115200); the 16KB ring buffer goes to PSRAM.
+        size_t dmaRxBufSize = 4096;       // UART driver RX buffer (4KB)
+        size_t dmaTxBufSize = 4096;       // UART driver TX buffer (4KB)
+        size_t ringBufSize = 16384;       // Application ring buffer size (16KB, PSRAM)
 #else
         size_t dmaRxBufSize = 8192;       // DMA RX buffer size (8KB)
         size_t dmaTxBufSize = 8192;       // DMA TX buffer size (8KB)

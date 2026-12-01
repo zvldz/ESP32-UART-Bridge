@@ -298,7 +298,9 @@ void UsbHost::handleDeviceDisconnection() {
 // Searches configuration descriptor for CDC Data interface (class 0x0A)
 // Returns true if both IN and OUT bulk endpoints are found
 bool UsbHost::findCDCInterface(const usb_config_desc_t* config_desc) {
-  const uint8_t* descriptor_ptr = &config_desc->val[0];
+  // esp-usb standalone component dropped the flexible 'val[0]' tail from
+  // usb_config_desc_t (9-byte struct); raw descriptor buffer starts at the struct itself
+  const uint8_t* descriptor_ptr = reinterpret_cast<const uint8_t*>(config_desc);
   uint8_t descriptor_length;
 
   log_msg(LOG_DEBUG, "USB Host: Searching for CDC interface");

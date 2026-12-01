@@ -21,6 +21,13 @@ void handleExportConfig(AsyncWebServerRequest *request);
 void handleFactoryReset(AsyncWebServerRequest *request);
 void handleImportConfig(AsyncWebServerRequest *request);
 void handleClientIP(AsyncWebServerRequest *request);
+void handleAfterConnect(AsyncWebServerRequest *request);
+void handleResetBridge(AsyncWebServerRequest *request);
+void handleSaveParams(AsyncWebServerRequest *request);
+void handleUartCmdsGet(AsyncWebServerRequest *request);
+void handleUartCmdsSave(AsyncWebServerRequest *request);
+void handleUartSend(AsyncWebServerRequest *request);
+void handleJsonBody(AsyncWebServerRequest *request, uint8_t *data, size_t len, size_t index, size_t total);
 void handleSbusSetSource(AsyncWebServerRequest *request);
 void handleSbusSetMode(AsyncWebServerRequest *request);
 void handleSbusStatus(AsyncWebServerRequest *request);
@@ -30,6 +37,7 @@ void handleTestCrash(AsyncWebServerRequest *request);
 // New split API endpoints (Alpine.js refactoring)
 void handleApiConfig(AsyncWebServerRequest *request);
 void handleApiStatus(AsyncWebServerRequest *request);
+void handleApiHeap(AsyncWebServerRequest *request);
 void handleTimeSync(AsyncWebServerRequest *request);
 
 #endif // WEB_API_H

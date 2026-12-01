@@ -173,6 +173,13 @@ public:
     
     // Get buffer capacity
     size_t getCapacity() const { return capacity; }
+
+    // Set overflow policy (DROP_NEW, DROP_OLD, or REJECT).
+    // Use REJECT to guarantee whole-buffer writes (never partial), e.g. to
+    // preserve message/sentence boundaries in a producer→consumer buffer.
+    void setOverflowPolicy(OverflowPolicy policy) {
+        overflowPolicy = policy;
+    }
     
     // Get free space available for writing
     size_t getFreeSpace() const {

@@ -13,6 +13,7 @@
 #include "uart_sender.h"
 #include "udp_sender.h"
 #include "crsf_parser.h"
+#include "nmea_parser.h"
 #include "../types.h"
 #include "../circular_buffer.h"
 #include "../logging.h"
@@ -58,6 +59,9 @@ private:
 
     // CRSF parser (stored for output registration in createSenders)
     CrsfParser* crsfParser;
+    
+    // NMEA parser (stored for output registration in createSenders)
+    NmeaParser* nmeaParser;
     
     // Data flows array
     DataFlow flows[MAX_FLOWS];
