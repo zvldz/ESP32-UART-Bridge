@@ -835,7 +835,7 @@ void createTasks() {
     BaseType_t bridgeTaskCreated = xTaskCreatePinnedToCore(
         uartBridgeTask,        // Task function
         "UART_Bridge_Task",    // Task name
-        16384,                 // Stack size (increased from 8192)
+        10240,                 // Stack size (measured peak ~2.7 KB in UART bridge + MAVLink mode)
         NULL,                  // Parameters
         UART_TASK_PRIORITY,    // Priority
         &uartBridgeTaskHandle, // Task handle
