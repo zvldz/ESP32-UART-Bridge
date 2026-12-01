@@ -19,6 +19,10 @@ static constexpr size_t DEFAULT_MAX_PACKETS = 20;
 static constexpr size_t DEFAULT_MAX_BYTES = 8192;
 static constexpr size_t USB_MAX_PACKETS = 128; 
 static constexpr size_t USB_MAX_BYTES = 24576;
+// UDP: the bridge task distributes a whole parsed UART chunk at once (dozens of
+// packets during a MAVLink param download), so the queue must hold a burst
+static constexpr size_t UDP_MAX_PACKETS = 128;
+static constexpr size_t UDP_MAX_BYTES = 16384;
 
 // Queued packet with send progress tracking
 struct QueuedPacket {

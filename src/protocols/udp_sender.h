@@ -349,7 +349,7 @@ public:
     }
 
     explicit UdpSender(AsyncUDP* udp) :
-        PacketSender(DEFAULT_MAX_PACKETS, DEFAULT_MAX_BYTES),
+        PacketSender(UDP_MAX_PACKETS, UDP_MAX_BYTES),
         udpTransport(udp),
         rawBatchSize(0),
         lastBatchTime(0),
