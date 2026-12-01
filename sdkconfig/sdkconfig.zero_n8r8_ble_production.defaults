@@ -166,8 +166,9 @@ CONFIG_BT_NIMBLE_SVC_GAP_APPEARANCE=0
 CONFIG_BT_NIMBLE_GATT_MAX_PROCS=4
 # Disable extended advertising (BLE 5.0 feature we don't need)
 CONFIG_BT_NIMBLE_EXT_ADV=n
-# Memory allocation - use internal RAM (PSRAM may cause init issues)
-CONFIG_BT_NIMBLE_MEM_ALLOC_MODE_INTERNAL=y
+# NimBLE host memory in PSRAM (the controller stays internal): frees ~20 KB internal RAM;
+# with it internal, a BLE connect during WiFi + UART bridge traffic nearly exhausted the heap
+CONFIG_BT_NIMBLE_MEM_ALLOC_MODE_EXTERNAL=y
 # Task stack size (default 512 is too small, causes crashes)
 CONFIG_BT_NIMBLE_TASK_STACK_SIZE=4096
 # Pin NimBLE to Core 1 (WiFi stays on Core 0)
