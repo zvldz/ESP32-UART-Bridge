@@ -58,6 +58,36 @@ void webserver_init(Config* config, SystemState* state) {
     // Create async web server
     server = new AsyncWebServer(HTTP_PORT);
 
+    // Low-memory guard: the library creates responses with plain new, which
+    // reboots the board when the heap is exhausted. Parallel browser requests
+    // can drain the heap, so a GET arriving with too little internal RAM is
+    // dropped without a response - the page polls again shortly. POST is
+    // exempt: its body (OTA image, config) has already been processed by now
+    server->addMiddleware([](AsyncWebServerRequest* request, ArMiddlewareNext next) {
+        static constexpr size_t MIN_FREE_HEAP = 10240;
+        static constexpr size_t MIN_FREE_BLOCK = 4096;
+        static uint32_t droppedSinceLog = 0;
+        static uint32_t lastLogMs = 0;
+
+        if (request->method() == HTTP_GET) {
+            size_t freeHeap = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
+            size_t freeBlock = heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL);
+            if (freeHeap < MIN_FREE_HEAP || freeBlock < MIN_FREE_BLOCK) {
+                droppedSinceLog++;
+                uint32_t now = millis();
+                if (now - lastLogMs >= 1000) {
+                    log_msg(LOG_WARNING, "Web: low memory (heap=%u blk=%u), %u requests dropped",
+                            (unsigned)freeHeap, (unsigned)freeBlock, (unsigned)droppedSinceLog);
+                    droppedSinceLog = 0;
+                    lastLogMs = now;
+                }
+                request->abort();
+                return;
+            }
+        }
+        next();
+    });
+
     // Setup main page with gzip compression
     server->on("/", HTTP_GET, [](AsyncWebServerRequest *request){
         AsyncWebServerResponse *response = request->beginResponse_P(200, "text/html", HTML_INDEX_GZ, HTML_INDEX_GZ_LEN);
