@@ -93,16 +93,11 @@ public:
         (void)bulkMode;  // BLE doesn't use bulk mode
 
         if (!isReady()) {
-            // Client gone: the tail of a packet already partly on the air would
-            // reach the next client as a headerless fragment - drop that packet
+            // No client: release everything still queued. Stale packets would reach
+            // the next client late (a partly sent head as a headerless fragment),
+            // and held pool blocks starve the other senders
             if (xSemaphoreTake(queueMutex, pdMS_TO_TICKS(5)) == pdTRUE) {
-                if (!packetQueue.empty() && packetQueue.front().sendOffset > 0) {
-                    QueuedPacket& head = packetQueue.front();
-                    currentQueueBytes -= head.packet.size;
-                    head.packet.free();
-                    packetQueue.pop_front();
-                    totalDropped++;
-                }
+                while (dropOldestPacket()) {}
                 xSemaphoreGive(queueMutex);
             }
             return;
@@ -169,6 +164,10 @@ public:
     bool enqueue(const ParsedPacket& packet) override {
         // Reject invalid packets early
         if (!packet.data || packet.size == 0 || packet.size > 512) {
+            return false;
+        }
+        // No client - nothing would read it; do not hold memory for it
+        if (!isReady()) {
             return false;
         }
 
