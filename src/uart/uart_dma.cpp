@@ -218,7 +218,14 @@ void UartDMA::begin(uint32_t baudrate, int8_t rxPin, int8_t txPin) {
 void UartDMA::uartEventTask(void* pvParameters) {
     UartDMA* uart = static_cast<UartDMA*>(pvParameters);
     uart_event_t event;
-    uint8_t* dtmp = allocCpuBuffer(uart->DMA_RX_BUF_SIZE);
+#if defined(BOARD_MINIKIT_ESP32)
+    // A UART_DATA event carries at most one hardware FIFO (128 bytes); no PSRAM
+    // here, so keep this internal buffer small
+    const size_t dtmpSize = 1024;
+#else
+    const size_t dtmpSize = uart->DMA_RX_BUF_SIZE;
+#endif
+    uint8_t* dtmp = allocCpuBuffer(dtmpSize);
 
     if (!dtmp) {
         log_msg(LOG_ERROR, "Failed to allocate UART event buffer");
@@ -234,8 +241,10 @@ void UartDMA::uartEventTask(void* pvParameters) {
         if (xQueueReceive(uart->uart_queue, &event, pdMS_TO_TICKS(100))) {
             switch (event.type) {
                 case UART_DATA: {
-                    // Read data from DMA buffer
-                    int len = uart_read_bytes(uart->uart_num, dtmp, event.size, 0);
+                    // Read data from DMA buffer; a larger event leaves the rest in
+                    // the driver buffer for the next event
+                    size_t toRead = (event.size < dtmpSize) ? event.size : dtmpSize;
+                    int len = uart_read_bytes(uart->uart_num, dtmp, toRead, 0);
                     if (len > 0) {
                         uart->processRxData(dtmp, len);
                     }

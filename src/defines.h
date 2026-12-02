@@ -174,7 +174,11 @@ Hardware: ESP32-WROOM-32 based development board
 #define WEB_TASK_CORE       1   // Web server task
 
 // Input buffer sizes
+#if defined(BOARD_MINIKIT_ESP32)
+#define INPUT_BUFFER_SIZE 2048  // 2KB for GCS→FC commands (MiniKit: no PSRAM, limited heap)
+#else
 #define INPUT_BUFFER_SIZE 4096  // 4KB for GCS→FC commands
+#endif
 
 // TX ring buffer for UART1 (single-writer: all inputs → one buffer → UART1 TX)
 #if defined(BOARD_MINIKIT_ESP32) || defined(BLE_ENABLED)
