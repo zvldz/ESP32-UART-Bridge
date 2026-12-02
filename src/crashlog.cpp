@@ -228,9 +228,10 @@ String crashlog_get_json() {
     file.close();
 
     if (error) {
-        // File is corrupted - delete it and return empty
-        LittleFS.remove(CRASHLOG_FILE_PATH);
-        log_msg(LOG_WARNING, "Crashlog file corrupted, deleted: %s", error.c_str());
+        // Keep the file: a read can fail without the file being damaged (out of
+        // memory under web load reads as EmptyInput / NoMemory). A really corrupted
+        // file is reinitialized when the next crash is recorded
+        log_msg(LOG_WARNING, "Crashlog read failed: %s", error.c_str());
         return getFallbackJson();
     }
 
