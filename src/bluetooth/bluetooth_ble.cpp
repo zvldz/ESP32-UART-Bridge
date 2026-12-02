@@ -8,6 +8,30 @@
 #include "../device_stats.h"
 #include "nvs_flash.h"
 
+// TEMP-DIAG BEGIN - IDF 6 BLE internal-memory investigation (2026-11-30). REMOVE when done
+// Snapshots are stored and printed together when a client connects: at boot the
+// network log is not up yet and early lines are dropped
+#include "esp_heap_caps.h"
+struct TempDiagHeapSnap { const char* stage; uint32_t freeB, largest, minB; };
+static TempDiagHeapSnap tempDiagSnaps[10];
+static int tempDiagSnapCount = 0;
+static void tempDiagBleHeap(const char* stage) {
+    if (tempDiagSnapCount < 10) {
+        tempDiagSnaps[tempDiagSnapCount++] = {stage,
+            (uint32_t)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
+            (uint32_t)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL),
+            (uint32_t)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL)};
+    }
+}
+static void tempDiagBleDump() {
+    for (int i = 0; i < tempDiagSnapCount; i++) {
+        log_msg(LOG_WARNING, "TEMP-DIAG BLE heap #%d [%s]: internal free=%u largest=%u min=%u", i,
+                tempDiagSnaps[i].stage, (unsigned)tempDiagSnaps[i].freeB,
+                (unsigned)tempDiagSnaps[i].largest, (unsigned)tempDiagSnaps[i].minB);
+    }
+}
+// TEMP-DIAG END
+
 // initArduino() releases the BLE controller memory before setup() unless
 // bleInUse() returns true. The weak default is true only when the Arduino BLE
 // library is linked; this project uses NimBLE directly, so without the override
@@ -66,6 +90,8 @@ static int ble_gap_event_handler(struct ble_gap_event* event, void* arg) {
                 if (bluetoothBLE) {
                     bluetoothBLE->onConnect(event->connect.conn_handle);
                 }
+                tempDiagBleHeap("connected");  // TEMP-DIAG
+                tempDiagBleDump();  // TEMP-DIAG
 
                 // Pairing handled automatically by NimBLE when client accesses ENC characteristics
             } else {
@@ -204,11 +230,13 @@ static void ble_advertise(void) {
     rc = ble_gap_adv_start(BLE_OWN_ADDR_PUBLIC, NULL, BLE_HS_FOREVER,
                            &adv_params, ble_gap_event_handler, NULL);
     log_msg(LOG_DEBUG, "BLE: adv_start rc=%d", rc);
+    tempDiagBleHeap("after adv_start");  // TEMP-DIAG
 }
 
 // Called when BLE host syncs with controller
 static void ble_on_sync(void) {
     log_msg(LOG_DEBUG, "BLE: ble_on_sync() called");
+    tempDiagBleHeap("on_sync");  // TEMP-DIAG
 
     // Log bond count restored from NVS
     int bond_count = 0;
@@ -258,6 +286,7 @@ bool BluetoothBLE::init(const char* name) {
 
     strncpy(deviceName, name, sizeof(deviceName) - 1);
     log_msg(LOG_INFO, "BLE: Initializing, name=%s", deviceName);
+    tempDiagBleHeap("init start");  // TEMP-DIAG
 
     // Ensure NVS is initialized (required for NimBLE bonding storage)
     esp_err_t ret = nvs_flash_init();
@@ -277,6 +306,7 @@ bool BluetoothBLE::init(const char* name) {
     // Initialize NimBLE (handles controller init internally)
     ret = nimble_port_init();
     log_msg(LOG_INFO, "BLE: nimble_port_init ret=%d", ret);
+    tempDiagBleHeap("after nimble_port_init (controller + host)");  // TEMP-DIAG
     if (ret != ESP_OK) {
         log_msg(LOG_ERROR, "BLE: nimble_port_init failed, err=%d", ret);
         return false;
@@ -324,8 +354,10 @@ bool BluetoothBLE::init(const char* name) {
     ble_store_config_init();
     ble_hs_cfg.store_status_cb = ble_store_util_status_rr;
 
+    tempDiagBleHeap("after GATT + bond store");  // TEMP-DIAG
     // Start NimBLE host task
     nimble_port_freertos_init(ble_host_task);
+    tempDiagBleHeap("after host task start");  // TEMP-DIAG
     log_msg(LOG_DEBUG, "BLE: nimble_port_freertos_init done");
 
     initialized = true;

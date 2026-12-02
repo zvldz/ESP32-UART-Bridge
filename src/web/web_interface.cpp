@@ -88,6 +88,26 @@ void webserver_init(Config* config, SystemState* state) {
         next();
     });
 
+    // === TEMP-DIAG START: internal heap per web request (remove before release) ===
+    // ">" request arrived, "=" handler done (response created, not sent yet),
+    // "<" connection closed. Handlers that set their own onDisconnect (import,
+    // OTA) replace the "<" line - that is fine for this check
+    server->addMiddleware([](AsyncWebServerRequest* request, ArMiddlewareNext next) {
+        log_msg(LOG_INFO, "[WEBDIAG] > %s heap=%u blk=%u", request->url().c_str(),
+                (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
+                (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL));
+        request->onDisconnect([]() {
+            log_msg(LOG_INFO, "[WEBDIAG] < heap=%u blk=%u",
+                    (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
+                    (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL));
+        });
+        next();
+        log_msg(LOG_INFO, "[WEBDIAG] = heap=%u blk=%u",
+                (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
+                (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL));
+    });
+    // === TEMP-DIAG END ===
+
     // Setup main page with gzip compression
     server->on("/", HTTP_GET, [](AsyncWebServerRequest *request){
         AsyncWebServerResponse *response = request->beginResponse_P(200, "text/html", HTML_INDEX_GZ, HTML_INDEX_GZ_LEN);
