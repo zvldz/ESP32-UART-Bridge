@@ -11,7 +11,8 @@ struct ProtocolStats {
     uint32_t packetsTransmitted;    // Packets sent through optimized path
     uint32_t detectionErrors;       // Header validation failures
     uint32_t resyncEvents;          // Times detector had to search for next start byte
-    
+    uint32_t packetsLostNoMemory;   // Parsed packets dropped because memory ran out
+
     // Performance metrics
     uint32_t totalBytes;            // Total bytes processed through protocol detector
     uint32_t totalSkippedBytes;     // Total bytes skipped before packet starts (garbage)
@@ -45,6 +46,7 @@ struct ProtocolStats {
         packetsTransmitted = 0;
         detectionErrors = 0;
         resyncEvents = 0;
+        packetsLostNoMemory = 0;
         totalBytes = 0;
         totalSkippedBytes = 0;
         partialTransmissions = 0;
@@ -136,6 +138,11 @@ struct ProtocolStats {
     // Record resynchronization event
     void onResyncEvent() {
         resyncEvents++;
+    }
+
+    // Record packets dropped because memory ran out
+    void onPacketLostNoMemory(uint32_t count) {
+        packetsLostNoMemory += count;
     }
 };
 

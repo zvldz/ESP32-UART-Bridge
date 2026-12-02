@@ -1114,9 +1114,11 @@ void ProtocolPipeline::appendStatsToJson(JsonDocument& doc) {
                     packetsSent = senders[IDX_DEVICE2_USB]->getSentCount();
                     packetsDropped = senders[IDX_DEVICE2_USB]->getDroppedCount();
                 }
+                // Packets the parser dropped for lack of memory never reach a sender
+                packetsDropped += ctx->protocol.stats->packetsLostNoMemory;
                 parserStats["packetsSent"] = packetsSent;
                 parserStats["packetsDropped"] = packetsDropped;
-                
+
                 // Detection errors from parser
                 parserStats["detectionErrors"] = ctx->protocol.stats->detectionErrors;
                 break;

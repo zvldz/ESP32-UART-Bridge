@@ -138,9 +138,9 @@ public:
             return result;
         }
         
-        // Temporary storage for packets
-        const size_t maxPackets = 10;
-        std::unique_ptr<ParsedPacket[]> tempPackets(new ParsedPacket[maxPackets]);
+        // Temporary storage for packets (on the stack: no heap allocation per call)
+        constexpr size_t maxPackets = 10;
+        ParsedPacket tempPackets[maxPackets];
         size_t packetCount = 0;
         
         // Bytes to consume: the whole view, unless the packet cap is reached first
@@ -223,7 +223,7 @@ public:
                 
                 if (packetCount < maxPackets) {
                     handleParsedMessage(&rxMessage, currentTime,
-                                      tempPackets.get(), packetCount, maxPackets);
+                                      tempPackets, packetCount, maxPackets);
                 }
 
                 // Packet cap reached: stop right after this complete frame and
@@ -243,9 +243,19 @@ public:
         
         // Copy packets to result
         if (packetCount > 0) {
-            result.count = packetCount;
-            result.packets = new ParsedPacket[packetCount];
-            memcpy(result.packets, tempPackets.get(), sizeof(ParsedPacket) * packetCount);
+            result.packets = new (std::nothrow) ParsedPacket[packetCount];
+            if (result.packets) {
+                result.count = packetCount;
+                memcpy(result.packets, tempPackets, sizeof(ParsedPacket) * packetCount);
+            } else {
+                // Out of memory: return the packet data to the pool and drop the
+                // packets. The bytes stay consumed - the frames are already decoded
+                // and cannot be fed to the parser again
+                for (size_t i = 0; i < packetCount; i++) {
+                    tempPackets[i].free();
+                }
+                noteOutOfMemory(packetCount);
+            }
         }
         
         // Update bulk detector
@@ -330,7 +340,7 @@ private:
         uint8_t* packetData = (uint8_t*)memPool->allocate(packetLen, allocSize);
         
         if (!packetData) {
-            log_msg(LOG_WARNING, "pymav: Failed to allocate %u bytes", packetLen);
+            noteOutOfMemory(1);
             return;
         }
         
@@ -404,6 +414,23 @@ private:
             stats->onPacketDetected(len, currentTime);
         }
     }
-    
+
 private:
+    // Packets dropped because memory ran out: counted in the protocol stats
+    // (shown as Dropped in the web UI) and logged at most once per second
+    uint32_t oomLostSinceLog = 0;
+    uint32_t lastOomLogMs = 0;
+
+    void noteOutOfMemory(size_t lost) {
+        if (stats) {
+            stats->onPacketLostNoMemory(lost);
+        }
+        oomLostSinceLog += lost;
+        uint32_t now = millis();
+        if (now - lastOomLogMs >= 1000) {
+            log_msg(LOG_WARNING, "pymav: out of memory, %u packets dropped", (unsigned)oomLostSinceLog);
+            oomLostSinceLog = 0;
+            lastOomLogMs = now;
+        }
+    }
 };
