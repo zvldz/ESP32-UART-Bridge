@@ -5,6 +5,7 @@
 #include "packet_memory_pool.h"
 #include "../logging.h"
 #include <Arduino.h>
+#include <new>
 
 class RawParser : public ProtocolParser {
 private:
@@ -102,9 +103,13 @@ public:
                 dataSize = min(available_data, (size_t)512);
             }
 
-            // Create a single "packet" with chunk data
+            // Create a single "packet" with chunk data. Out of memory: nothing is
+            // consumed, the data stays in the buffer for the next pass
+            result.packets = new (std::nothrow) ParsedPacket[1];
+            if (!result.packets) {
+                return result;
+            }
             result.count = 1;
-            result.packets = new ParsedPacket[1];
 
             // Get data from buffer
             auto segments = buffer->getReadSegments();

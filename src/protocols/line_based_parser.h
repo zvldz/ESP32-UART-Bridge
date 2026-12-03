@@ -2,6 +2,7 @@
 #define LINE_BASED_PARSER_H
 
 #include "protocol_parser.h"
+#include <new>
 
 class LineBasedParser : public ProtocolParser {
 private:
@@ -62,11 +63,18 @@ public:
         // Get line data
         ContiguousView view = buffer->getContiguousForParser(lineLen);
         
-        // Create packet for complete line
-        result.packets = new ParsedPacket[1];
+        // Create packet for complete line. Out of memory: nothing is consumed,
+        // the line stays in the buffer for the next pass
+        result.packets = new (std::nothrow) ParsedPacket[1];
+        uint8_t* lineData = result.packets ? new (std::nothrow) uint8_t[lineLen] : nullptr;
+        if (!lineData) {
+            delete[] result.packets;
+            result.packets = nullptr;
+            return result;
+        }
         result.count = 1;
-        
-        result.packets[0].data = new uint8_t[lineLen];
+
+        result.packets[0].data = lineData;
         result.packets[0].size = lineLen;
         result.packets[0].allocSize = lineLen;
         result.packets[0].format = DataFormat::FORMAT_RAW;
