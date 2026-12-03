@@ -11,6 +11,7 @@
 #endif
 #include <deque>
 #include <Arduino.h>
+#include <esp_heap_caps.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/semphr.h>
 
@@ -23,6 +24,12 @@ static constexpr size_t USB_MAX_BYTES = 24576;
 // packets during a MAVLink param download), so the queue must hold a burst
 static constexpr size_t UDP_MAX_PACKETS = 128;
 static constexpr size_t UDP_MAX_BYTES = 16384;
+
+// Low-memory guard in enqueue(): below LOW_HEAP_FREE the largest free block is
+// checked; a packet is dropped when it is under LOW_HEAP_BLOCK (room for a deque
+// node plus the packet copy with margin)
+static constexpr size_t LOW_HEAP_FREE = 8192;
+static constexpr size_t LOW_HEAP_BLOCK = 2048;
 
 // Queued packet with send progress tracking
 struct QueuedPacket {
@@ -126,7 +133,24 @@ public:
                 return false;
             }
         }
-        
+
+        // The deque grows in ~512 B node blocks through plain operator new,
+        // which aborts on failure (no exceptions). Drop the packet while the
+        // heap is nearly exhausted instead of letting push_back reboot the
+        // board. Free size is a cheap counter; the largest-block walk runs
+        // only when the heap is already low.
+        if (heap_caps_get_free_size(MALLOC_CAP_DEFAULT) < LOW_HEAP_FREE &&
+            heap_caps_get_largest_free_block(MALLOC_CAP_DEFAULT) < LOW_HEAP_BLOCK) {
+            totalDropped++;
+            static uint32_t lastLowHeapLog = 0;
+            uint32_t now = millis();
+            if (now - lastLowHeapLog >= 1000) {
+                log_msg(LOG_WARNING, "%s: low memory, packet dropped", getName());
+                lastLowHeapLog = now;
+            }
+            return false;
+        }
+
         ParsedPacket finalCopy = packet.duplicate();
 
         if (!finalCopy.data) {
