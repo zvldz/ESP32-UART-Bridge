@@ -247,6 +247,12 @@ static void populateApiStatus(JsonDocument& doc) {
     }
     doc["tempNetworkMode"] = systemState.isTemporaryNetwork;
 
+    // Actual radio mode: a quick reset / button press can start an AP while the
+    // saved config says Client, so the UI must not rely on config.wifi_mode alone
+    wifi_mode_t radioMode = WIFI_MODE_NULL;
+    esp_wifi_get_mode(&radioMode);
+    doc["apActive"] = (radioMode == WIFI_MODE_AP || radioMode == WIFI_MODE_APSTA);
+
 #if defined(MINIKIT_BT_ENABLED)
     // BT SPP runtime status
     doc["btInitialized"] = (bluetoothSPP != nullptr);

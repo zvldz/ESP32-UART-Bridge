@@ -1365,6 +1365,7 @@ document.addEventListener('alpine:init', () => {
         ipAddress: '',
         rssiPercent: 0,
         tempNetworkMode: false,
+        apActive: false,
 
         // Bluetooth (MiniKit)
         btInitialized: false,
@@ -1561,8 +1562,8 @@ document.addEventListener('alpine:init', () => {
             // Saved config, not unsaved form edits: status describes what the device runs
             const app = Alpine.store('app')._original || Alpine.store('app');
             const tempIcon = this.tempNetworkMode ? ' ⏳' : '';
-            // Client mode
-            if (app.wifiMode === '1') {
+            // Client mode (unless an AP was started instead, e.g. by quick reset)
+            if (app.wifiMode === '1' && !this.apActive) {
                 if (this.wifiClientConnected) {
                     return `Client (${this.connectedSSID || 'Unknown'})${tempIcon}`;
                 }
@@ -1647,6 +1648,7 @@ document.addEventListener('alpine:init', () => {
                 this.ipAddress = data.ipAddress || '';
                 this.rssiPercent = data.rssiPercent ?? 0;
                 this.tempNetworkMode = data.tempNetworkMode ?? false;
+                this.apActive = data.apActive ?? false;
 
                 // BT
                 this.btInitialized = data.btInitialized ?? false;
