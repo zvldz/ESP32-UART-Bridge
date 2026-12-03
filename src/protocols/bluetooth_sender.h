@@ -152,6 +152,10 @@ public:
         if (!packet.data || packet.size == 0 || packet.size > 512) {
             return false;
         }
+        // No client - nothing would read it; do not hold memory for it
+        if (!isReady()) {
+            return false;
+        }
 
         return PacketSender::enqueue(packet);
     }
