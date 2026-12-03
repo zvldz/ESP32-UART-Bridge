@@ -18,5 +18,6 @@ inline void esp_restart() { abort(); }
 inline void* heap_caps_malloc(size_t size, unsigned caps) { (void)caps; return malloc(size); }
 inline void heap_caps_free(void* ptr) { free(ptr); }
 inline size_t heap_caps_get_free_size(unsigned caps) { (void)caps; return 1024 * 1024; }
+inline size_t heap_caps_get_largest_free_block(unsigned caps) { (void)caps; return 1024 * 1024; }
 
 #endif // NATIVE_STUB_HEAP_CAPS_H

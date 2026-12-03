@@ -103,6 +103,11 @@ void setUp() {
 }
 
 void tearDown() {
+    // Detach the ports before deleting them: the next setUp() logs from
+    // logging_init_uart() while logUsb would still point at the freed port
+    logSerial = nullptr;
+    logUsb = nullptr;
+    device3Serial = nullptr;
     delete uart;
     delete usb;
 }

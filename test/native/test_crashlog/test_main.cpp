@@ -252,9 +252,11 @@ void test_get_json() {
     TEST_ASSERT_FALSE(deserializeJson(doc, boot1::crashlog_get_json().c_str()));
     TEST_ASSERT_EQUAL(1, doc["total"].as<int>());
 
+    // A failed read returns the empty fallback but keeps the file: the failure
+    // may be out of memory, not damage; the next recorded crash reinitializes it
     test_fs_files()[CRASHLOG_FILE_PATH] = "not json";
     TEST_ASSERT_EQUAL_STRING("{\"total\":0,\"entries\":[]}", boot1::crashlog_get_json().c_str());
-    TEST_ASSERT_EQUAL(0, (int)test_fs_files().count(CRASHLOG_FILE_PATH));
+    TEST_ASSERT_EQUAL(1, (int)test_fs_files().count(CRASHLOG_FILE_PATH));
 }
 
 int main(int, char**) {
