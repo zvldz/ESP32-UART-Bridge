@@ -1,8 +1,22 @@
 # CHANGELOG
 
-## v2.30.0-alpha1
+## v2.30.0-alpha2
 
-> **Pre-release for testing.** Built from the `audit` branch; it has not passed the hardware test yet (builds, host unit tests and Wokwi simulation pass). Please report what works and what does not.
+> **Pre-release for testing.** Built from the `audit` branch. Tested on hardware so far: MiniKit BLE (WiFi + BLE + web interface + MAVLink parameter download), MiniKit BT (Classic SPP), ESP32-S3-Zero BLE. Not yet tested on hardware: USB Host, SBUS inputs/outputs, the web flasher upgrade from 2.20 and OTA. Please report what works and what does not.
+
+### Changes since alpha1
+- **BLE: client writes work** - every write from a phone was rejected since BLE support appeared (v2.18.14); pair the phone again once
+- **ESP32-S3 BLE builds in UART bridge mode**: the web interface loads with BLE + WiFi active (free internal RAM ~15 KB -> ~46 KB). Based on [PR #4](https://github.com/zvldz/ESP32-UART-Bridge/pull/4) by @visilya
+- **MiniKit BLE**: the web interface loads with BLE active (free RAM ~14 KB -> ~36 KB idle); remembers 4 paired phones instead of 10
+- **MiniKit, all builds**: smaller WiFi and TCP buffers; the TCP setting was silently out of range and fell back to a larger default
+- **Out of memory no longer reboots the board**: MAVLink packets, web requests and output queues are dropped and counted instead
+- **UDP output**: no more lost packets during a MAVLink parameter download (~60 per download before); failed sends show up as Dropped
+- **BLE and Bluetooth SPP** hold no packets while no client is connected (memory, and a drop counter that grew from boot)
+- **Crash History** survives a failed read of the log file; a buffer race at boot is fixed
+- **Web interface**: after a triple RESET the WiFi mode shows "Temporary AP", not "Client (Searching)"
+- **Boot log** shows the build date and time next to the version
+
+The full list of changes in 2.30 follows.
 
 Code-audit release: a staged review of the whole firmware and web UI (build, config, buffers, task setup, data path, transports, parsers, diagnostics, web interface) followed by an independent review of the fixes themselves. It also moves to a new platform (pioarduino 61.04.00 / Arduino core 4.0.0 / ESP-IDF 6.1.1) and a new flash layout on 4 MB boards.
 
