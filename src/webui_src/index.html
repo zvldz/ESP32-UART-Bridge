@@ -1101,7 +1101,7 @@
                                 </div>
                             </div>
                             <small class="hint" x-show="$store.app.device4Role === '6'" style="display: block; margin-bottom: 5px;">
-                                🛰️ NMEA TCP Server: clients connect to the ESP32 on the Port above to receive NMEA sentences streamed from Device 1 UART.
+                                🛰️ NMEA TCP Server: clients connect to the ESP32 on the Port above to receive NMEA sentences streamed from Device 1 UART. Data from the clients goes to Device 1 - turn off "NMEA filter TCP → GPS" (Protocol Optimization) for UBX commands or RTCM corrections; one client should send at a time.
                             </small>
                             <small class="hint">ℹ️ Multiple IPs: comma-separated (max 4). Subnet broadcast: .255 on a typical /24 network (iPhone hotspot: 172.20.10.15).</small>
                             <div id="device4_udp_timeout_group"
@@ -1141,6 +1141,13 @@
                                         <input type="checkbox" id="nmea-usb-filter" name="nmea_usb_filter"
                                                x-model="$store.app.nmeaUsbInputFilter">
                                         <span>NMEA filter USB &rarr; GPS</span>
+                                    </label>
+                                </div>
+                                <div id="nmea-tcp-filter-section" x-show="$store.app.showNmeaTcpFilter">
+                                    <label class="checkbox-label" title="On: only valid NMEA sentences from TCP clients reach the GPS. Off: everything passes (needed for binary UBX commands and RTCM corrections)">
+                                        <input type="checkbox" id="nmea-tcp-filter" name="nmea_tcp_filter"
+                                               x-model="$store.app.nmeaTcpInputFilter">
+                                        <span>NMEA filter TCP &rarr; GPS</span>
                                     </label>
                                 </div>
                                 <div id="sbus-timing-keeper-section" x-show="$store.app.showSbusTimingKeeper">

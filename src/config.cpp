@@ -159,6 +159,7 @@ void config_init(Config* config) {
     // MAVLink routing default
     config->mavlinkRouting = false;
     config->nmeaUsbInputFilter = true;
+    config->nmeaTcpInputFilter = true;
 
     // SBUS settings defaults
     config->sbusTimingKeeper = false;  // Disabled by default
@@ -493,6 +494,7 @@ bool config_load_from_json(Config* config, const String& jsonString, uint16_t* f
         config->udpBatchingEnabled = doc["protocol"]["udp_batching"] | true;
         config->mavlinkRouting = doc["protocol"]["mavlink_routing"] | false;
         config->nmeaUsbInputFilter = doc["protocol"]["nmea_usb_filter"] | true;
+        config->nmeaTcpInputFilter = doc["protocol"]["nmea_tcp_filter"] | true;
         config->sbusTimingKeeper = doc["protocol"]["sbus_timing_keeper"] | false;
     }
 
@@ -606,6 +608,7 @@ static void populateConfigExportJson(JsonDocument& doc, const Config* config) {
     doc["protocol"]["udp_batching"] = config->udpBatchingEnabled;
     doc["protocol"]["mavlink_routing"] = config->mavlinkRouting;
     doc["protocol"]["nmea_usb_filter"] = config->nmeaUsbInputFilter;
+    doc["protocol"]["nmea_tcp_filter"] = config->nmeaTcpInputFilter;
     doc["protocol"]["sbus_timing_keeper"] = config->sbusTimingKeeper;
 
 #if defined(MINIKIT_BT_ENABLED) || defined(BLE_ENABLED)

@@ -231,6 +231,7 @@ static void populateApiConfig(JsonDocument& doc) {
     doc["udpBatchingEnabled"] = config.udpBatchingEnabled;
     doc["mavlinkRouting"] = config.mavlinkRouting;
     doc["nmeaUsbInputFilter"] = config.nmeaUsbInputFilter;
+    doc["nmeaTcpInputFilter"] = config.nmeaTcpInputFilter;
     doc["sbusTimingKeeper"] = config.sbusTimingKeeper;
 
     // Log display count
@@ -822,6 +823,15 @@ void handleSaveJson(AsyncWebServerRequest *request) {
             cfg.nmeaUsbInputFilter = newVal;
             configChanged = true;
             log_msg(LOG_INFO, "NMEA USB input filter: %s", newVal ? "enabled" : "disabled");
+        }
+    }
+
+    if (doc.containsKey("nmea_tcp_filter")) {
+        bool newVal = doc["nmea_tcp_filter"];
+        if (newVal != cfg.nmeaTcpInputFilter) {
+            cfg.nmeaTcpInputFilter = newVal;
+            configChanged = true;
+            log_msg(LOG_INFO, "NMEA TCP input filter: %s", newVal ? "enabled" : "disabled");
         }
     }
 

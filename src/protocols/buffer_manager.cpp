@@ -77,13 +77,13 @@ void initProtocolBuffers(BridgeContext* ctx, Config* config) {
     }
     
     // UDP input buffer
-    if (config->device4.role == D4_NETWORK_BRIDGE ||
+    if (config->device4.role == D4_NETWORK_BRIDGE || config->device4.role == D4_NMEA_TCP ||
         config->device4.role == D4_SBUS_UDP_TX || config->device4.role == D4_SBUS_UDP_RX) {
         size_t bufferSize;
         if (config->device4.role == D4_SBUS_UDP_TX || config->device4.role == D4_SBUS_UDP_RX) {
             bufferSize = 1024;  // Network SBUS
         } else {
-            bufferSize = 4096;  // Network Bridge (MAVLink/RAW)
+            bufferSize = 4096;  // Network Bridge (MAVLink/RAW), NMEA TCP client data
         }
         publishBuffer(ctx->buffers.udpInputBuffer, bufferSize);
         log_msg(LOG_INFO, "UDP input buffer allocated: %zu bytes", bufferSize);

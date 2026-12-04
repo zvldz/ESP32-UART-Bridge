@@ -203,6 +203,7 @@ typedef struct {
     bool udpBatchingEnabled;
     bool mavlinkRouting;
     bool nmeaUsbInputFilter;   // NMEA protocol: PC->GPS over USB passes only valid NMEA (false = raw, e.g. UBX)
+    bool nmeaTcpInputFilter;   // NMEA TCP server: client->GPS passes only valid NMEA (false = raw: UBX, RTCM)
 
     // SBUS settings
     bool sbusTimingKeeper;

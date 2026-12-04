@@ -318,8 +318,9 @@ void ProtocolPipeline::setupFlows(Config* config) {
         addFlow(f);
     }
     
-    // UDP Input flow (UDP → UART1)
-    if (config->device4.role == D4_NETWORK_BRIDGE && ctx->buffers.udpInputBuffer &&
+    // UDP Input flow (UDP → UART1; also NMEA TCP client data)
+    if ((config->device4.role == D4_NETWORK_BRIDGE || config->device4.role == D4_NMEA_TCP) &&
+        ctx->buffers.udpInputBuffer &&
         !hasSbusDevice) {
         DataFlow f;
         f.name = "UDP_Input";
@@ -349,7 +350,14 @@ void ProtocolPipeline::setupFlows(Config* config) {
                 f.router = nullptr;
                 break;
             case PROTOCOL_NMEA:
-                f.parser = new NmeaParser();
+                // NMEA TCP clients -> GPS: valid NMEA sentences only, or
+                // everything when the filter is off (UBX, RTCM corrections)
+                if (config->device4.role == D4_NMEA_TCP && !config->nmeaTcpInputFilter) {
+                    f.parser = new RawParser();
+                    log_msg(LOG_INFO, "UDP_Input flow: NMEA TCP filter off, raw passthrough");
+                } else {
+                    f.parser = new NmeaParser();
+                }
                 f.router = nullptr;
                 break;
             default:

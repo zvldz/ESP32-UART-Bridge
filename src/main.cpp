@@ -64,6 +64,8 @@ UsbInterface* usbInterface = NULL;
 
 // UDP transport for Device4
 AsyncUDP* udpTransport = nullptr;
+// Device 4 network input (UDP datagrams or NMEA TCP client data), filled by the
+// network callbacks and moved to the pipeline by the bridge task
 CircularBuffer* udpRxBuffer = nullptr;
 
 // NMEA TCP server for Device4 (its sender lives in the protocol pipeline)
@@ -711,6 +713,11 @@ void initNetworkMode() {
     // Device 1. Clients are owned here: deleted in their disconnect callback
     // after the sender has dropped them
     if (config.device4.role == D4_NMEA_TCP) {
+        // Data from the clients (commands, RTCM corrections) goes to Device 1
+        udpRxBuffer = new (std::nothrow) CircularBuffer();
+        if (udpRxBuffer) {
+            udpRxBuffer->init(4096);
+        }
         g_nmeaTcpServer = new (std::nothrow) AsyncServer(config.device4_config.port);
         if (g_nmeaTcpServer) {
             g_nmeaTcpServer->onClient([](void* arg, AsyncClient* client) {
@@ -725,6 +732,13 @@ void initNetworkMode() {
                 });
                 if (g_tcpNmeaSender) {
                     client->setNoDelay(true);
+                    // All clients run on the async_tcp task: one writer for the buffer
+                    client->onData([](void* dataArg, AsyncClient* c, void* data, size_t len) {
+                        if (udpRxBuffer && data && len) {
+                            udpRxBuffer->write(static_cast<const uint8_t*>(data), len);
+                            g_deviceStats.device4.rxPackets.fetch_add(1, std::memory_order_relaxed);
+                        }
+                    });
                     g_tcpNmeaSender->addClient(client);
                 } else {
                     // Pipeline not created yet: refuse; the disconnect callback frees it

@@ -19,7 +19,7 @@ const TRACKED_FIELDS = [
     'wifiNetwork2Ssid', 'wifiNetwork2Pass', 'wifiNetwork3Ssid', 'wifiNetwork3Pass',
     'wifiNetwork4Ssid', 'wifiNetwork4Pass',
     'wifiNetwork0Hidden', 'wifiNetwork1Hidden', 'wifiNetwork2Hidden', 'wifiNetwork3Hidden', 'wifiNetwork4Hidden',
-    'protocolOptimization', 'mavlinkRouting', 'nmeaUsbInputFilter', 'sbusTimingKeeper',
+    'protocolOptimization', 'mavlinkRouting', 'nmeaUsbInputFilter', 'nmeaTcpInputFilter', 'sbusTimingKeeper',
     'device4TargetIP', 'device4TargetPort', 'device4SbusFormat',
     'device4AutoBroadcast', 'device4UdpTimeout', 'udpBatching',
     'device2OutRate', 'device3OutRate', 'device4OutRate', 'btSendRate', 'crsfFilter',
@@ -111,6 +111,7 @@ document.addEventListener('alpine:init', () => {
         protocolOptimization: '0',
         mavlinkRouting: false,
         nmeaUsbInputFilter: true,
+        nmeaTcpInputFilter: true,
         terminalAnsi: false,
         sbusTimingKeeper: false,
 
@@ -283,6 +284,11 @@ document.addEventListener('alpine:init', () => {
         // Computed: show NMEA USB input filter option (NMEA protocol + Device 2 = USB)
         get showNmeaUsbFilter() {
             return this.protocolOptimization === '5' && this.device2Role === '2';
+        },
+
+        // Computed: show NMEA TCP input filter option (NMEA TCP server role)
+        get showNmeaTcpFilter() {
+            return this.protocolOptimization === '5' && this.device4Role === '6';
         },
 
         // Computed: is Terminal protocol active
@@ -1101,6 +1107,7 @@ document.addEventListener('alpine:init', () => {
                 this.protocolOptimization = String(data.protocolOptimization ?? 0);
                 this.mavlinkRouting = data.mavlinkRouting ?? false;
                 this.nmeaUsbInputFilter = data.nmeaUsbInputFilter ?? true;
+                this.nmeaTcpInputFilter = data.nmeaTcpInputFilter ?? true;
                 this.sbusTimingKeeper = data.sbusTimingKeeper ?? false;
 
                 // Log levels (convert to string for x-model select compatibility)
@@ -1231,6 +1238,7 @@ document.addEventListener('alpine:init', () => {
                 protocol_optimization: parseInt(this.protocolOptimization),
                 mavlink_routing: this.mavlinkRouting,
                 nmea_usb_filter: this.nmeaUsbInputFilter,
+                nmea_tcp_filter: this.nmeaTcpInputFilter,
                 sbus_timing_keeper: this.sbusTimingKeeper,
                 udp_batching: this.udpBatching,
 

@@ -84,13 +84,13 @@ void tearDown() {}
 // --- Matrix over all role combinations ---
 
 void test_matrix_one_reader_per_buffer_and_table_bound() {
-    const int protos[] = {PROTOCOL_NONE, PROTOCOL_MAVLINK};
+    const int protos[] = {PROTOCOL_NONE, PROTOCOL_MAVLINK, PROTOCOL_NMEA};
     int combos = 0;
     std::vector<std::string> violations;
     for (int d1 = 0; d1 <= 2; d1++)
     for (int d2 = 0; d2 <= 8; d2++)
     for (int d3 = 0; d3 <= 6; d3++)
-    for (int d4 = 0; d4 <= 5; d4++)
+    for (int d4 = 0; d4 <= 6; d4++)
     for (int proto : protos) {
         set_roles(d1, d2, d3, d4, proto);
         ProtocolPipeline* p = build();
@@ -116,7 +116,7 @@ void test_matrix_one_reader_per_buffer_and_table_bound() {
         for (size_t i = 1; i < violations.size() && i < 6; i++) printf("  also: %s\n", violations[i].c_str());
         TEST_FAIL_MESSAGE(msg.c_str());
     }
-    TEST_ASSERT_EQUAL(3 * 9 * 7 * 6 * 2, combos);
+    TEST_ASSERT_EQUAL(3 * 9 * 7 * 7 * 3, combos);
 }
 
 // --- Targeted Stage 4 regressions ---
@@ -186,6 +186,34 @@ void test_udp_sbus_input_without_physical_sbus_out_S4_018() {
     delete p;
 }
 
+static ProtocolParser* parser_of(ProtocolPipeline* p, const char* name) {
+    for (size_t i = 0; i < p->activeFlows; i++)
+        if (p->flows[i].name && strcmp(p->flows[i].name, name) == 0) return p->flows[i].parser;
+    return nullptr;
+}
+
+void test_nmea_tcp_server_flows() {
+    // NMEA from Device 1 goes to the Device 4 slot; client data comes back
+    // through the Device 4 input flow, NMEA-filtered or raw (UBX, RTCM)
+    set_roles(D1_UART1, D2_NONE, D3_NONE, D4_NMEA_TCP, PROTOCOL_NMEA);
+    config.nmeaTcpInputFilter = true;
+    ProtocolPipeline* p = build();
+    TEST_ASSERT_TRUE(has_flow(p, "UDP_Input"));
+    TEST_ASSERT_EQUAL_STRING("NMEA", parser_of(p, "UDP_Input")->getName());
+    TEST_ASSERT_EQUAL_STRING("NMEA", parser_of(p, "Telemetry")->getName());
+    bool telemetryToD4 = false;
+    for (size_t i = 0; i < p->activeFlows; i++)
+        if (strcmp(p->flows[i].name, "Telemetry") == 0)
+            telemetryToD4 = p->flows[i].senderMask & (1 << IDX_DEVICE4);
+    TEST_ASSERT_TRUE(telemetryToD4);
+    delete p;
+
+    config.nmeaTcpInputFilter = false;
+    p = build();
+    TEST_ASSERT_EQUAL_STRING("RAW", parser_of(p, "UDP_Input")->getName());
+    delete p;
+}
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_matrix_one_reader_per_buffer_and_table_bound);
@@ -195,5 +223,6 @@ int main() {
     RUN_TEST(test_sbus_out_without_input_creates_no_eater_S4_007);
     RUN_TEST(test_sbus_flows_route_only_via_router_S4_009);
     RUN_TEST(test_udp_sbus_input_without_physical_sbus_out_S4_018);
+    RUN_TEST(test_nmea_tcp_server_flows);
     return UNITY_END();
 }
