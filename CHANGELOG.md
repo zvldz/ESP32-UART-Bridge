@@ -44,6 +44,7 @@ Code-audit release: a staged review of the whole firmware and web UI (build, con
 - **Router log levels**: short WiFi gaps (OK ↔ HOLD) log at DEBUG, entering FAILSAFE at WARNING
 - **MiniKit BLE remembers 4 paired devices** (was 10): pairing a fifth one replaces the oldest bond
 - **BLE builds with Device 5 off** release the Bluetooth memory at boot (MiniKit BLE: ~40 KB more free RAM, ~118 KB idle instead of ~79 KB); BLE starts after the reboot that saving the role does anyway
+- **MiniKit BT with Device 5 off or in the temporary AP** releases all Bluetooth memory, not only the Classic part: heap 246 → 275 KB, ~124 KB free idle (was ~82 KB)
 
 ### Stability
 - **Config**: values loaded from flash are range-checked like the web form; the backup file is actually used for recovery; a failed write is reported instead of "saved"; a migration is saved; a config from a newer firmware is never overwritten; import never replaces the live config in place

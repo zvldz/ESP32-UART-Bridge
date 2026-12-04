@@ -4,6 +4,7 @@
 
 #include "bluetooth_spp.h"
 #include "../logging.h"
+#include "../config.h"
 
 #include "esp_bt.h"
 #include "esp_bt_main.h"
@@ -17,12 +18,25 @@
 // initArduino() releases the Classic BT controller memory before setup() unless
 // btClassicInUse() returns true (the weak default is true only when the Arduino
 // BluetoothSerial library is linked; this project drives Bluedroid SPP directly).
-// Released memory makes esp_bt_controller_init() fail with ESP_ERR_INVALID_STATE.
-// The unused BLE half is released (bleInUse() keeps its default false in BT builds).
+// The controller cannot start on released memory, so BluetoothSPP::init()
+// refuses to start when it was released. With BT in use the unused BLE half is
+// released (bleInUse() below returns false).
 //
-// Returns true ONLY if BT will actually be used (D5 role != NONE and not quick reset)
-// This runs BEFORE our code, so we read config from NVS directly
+// BT is used only if D5 role != NONE and not quick reset. This runs BEFORE our
+// code, so the config comes from NVS directly.
+//
+// When BT is not used, all Bluetooth memory is released here in one call:
+// releasing only the Classic mode (what the core does when this returns false)
+// keeps the shared controller regions and the Bluetooth BSS/data (Bluedroid
+// statics) reserved. Both hooks then return true so the core releases nothing
+// more - a second release after this one would read the controller's region
+// table from the freed Bluetooth data section. The core calls btClassicInUse()
+// before bleInUse().
 #include <Preferences.h>
+
+// Starts false: if the core never calls the hook, nothing was released
+static bool btMemoryReleased = false;
+
 extern "C" bool btClassicInUse() {
     Preferences prefs;
 
@@ -33,18 +47,26 @@ extern "C" bool btClassicInUse() {
     prefs.end();
 
     // Quick reset = temp AP mode = no BT needed
-    bool quickResetWillTrigger = (lastUptime > 0 && lastUptime < 3000 && count >= 1);
-    if (quickResetWillTrigger) {
-        return false;  // Let Arduino release BT memory for WiFi
+    bool btNeeded = !(lastUptime > 0 && lastUptime < 3000 && count >= 1);
+
+    if (btNeeded) {
+        // Check D5 role from config (duplicated to Preferences in config_save)
+        prefs.begin("btconfig", true);  // read-only
+        uint8_t d5role = prefs.getUChar("d5_role", 0);  // D5_NONE = 0
+        prefs.end();
+        btNeeded = (d5role != 0);
     }
 
-    // Check D5 role from config (duplicated to Preferences in config_save)
-    prefs.begin("btconfig", true);  // read-only
-    uint8_t d5role = prefs.getUChar("d5_role", 0);  // D5_NONE = 0
-    prefs.end();
+    if (!btNeeded) {
+        btMemoryReleased = (esp_bt_mem_release(ESP_BT_MODE_BTDM) == ESP_OK);
+    }
+    return true;
+}
 
-    // Only keep BT memory if D5 role is active
-    return (d5role != 0);
+// BT in use: false lets the core release the unused BLE half.
+// All memory already released: true, the core must not release again
+extern "C" bool bleInUse() {
+    return btMemoryReleased;
 }
 
 // Global instance
@@ -148,6 +170,20 @@ bool BluetoothSPP::init(const char* name, const char* pin) {
     if (initialized) {
         log_msg(LOG_WARNING, "Bluetooth SPP already initialized");
         return true;
+    }
+
+    // Bluetooth memory was released at boot: the Preferences copy of the role
+    // said BT is off (or a quick reset was expected) while BT is being started
+    // now. The controller cannot run on released memory; store the role so the
+    // next boot keeps the memory
+    if (btMemoryReleased) {
+        extern Config config;
+        Preferences prefs;
+        prefs.begin("btconfig", false);
+        prefs.putUChar("d5_role", config.device5_config.role);
+        prefs.end();
+        log_msg(LOG_WARNING, "BT: memory was released at boot - reboot to start Bluetooth");
+        return false;
     }
 
     // Save device info
