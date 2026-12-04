@@ -37,6 +37,7 @@ This is needed only once; later versions update over the air as before.
   - **SBUS**: Multi-source failover, WiFi transport with UDP batching
   - **CRSF/ELRS**: RC channel + telemetry parsing, text/binary output via USB, UART, UDP, BLE
   - **MAVLink**: Zero-latency packet forwarding, multi-GCS routing, priority-based transmission
+  - **NMEA (GNSS)**: Checksum-validated NMEA 0183 sentences to every output, plus an NMEA TCP server for GNSS software (QGNSS, u-center, OpenCPN, RTKLIB)
   - **Terminal**: Web serial console with xterm.js — ANSI colors, keyboard input, fullscreen mode, hex dump view for diagnostics, and binary recording to `.bin` file for offline analysis (auto-stops at 50 MB / 1 hour)
   - **Raw Mode**: Adaptive buffering for unknown protocols
 - **High Performance**: DMA-accelerated UART with adaptive buffering (256-2048 bytes based on baud rate)
@@ -366,7 +367,7 @@ The web interface allows configuration of:
 - **USB Mode**: Device (default) or Host mode
 - **WiFi "At Boot"**: Disabled, Temporary (auto-disable), or Always On
 - **Device Roles**: Configure Device 1, 2, 3, and 4 functionality (including SBUS modes)
-- **Protocol Optimization**: Choose RAW (timing-based), MAVLink (packet-aware), SBUS (frame-based), or Terminal (web serial console) optimization
+- **Protocol Optimization**: Choose RAW (timing-based), MAVLink (packet-aware), NMEA (sentence-aware, GNSS), SBUS (frame-based), or Terminal (web serial console) optimization
 
 ## Device Roles
 
@@ -405,6 +406,8 @@ Requires active Wi-Fi connection. Can be configured as:
 - **SBUS Output**: Send SBUS frames over WiFi (binary format)
 - **SBUS Text Output**: Send SBUS as text format `RC 1500,...\r\n` over UDP
 - **SBUS Input**: Receive SBUS from WiFi with failover support
+- **CRSF Text Output**: CRSF channels + telemetry as text via UDP (requires Device 1 CRSF Input)
+- **NMEA TCP Server**: GNSS software connects to the bridge over TCP (port 10110) and receives NMEA from Device 1; data from the clients goes back to Device 1 (see [NMEA / GNSS](#nmea--gnss))
 
 ### Device 5 - Bluetooth
 Wireless serial bridge via Bluetooth. Requires BLE or BT firmware variant (see [Build Environments](#build-environments)).
@@ -426,9 +429,23 @@ When Device 4 is enabled, additional settings appear:
   - Use the subnet broadcast address to reach all devices on the network (x.x.x.255 on a typical /24 network; iPhone hotspot: 172.20.10.15)
   - Use specific IP for unicast (single destination)
   - Multiple targets: `192.168.1.10,192.168.1.20` sends to both
-- **Port**: UDP port number (1-65535)
+- **Port**: UDP port number (1-65535); for NMEA TCP Server - the port the bridge listens on (Target IP is not used)
 - **Auto Broadcast**: Automatically discover UDP targets on network (Client mode + UDP TX only)
 - **Network Log Level**: Only visible when Device 4 is active
+
+## NMEA / GNSS
+
+A GNSS receiver on Device 1 (UART, typically 115200 or 460800 baud) can be shared over USB, UART2/3, UDP, Bluetooth and TCP.
+
+- **Protocol Optimization → NMEA**: the stream is split into sentences; only sentences with a valid checksum (`$...*HH`, AIS `!...*HH`) are passed on, each one whole. Binary data between them (UBX frames, noise) is skipped. Protocol statistics show sentences and invalid lines.
+- **Device 4 → NMEA TCP Server** (default port 10110, the standard NMEA-over-TCP port): connect QGNSS, u-center, OpenCPN, RTKLIB (`str2str`), gpsd or a network COM port to `<bridge IP>:10110`. Up to 8 clients (2 on MiniKit; a new client closes the oldest). A slow client misses whole sentences, never gets a broken one. The protocol switches to NMEA automatically; Device 4 status shows the number of connected clients.
+- **Commands and corrections back to the receiver**: data from TCP clients and from USB (Device 2 = USB) goes to Device 1. With the NMEA protocol only NMEA sentences pass by default (e.g. Quectel `$PQTM...` commands). Turn off **NMEA filter TCP → GPS** / **NMEA filter USB → GPS** (Protocol Optimization) to pass everything - needed for binary UBX commands (u-center) and RTCM corrections from an NTRIP client (RTK). Only one client should send at a time.
+- The NMEA source is always Device 1.
+
+**Example - GNSS receiver to PC software over WiFi:**
+- Device 1: UART Bridge, baud rate of the receiver
+- Device 4: NMEA TCP Server, port 10110
+- PC: GNSS software connects to `<bridge IP>:10110`
 
 ## SBUS Protocol Support
 

@@ -28,6 +28,7 @@
                     <li><strong>SBUS</strong> - Multi-source failover, WiFi transport with UDP batching</li>
                     <li><strong>CRSF/ELRS</strong> - RC channels + telemetry, text/binary output via USB, UART, UDP, BLE</li>
                     <li><strong>MAVLink</strong> - Zero-latency forwarding, multi-GCS routing, priority transmission</li>
+                    <li><strong>NMEA</strong> - GNSS sentences with a valid checksum, passed on whole to every output; binary data between them is skipped. With Device 2 = USB, "NMEA filter USB → GPS" lets only NMEA from the PC reach the receiver - turn it off for binary UBX commands (u-center)</li>
                     <li><strong>Terminal</strong> - Web serial console with xterm.js ANSI rendering, keyboard input, hex dump view for raw byte inspection, and binary recording (● REC button) that saves the raw UART stream to a <code>.bin</code> file for offline analysis (unknown protocols, reverse engineering). Auto-stops at 50 MB or 1 hour.
                         <br><small style="color:#888">Note: Chromium-based browsers show an "Insecure download blocked" prompt on HTTP pages — click <em>Keep</em> to accept, or disable <code>chrome://flags/#insecure-downloads-warning</code>. Firefox has no such prompt.</small>
                     </li>
@@ -267,6 +268,7 @@
                     - <strong>SBUS Text Output:</strong> Send SBUS as text format via UDP<br>
                     - <strong>SBUS Input:</strong> Receive SBUS from WiFi with failover<br>
                     - <strong>CRSF Text Output:</strong> CRSF telemetry as text via UDP<br>
+                    - <strong>NMEA TCP Server:</strong> GNSS software (QGNSS, u-center, OpenCPN, RTKLIB) connects to the bridge on TCP port 10110 and receives NMEA from Device 1. Up to 8 clients (2 on MiniKit). Data from the clients goes to Device 1 - turn off "NMEA filter TCP → GPS" for UBX commands or RTCM corrections<br>
                     - Configure target IP and port in main settings<br>
                     - Requires active Wi-Fi connection
                 </div>
