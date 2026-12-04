@@ -142,10 +142,23 @@ static int ble_gap_event_handler(struct ble_gap_event* event, void* arg) {
             // Accept peer's parameters as-is
             break;
 
-        case BLE_GAP_EVENT_NOTIFY_TX:
-            log_msg(LOG_DEBUG, "BLE: Notify TX, status=%d, handle=%d",
-                    event->notify_tx.status, event->notify_tx.attr_handle);
+        case BLE_GAP_EVENT_NOTIFY_TX: {
+            // Fires for every notification: log failures only, once per second
+            // with the count (6 = BLE_HS_ENOMEM, host buffers exhausted)
+            if (event->notify_tx.status != 0) {
+                static uint32_t failCount = 0;
+                static uint32_t lastLog = 0;
+                failCount++;
+                uint32_t now = millis();
+                if (now - lastLog >= 1000) {
+                    log_msg(LOG_WARNING, "BLE: Notify TX failed, status=%d (%u since last log)",
+                            event->notify_tx.status, (unsigned)failCount);
+                    failCount = 0;
+                    lastLog = now;
+                }
+            }
             break;
+        }
 
         case BLE_GAP_EVENT_ENC_CHANGE:
             log_msg(LOG_INFO, "BLE: Encryption change, status=%d", event->enc_change.status);
