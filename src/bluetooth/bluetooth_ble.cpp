@@ -133,6 +133,21 @@ static int ble_gap_event_handler(struct ble_gap_event* event, void* arg) {
                     event->mtu.conn_handle, event->mtu.value);
             break;
 
+        case BLE_GAP_EVENT_DATA_LEN_CHG: {
+            // Link-layer packet length renegotiation: some phone / S3 controller
+            // pairs repeat it several times a second with the same values, so
+            // only a change is logged
+            static uint16_t lastTx = 0, lastRx = 0;
+            uint16_t tx = event->data_len_chg.max_tx_octets;
+            uint16_t rx = event->data_len_chg.max_rx_octets;
+            if (tx != lastTx || rx != lastRx) {
+                log_msg(LOG_DEBUG, "BLE: Data length, tx=%u rx=%u octets", tx, rx);
+                lastTx = tx;
+                lastRx = rx;
+            }
+            break;
+        }
+
         case BLE_GAP_EVENT_CONN_UPDATE: {
             struct ble_gap_conn_desc udesc;
             if (ble_gap_conn_find(event->conn_update.conn_handle, &udesc) == 0) {
