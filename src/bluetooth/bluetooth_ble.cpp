@@ -151,6 +151,14 @@ static int ble_gap_event_handler(struct ble_gap_event* event, void* arg) {
             log_msg(LOG_INFO, "BLE: Encryption change, status=%d", event->enc_change.status);
             break;
 
+        case BLE_GAP_EVENT_PARING_COMPLETE:
+            // Non-zero status: pairing failed and client writes (encryption
+            // required) are rejected. Status is an SM error code; 8 = unspecified
+            // (local failure, e.g. host buffers exhausted)
+            log_msg(event->pairing_complete.status ? LOG_WARNING : LOG_INFO,
+                    "BLE: Pairing complete, status=%d", event->pairing_complete.status);
+            break;
+
         case BLE_GAP_EVENT_PASSKEY_ACTION: {
             // Just Works: no user interaction needed, but handle if triggered
             struct ble_sm_io pkey = {0};
@@ -425,6 +433,55 @@ void BluetoothBLE::onRxData(const uint8_t* data, size_t len) {
     }
 }
 
+// Notification payload mbufs come from the larger pool (MSYS_2). The host takes
+// all of its own small packets (pairing, ATT responses) from MSYS_1, and
+// ble_hs_mbuf_from_flat() would put the payload there too, two MSYS_1 blocks per
+// notification with the ATT header the host adds. Pools are selected by
+// the requested size without fallback, so asking for more than an MSYS_1 block
+// gets an MSYS_2 one; when MSYS_2 is exhausted the caller retries later.
+static_assert(CONFIG_BT_NIMBLE_MSYS_2_BLOCK_SIZE > CONFIG_BT_NIMBLE_MSYS_1_BLOCK_SIZE,
+              "notifyMbuf() relies on MSYS_2 blocks being larger than MSYS_1 blocks");
+static struct os_mbuf* notifyMbuf(const uint8_t* data, size_t len) {
+    // Room for the headers the host prepends (HCI ACL, L2CAP, ATT, HCI packet
+    // type byte); more than ble_hs_mbuf_att_pkt() reserves, the block has space
+    static constexpr uint16_t LEADING_SPACE = 32;
+
+    struct os_mbuf* om = os_msys_get_pkthdr(CONFIG_BT_NIMBLE_MSYS_1_BLOCK_SIZE, 0);
+    if (om == NULL) {
+        return NULL;
+    }
+    if (OS_MBUF_TRAILINGSPACE(om) < LEADING_SPACE + len) {
+        os_mbuf_free_chain(om);
+        return NULL;
+    }
+    om->om_data += LEADING_SPACE;
+    if (os_mbuf_copyinto(om, 0, data, len) != 0) {
+        os_mbuf_free_chain(om);
+        return NULL;
+    }
+    return om;
+}
+
+// The host still adds one MSYS_1 block per notification (the ATT header mbuf
+// built in ble_att_clt_tx_notify()), held until the controller takes the
+// packet. Notifications stop while fewer than this many MSYS_1 blocks are
+// free, so pairing and ATT responses always find one.
+static constexpr uint16_t MSYS_1_RESERVE = 3;
+
+// MSYS_1 memory pool, found once from the pool an MSYS_1 mbuf comes from
+// (NimBLE has no lookup by name); NULL until found
+static struct os_mempool* msys1Pool() {
+    static struct os_mempool* pool = NULL;
+    if (pool == NULL) {
+        struct os_mbuf* om = os_msys_get_pkthdr(0, 0);
+        if (om != NULL) {
+            pool = om->om_omp->omp_pool;
+            os_mbuf_free_chain(om);
+        }
+    }
+    return pool;
+}
+
 size_t BluetoothBLE::write(const uint8_t* data, size_t len) {
     // The TX attribute handle is assigned by ble_gatts_start() on the NimBLE
     // host task: read it here rather than copying it once in init(), which
@@ -445,7 +502,12 @@ size_t BluetoothBLE::write(const uint8_t* data, size_t len) {
     while (totalSent < len) {
         size_t chunkSize = min(len - totalSent, maxChunk);
 
-        struct os_mbuf* om = ble_hs_mbuf_from_flat(data + totalSent, chunkSize);
+        struct os_mempool* small = msys1Pool();
+        if (small == NULL || small->mp_num_free < MSYS_1_RESERVE) {
+            break;
+        }
+
+        struct os_mbuf* om = notifyMbuf(data + totalSent, chunkSize);
         if (om == NULL) {
             // log_msg(LOG_ERROR, "BLE: Failed to allocate mbuf");
             break;

@@ -133,7 +133,10 @@ CONFIG_BT_NIMBLE_HCI_EVT_LO_BUF_COUNT=4
 # v2.30.0: prepared (long) write entries 64 -> 8 (enough for a write of ~2 KB)
 CONFIG_BT_NIMBLE_ATT_MAX_PREP_ENTRIES=8
 # v2.30.0: small mbuf pool (256 B blocks) 12 -> 8 (BLE drop rate under a parameter
-# download is the same with 12 - notify throughput is limited by the link, not this pool)
+# download is the same with 12 - notify throughput is limited by the link, not this pool).
+# Notification payloads use MSYS_2 blocks and BluetoothBLE::write() keeps 3 blocks of
+# this pool free, so a telemetry stream never takes the blocks pairing and ATT
+# responses need (12 / 24 alone did not help)
 CONFIG_BT_NIMBLE_MSYS_1_BLOCK_COUNT=8
 # v2.30.0: data buffer pool (320 B blocks) 24 -> 12 - one connection only
 CONFIG_BT_NIMBLE_MSYS_2_BLOCK_COUNT=12
