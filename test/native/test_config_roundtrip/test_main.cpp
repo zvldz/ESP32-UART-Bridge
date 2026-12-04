@@ -66,6 +66,7 @@ static void setAllNonDefault(Config* c) {
     c->protocolOptimization = PROTOCOL_MAVLINK;
     c->udpBatchingEnabled = false;
     c->mavlinkRouting = true;
+    c->nmeaUsbInputFilter = false;
     c->sbusTimingKeeper = true;
     c->device5_config.role = D5_BT_SBUS_TEXT;
     c->device5_config.btSendRate = 30;

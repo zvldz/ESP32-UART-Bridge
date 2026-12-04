@@ -19,7 +19,7 @@ const TRACKED_FIELDS = [
     'wifiNetwork2Ssid', 'wifiNetwork2Pass', 'wifiNetwork3Ssid', 'wifiNetwork3Pass',
     'wifiNetwork4Ssid', 'wifiNetwork4Pass',
     'wifiNetwork0Hidden', 'wifiNetwork1Hidden', 'wifiNetwork2Hidden', 'wifiNetwork3Hidden', 'wifiNetwork4Hidden',
-    'protocolOptimization', 'mavlinkRouting', 'sbusTimingKeeper',
+    'protocolOptimization', 'mavlinkRouting', 'nmeaUsbInputFilter', 'sbusTimingKeeper',
     'device4TargetIP', 'device4TargetPort', 'device4SbusFormat',
     'device4AutoBroadcast', 'device4UdpTimeout', 'udpBatching',
     'device2OutRate', 'device3OutRate', 'device4OutRate', 'btSendRate', 'crsfFilter',
@@ -110,6 +110,7 @@ document.addEventListener('alpine:init', () => {
         // Protocol
         protocolOptimization: '0',
         mavlinkRouting: false,
+        nmeaUsbInputFilter: true,
         terminalAnsi: false,
         sbusTimingKeeper: false,
 
@@ -277,6 +278,11 @@ document.addEventListener('alpine:init', () => {
         // Computed: show MAVLink Routing section
         get showMavlinkRouting() {
             return this.protocolOptimization === '1' && !this.isSbusActive;
+        },
+
+        // Computed: show NMEA USB input filter option (NMEA protocol + Device 2 = USB)
+        get showNmeaUsbFilter() {
+            return this.protocolOptimization === '5' && this.device2Role === '2';
         },
 
         // Computed: is Terminal protocol active
@@ -1089,6 +1095,7 @@ document.addEventListener('alpine:init', () => {
                 // Protocol (convert to string for x-model select compatibility)
                 this.protocolOptimization = String(data.protocolOptimization ?? 0);
                 this.mavlinkRouting = data.mavlinkRouting ?? false;
+                this.nmeaUsbInputFilter = data.nmeaUsbInputFilter ?? true;
                 this.sbusTimingKeeper = data.sbusTimingKeeper ?? false;
 
                 // Log levels (convert to string for x-model select compatibility)
@@ -1218,6 +1225,7 @@ document.addEventListener('alpine:init', () => {
                 // Protocol
                 protocol_optimization: parseInt(this.protocolOptimization),
                 mavlink_routing: this.mavlinkRouting,
+                nmea_usb_filter: this.nmeaUsbInputFilter,
                 sbus_timing_keeper: this.sbusTimingKeeper,
                 udp_batching: this.udpBatching,
 
@@ -1436,7 +1444,7 @@ document.addEventListener('alpine:init', () => {
 
         // Protocol name (computed)
         get protocolName() {
-            const NAMES = { 0: 'RAW Protocol', 1: 'MAVLink Protocol', 2: 'SBUS Protocol', 3: 'CRSF Protocol', 4: 'Terminal Protocol' };
+            const NAMES = { 0: 'RAW Protocol', 1: 'MAVLink Protocol', 2: 'SBUS Protocol', 3: 'CRSF Protocol', 4: 'Terminal Protocol', 5: 'NMEA Protocol' };
             return NAMES[this.protocolType] || 'Unknown Protocol';
         },
 

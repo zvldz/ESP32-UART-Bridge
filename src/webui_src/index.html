@@ -570,6 +570,21 @@
                             </div>
                         </template>
 
+                        <!-- NMEA Protocol Stats -->
+                        <template x-if="$store.status.protocolType === 5">
+                            <div class="protocol-stats-grid">
+                                <div class="protocol-stats-card">
+                                    <h5>Summary: Sentence Statistics</h5>
+                                    <div class="stats-grid-2col">
+                                        <div>Sentences:</div><div><strong x-text="$store.status.protocolStats.parser?.sentencesParsed || 0"></strong></div>
+                                        <div>Invalid / Skipped:</div><div><strong x-text="$store.status.protocolStats.parser?.sentencesDropped || 0"></strong></div>
+                                        <div>Bytes Processed:</div><div><strong x-text="$store.status.formatBytes($store.status.protocolStats.parser?.bytesProcessed || 0)"></strong></div>
+                                        <div>Last Activity:</div><div><strong x-text="$store.status.formatLastActivity($store.status.protocolStats.parser?.lastActivityMs)"></strong></div>
+                                    </div>
+                                </div>
+                            </div>
+                        </template>
+
                         <!-- SBUS Protocol Stats -->
                         <template x-if="$store.status.protocolType === 2">
                             <div class="protocol-stats-grid">
@@ -1107,12 +1122,20 @@
                                     <option value="2" x-show="$store.app.isSbusActive">SBUS</option>
                                     <option value="3" x-show="$store.app.isCrsfActive">CRSF</option>
                                     <option value="4">Terminal</option>
+                                    <option value="5">NMEA</option>
                                 </select>
                                 <div id="mavlink-routing-section" x-show="$store.app.showMavlinkRouting">
                                     <label class="checkbox-label" title="Routes messages by target System ID. Fallback: broadcast">
                                         <input type="checkbox" id="mavlink-routing" name="mavlink_routing"
                                                x-model="$store.app.mavlinkRouting">
                                         <span>Target-only Routing</span>
+                                    </label>
+                                </div>
+                                <div id="nmea-usb-filter-section" x-show="$store.app.showNmeaUsbFilter">
+                                    <label class="checkbox-label" title="On: only valid NMEA sentences from the PC (USB) reach the GPS. Off: everything passes (needed for binary UBX commands, e.g. u-center)">
+                                        <input type="checkbox" id="nmea-usb-filter" name="nmea_usb_filter"
+                                               x-model="$store.app.nmeaUsbInputFilter">
+                                        <span>NMEA filter USB &rarr; GPS</span>
                                     </label>
                                 </div>
                                 <div id="sbus-timing-keeper-section" x-show="$store.app.showSbusTimingKeeper">

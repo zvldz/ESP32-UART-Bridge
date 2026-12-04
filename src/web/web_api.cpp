@@ -229,6 +229,7 @@ static void populateApiConfig(JsonDocument& doc) {
     doc["protocolOptimization"] = config.protocolOptimization;
     doc["udpBatchingEnabled"] = config.udpBatchingEnabled;
     doc["mavlinkRouting"] = config.mavlinkRouting;
+    doc["nmeaUsbInputFilter"] = config.nmeaUsbInputFilter;
     doc["sbusTimingKeeper"] = config.sbusTimingKeeper;
 
     // Log display count
@@ -777,7 +778,7 @@ void handleSaveJson(AsyncWebServerRequest *request) {
     // Protocol optimization
     if (doc.containsKey("protocol_optimization")) {
         int newProtocol = doc["protocol_optimization"] | -1;
-        if (newProtocol < PROTOCOL_RAW || newProtocol > PROTOCOL_TERMINAL) {
+        if (newProtocol < PROTOCOL_RAW || newProtocol > PROTOCOL_NMEA) {
             sendJsonError(request, 400, "Invalid protocol optimization");
             return;
         }
@@ -807,6 +808,15 @@ void handleSaveJson(AsyncWebServerRequest *request) {
             cfg.mavlinkRouting = newVal;
             configChanged = true;
             log_msg(LOG_INFO, "MAVLink routing: %s", newVal ? "enabled" : "disabled");
+        }
+    }
+
+    if (doc.containsKey("nmea_usb_filter")) {
+        bool newVal = doc["nmea_usb_filter"];
+        if (newVal != cfg.nmeaUsbInputFilter) {
+            cfg.nmeaUsbInputFilter = newVal;
+            configChanged = true;
+            log_msg(LOG_INFO, "NMEA USB input filter: %s", newVal ? "enabled" : "disabled");
         }
     }
 

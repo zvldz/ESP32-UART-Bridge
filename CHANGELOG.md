@@ -3,6 +3,7 @@
 ## v2.30.0-beta1 (in progress)
 
 ### Changes since alpha3
+- **NMEA protocol** (Protocol Optimization → NMEA): only checksum-valid NMEA 0183 sentences (`$...`, AIS `!...`) are passed on, whole, to every output (USB, UDP, UART2/3, Bluetooth); binary data and noise between them are skipped. With Device 2 = USB, "NMEA filter USB → GPS" lets only NMEA from the PC through - turn it off for binary UBX commands (u-center). Protocol statistics show sentences and dropped lines. Not tested with a GNSS receiver yet. Based on [PR #4](https://github.com/zvldz/ESP32-UART-Bridge/pull/4) by @visilya
 - **RGB LED: swap red / green** option (Advanced Configuration, boards with an RGB LED) for WS2812 LEDs wired GRB instead of RGB. Based on [PR #4](https://github.com/zvldz/ESP32-UART-Bridge/pull/4) by @visilya
 - **OTA**: a refused upload no longer reads "Update failed: Update failed: ..."
 

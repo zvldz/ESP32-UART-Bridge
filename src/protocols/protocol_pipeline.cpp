@@ -6,6 +6,7 @@
 #include "sbus_fast_parser.h"
 #include "sbus_router.h"
 #include "terminal_parser.h"
+#include "nmea_parser.h"
 #include <cstdarg>
 #if defined(MINIKIT_BT_ENABLED)
 #include "bluetooth_sender.h"
@@ -204,6 +205,10 @@ void ProtocolPipeline::setupFlows(Config* config) {
                 f.parser = new TerminalParser();
                 f.router = nullptr;
                 break;
+            case PROTOCOL_NMEA:
+                f.parser = new NmeaParser();
+                f.router = nullptr;
+                break;
             default:
                 f.parser = new RawParser();
                 f.router = nullptr;
@@ -287,6 +292,17 @@ void ProtocolPipeline::setupFlows(Config* config) {
                 f.parser = new TerminalParser();
                 f.router = nullptr;
                 break;
+            case PROTOCOL_NMEA:
+                // PC -> GPS: valid NMEA sentences only, or everything when the
+                // filter is off (binary UBX configuration, AssistNow data)
+                if (config->nmeaUsbInputFilter) {
+                    f.parser = new NmeaParser();
+                } else {
+                    f.parser = new RawParser();
+                    log_msg(LOG_INFO, "USB_Input flow: NMEA filter off, raw passthrough");
+                }
+                f.router = nullptr;
+                break;
             default:
                 f.parser = new RawParser();
                 f.router = nullptr;
@@ -324,6 +340,10 @@ void ProtocolPipeline::setupFlows(Config* config) {
                 break;
             case PROTOCOL_TERMINAL:
                 f.parser = new TerminalParser();
+                f.router = nullptr;
+                break;
+            case PROTOCOL_NMEA:
+                f.parser = new NmeaParser();
                 f.router = nullptr;
                 break;
             default:
@@ -365,6 +385,10 @@ void ProtocolPipeline::setupFlows(Config* config) {
                 f.parser = new TerminalParser();
                 f.router = nullptr;
                 break;
+            case PROTOCOL_NMEA:
+                f.parser = new NmeaParser();
+                f.router = nullptr;
+                break;
             default:
                 f.parser = new RawParser();
                 f.router = nullptr;
@@ -402,6 +426,10 @@ void ProtocolPipeline::setupFlows(Config* config) {
                 break;
             case PROTOCOL_TERMINAL:
                 f.parser = new TerminalParser();
+                f.router = nullptr;
+                break;
+            case PROTOCOL_NMEA:
+                f.parser = new NmeaParser();
                 f.router = nullptr;
                 break;
             default:
@@ -447,6 +475,10 @@ void ProtocolPipeline::setupFlows(Config* config) {
                 f.parser = new TerminalParser();
                 f.router = nullptr;
                 break;
+            case PROTOCOL_NMEA:
+                f.parser = new NmeaParser();
+                f.router = nullptr;
+                break;
             default:
                 f.parser = new RawParser();
                 f.router = nullptr;
@@ -490,6 +522,10 @@ void ProtocolPipeline::setupFlows(Config* config) {
                 break;
             case PROTOCOL_TERMINAL:
                 f.parser = new TerminalParser();
+                f.router = nullptr;
+                break;
+            case PROTOCOL_NMEA:
+                f.parser = new NmeaParser();
                 f.router = nullptr;
                 break;
             default:
@@ -1167,6 +1203,13 @@ void ProtocolPipeline::appendStatsToJson(JsonDocument& doc) {
 
             case PROTOCOL_TERMINAL: {  // Terminal (4)
                 parserStats["linesProcessed"] = ctx->protocol.stats->packetsDetected;
+                parserStats["bytesProcessed"] = ctx->protocol.stats->totalBytes;
+                break;
+            }
+
+            case PROTOCOL_NMEA: {  // NMEA (5)
+                parserStats["sentencesParsed"] = ctx->protocol.stats->packetsDetected;
+                parserStats["sentencesDropped"] = ctx->protocol.stats->detectionErrors;
                 parserStats["bytesProcessed"] = ctx->protocol.stats->totalBytes;
                 break;
             }
