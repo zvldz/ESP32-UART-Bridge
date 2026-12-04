@@ -146,6 +146,12 @@ static void populateApiConfig(JsonDocument& doc) {
     doc["stopbits"] = atoi(stop_bits_to_string(config.stopbits));
     doc["flowcontrol"] = config.flowcontrol;
     doc["uart1InvertRx"] = config.uart1InvertRx;
+    doc["ledSwapRG"] = config.ledSwapRG;
+#if defined(LED_TYPE_SINGLE_COLOR)
+    doc["rgbLed"] = false;
+#else
+    doc["rgbLed"] = true;
+#endif
 
     // WiFi configuration
     doc["ssid"] = config.ssid;
@@ -510,6 +516,15 @@ void handleSaveJson(AsyncWebServerRequest *request) {
             cfg.uart1InvertRx = newInvert;
             configChanged = true;
             log_msg(LOG_INFO, "UART1 RX inversion %s", newInvert ? "enabled" : "disabled");
+        }
+    }
+
+    if (doc.containsKey("ledSwapRG")) {
+        bool newSwap = doc["ledSwapRG"];
+        if (newSwap != cfg.ledSwapRG) {
+            cfg.ledSwapRG = newSwap;
+            configChanged = true;
+            log_msg(LOG_INFO, "LED red/green swap %s", newSwap ? "enabled" : "disabled");
         }
     }
 

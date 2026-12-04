@@ -3,6 +3,7 @@
 ## v2.30.0-beta1 (in progress)
 
 ### Changes since alpha3
+- **RGB LED: swap red / green** option (Advanced Configuration, boards with an RGB LED) for WS2812 LEDs wired GRB instead of RGB. Based on [PR #4](https://github.com/zvldz/ESP32-UART-Bridge/pull/4) by @visilya
 - **OTA**: a refused upload no longer reads "Update failed: Update failed: ..."
 
 ## v2.30.0-alpha3

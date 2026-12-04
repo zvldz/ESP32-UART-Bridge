@@ -1033,6 +1033,18 @@
                         <span class="section-arrow" x-text="$store.ui.advancedConfig ? '▼' : '▶'"></span>
                     </h4>
                     <div x-show="$store.ui.advancedConfig" x-collapse>
+                        <!-- RGB LED color order -->
+                        <div x-show="$store.app.rgbLed" x-cloak class="info-card">
+                            <h5 class="section-subtitle">💡 RGB LED</h5>
+                            <label title="Some WS2812 LEDs are wired GRB instead of RGB. Enable if green shows as red."
+                                   style="display: inline-flex; align-items: center; gap: 6px; margin: 0;">
+                                <input type="checkbox" name="ledSwapRG" id="ledSwapRG" value="1"
+                                       x-model="$store.app.ledSwapRG"
+                                       style="width: auto; height: auto; margin: 0;">
+                                Swap red / green (enable if green shows as red)
+                            </label>
+                        </div>
+
                         <!-- Device 4 Network Configuration (Alpine.js) -->
                         <div id="device4AdvancedConfig"
                              x-show="$store.app.showDevice4Network" x-cloak

@@ -29,6 +29,7 @@ static void setAllNonDefault(Config* c) {
     c->stopbits = UART_STOP_BITS_2;
     c->flowcontrol = true;
     c->uart1InvertRx = true;
+    c->ledSwapRG = true;
     c->ssid = "Bridge-AP";
     c->password = "secret123";
     c->wifi_ap_mode = WIFI_AP_ALWAYS_ON;

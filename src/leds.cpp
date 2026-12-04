@@ -1,6 +1,7 @@
 #include "leds.h"
 #include "logging.h"
 #include "defines.h"
+#include "config.h"
 #include <Arduino.h>
 #include <FastLED.h>
 
@@ -351,8 +352,14 @@ void leds_init() {
   #endif
 #else
     // Zero/SuperMini: FastLED for RGB LED
-    // Note: Some WS2812 variants use RGB order instead of standard GRB
-    FastLED.addLeds<WS2812B, LED_PIN1, RGB>(leds, NUM_LEDS);
+    // Note: Some WS2812 variants use RGB order instead of standard GRB; the
+    // order is fixed at init, a changed setting applies after the save reboot
+    extern Config config;
+    if (config.ledSwapRG) {
+        FastLED.addLeds<WS2812B, LED_PIN1, GRB>(leds, NUM_LEDS);
+    } else {
+        FastLED.addLeds<WS2812B, LED_PIN1, RGB>(leds, NUM_LEDS);
+    }
     FastLED.setBrightness(LED_BRIGHTNESS);
     FastLED.setMaxPowerInVoltsAndMilliamps(5, 100); // Limit power consumption
 

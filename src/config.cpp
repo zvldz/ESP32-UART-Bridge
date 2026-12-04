@@ -114,6 +114,7 @@ void config_init(Config* config) {
     config->stopbits = UART_STOP_BITS_1;
     config->flowcontrol = false;
     config->uart1InvertRx = false;
+    config->ledSwapRG = false;
     config->ssid = "";  // Empty = auto-generate unique SSID on first AP start
     config->password = DEFAULT_AP_PASSWORD;
     config->wifi_ap_mode = WIFI_AP_TEMPORARY;  // Default: WiFi on at boot, auto-disable after 5 min
@@ -312,6 +313,9 @@ bool config_load_from_json(Config* config, const String& jsonString, uint16_t* f
         config->flowcontrol = doc["uart"]["flowcontrol"] | false;
         config->uart1InvertRx = doc["uart"]["invert_rx"] | false;
     }
+
+    // System settings
+    config->ledSwapRG = doc["system"]["led_swap_rg"] | false;
 
     // Load WiFi settings
     if (doc["wifi"].is<JsonObject>()) {
@@ -531,6 +535,9 @@ static void populateConfigExportJson(JsonDocument& doc, const Config* config) {
     doc["uart"]["stopbits"] = stop_bits_to_string(config->stopbits);
     doc["uart"]["flowcontrol"] = config->flowcontrol;
     doc["uart"]["invert_rx"] = config->uart1InvertRx;
+
+    // System settings
+    doc["system"]["led_swap_rg"] = config->ledSwapRG;
 
     // WiFi settings
     doc["wifi"]["ssid"] = config->ssid;
