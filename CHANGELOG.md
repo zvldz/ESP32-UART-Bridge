@@ -1,20 +1,17 @@
 # CHANGELOG
 
-## v2.30.0-alpha2
+## v2.30.0-alpha3
 
-> **Pre-release for testing.** Built from the `audit` branch. Tested on hardware so far: MiniKit BLE (WiFi + BLE + web interface + MAVLink parameter download), MiniKit BT (Classic SPP), ESP32-S3-Zero BLE. Not yet tested on hardware: USB Host, SBUS inputs/outputs, the web flasher upgrade from 2.20 and OTA. Please report what works and what does not.
+> **Pre-release for testing.** Built from the `audit` branch. Tested on hardware so far: MiniKit BLE (WiFi + BLE + web interface + MAVLink parameter download, phone pairing under telemetry), MiniKit BT (Classic SPP), ESP32-S3-Zero BLE (pairing, data both ways, USB COM port through reboot, crash log). Not yet tested on hardware: USB Host, SBUS inputs/outputs, the web flasher upgrade from 2.20 and OTA. Please report what works and what does not.
 
-### Changes since alpha1
-- **BLE: client writes work** - every write from a phone was rejected since BLE support appeared (v2.18.14); pair the phone again once
-- **ESP32-S3 BLE builds in UART bridge mode**: the web interface loads with BLE + WiFi active (free internal RAM ~15 KB -> ~46 KB). Based on [PR #4](https://github.com/zvldz/ESP32-UART-Bridge/pull/4) by @visilya
-- **MiniKit BLE**: the web interface loads with BLE active (free RAM ~14 KB -> ~36 KB idle); remembers 4 paired phones instead of 10
-- **MiniKit, all builds**: smaller WiFi and TCP buffers; the TCP setting was silently out of range and fell back to a larger default
-- **Out of memory no longer reboots the board**: MAVLink packets, web requests and output queues are dropped and counted instead
-- **UDP output**: no more lost packets during a MAVLink parameter download (~60 per download before); failed sends show up as Dropped
-- **BLE and Bluetooth SPP** hold no packets while no client is connected (memory, and a drop counter that grew from boot)
-- **Crash History** survives a failed read of the log file; a buffer race at boot is fixed
-- **Web interface**: after a triple RESET the WiFi mode shows "Temporary AP", not "Client (Searching)"
-- **Boot log** shows the build date and time next to the version
+### Changes since alpha2
+- **BLE: pairing a phone while telemetry is streaming works** - before, it failed (host buffers taken by notifications) and the phone's writes were rejected
+- **MiniKit BLE: more free memory** - ~48 KB idle and ~21 KB at the lowest with the web page, a parameter download and a phone over BLE at once (was ~36 / ~9 KB); the web page loads completely
+- **MiniKit BLE and BT with Device 5 off** (and MiniKit BT in the temporary AP) release all Bluetooth memory: ~118-124 KB free idle instead of ~79-82 KB
+- **ESP32-S3: the USB COM port stays connected through a reboot** - a terminal or Mission Planner left open keeps working. Based on [PR #4](https://github.com/zvldz/ESP32-UART-Bridge/pull/4) by @visilya
+- **Out of memory**: the RAW, line-based (logs) and terminal parsers retry instead of rebooting the board
+- **ESP32-S3 BLE**: larger BLE host task stack (pairing left under 1 KB of it)
+- **Log**: no more line per BLE notification or per BLE data-length update
 
 The full list of changes in 2.30 follows.
 
@@ -60,7 +57,7 @@ Code-audit release: a staged review of the whole firmware and web UI (build, con
 - **ESP32-S3: the USB COM port stays connected through a reboot**: the boot code no longer switches the USB pad off or stops Serial, so a terminal or Mission Planner left open keeps the port and the data resumes by itself (before, the port vanished at every boot - and opening it resets the board). USB Host mode releases the pad explicitly before taking the PHY. Based on [PR #4](https://github.com/zvldz/ESP32-UART-Bridge/pull/4) by @visilya
 - **BLE writes from the client work**: since BLE support appeared (v2.18.14) the Nordic UART characteristics required an authenticated key, left over from a PIN-pairing draft, which the released Just Works pairing never gives, so every write from a phone or PC was rejected and only bridge -> client traffic worked. They now require encryption only (bonding unchanged); re-pair once after updating
 - **ESP32-S3 BLE builds in UART bridge mode**: the UART ring and the event task's read buffer live in PSRAM, the UART driver buffers are 4 + 4 KB and plain allocations above 4 KB go to PSRAM; with BLE + WiFi + the web interface the free internal heap went from ~15 KB (the web interface could not load) to ~46 KB. The SBUS input mode, the one verified with BLE before, was never short of memory. The bridge task stack is 10 KB on all boards (was 16 KB; measured peak under 3 KB with a MAVLink parameter download). Based on [PR #4](https://github.com/zvldz/ESP32-UART-Bridge/pull/4) by @visilya
-- **ESP32-S3 BLE builds: NimBLE host memory in PSRAM** (the BLE controller stays in internal RAM): ~20 KB more free internal heap (~65 KB with BLE + WiFi + MAVLink over UDP). Before, a BLE client connecting - especially a bonded phone reconnecting right at boot - could take the free internal heap down to ~1 KB
+- **ESP32-S3 BLE builds: NimBLE host memory in PSRAM** (the BLE controller stays in internal RAM): ~20 KB more free internal heap (~65 KB with BLE + WiFi + MAVLink over UDP). Before, a BLE client connecting - especially a bonded phone reconnecting right at boot - could take the free internal heap down to ~1 KB. The BLE host task stack is 5 KB (LE Secure Connections pairing left under 1 KB of the 4 KB)
 - **BLE**: notifications are split to the negotiated ATT MTU; a partially sent packet continues where it stopped, and is dropped if the client disconnects meanwhile; while no client is connected nothing is queued for it (queued packets held memory the other outputs needed). The same for Bluetooth SPP on MiniKit BT, where it also filled the drop counter before the first connection
 - **BLE: pairing while telemetry is streaming**: notifications took every small buffer of the BLE host, so pairing a phone during a MAVLink stream failed and its writes were rejected. Notification data now uses the larger buffers and a few small ones always stay free; failed pairing shows up in the log
 - **Bluetooth SPP**: one write in flight, congestion events honoured (no lost or reordered data under load)
