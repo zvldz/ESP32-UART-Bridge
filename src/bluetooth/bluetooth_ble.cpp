@@ -8,6 +8,7 @@
 #include "../device_stats.h"
 #include "../config.h"
 #include "nvs_flash.h"
+#include "esp_bt.h"
 #include <Preferences.h>
 
 extern Config config;
@@ -20,6 +21,13 @@ extern Config config;
 // This runs before LittleFS is mounted: the Device 5 role comes from the copy
 // config_save() keeps in Preferences. BLE also runs in the quick-reset temporary
 // AP, so unlike btClassicInUse() there is no quick-reset exception.
+//
+// ESP32 (MiniKit): with BLE off the whole controller and host memory is
+// released here in one call. Releasing only the BLE mode (what the core does
+// when this returns false) frees just the BLE-only exchange memory: the shared
+// controller regions, the Bluetooth BSS/data and the Classic exchange memory
+// (released by nimble_port_init() only when BLE starts) stay reserved. The
+// core then sees true and releases nothing more.
 // Starts true: if the core never calls the hook, nothing was released
 static bool bleMemoryKept = true;
 
@@ -30,6 +38,12 @@ extern "C" bool bleInUse() {
     prefs.end();
 
     bleMemoryKept = (d5role != 0);
+#if defined(CONFIG_IDF_TARGET_ESP32)
+    if (!bleMemoryKept) {
+        esp_bt_mem_release(ESP_BT_MODE_BTDM);
+        return true;
+    }
+#endif
     return bleMemoryKept;
 }
 
