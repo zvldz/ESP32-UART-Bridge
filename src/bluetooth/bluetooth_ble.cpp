@@ -6,14 +6,32 @@
 #include "../diagnostics.h"
 #include "../circular_buffer.h"
 #include "../device_stats.h"
+#include "../config.h"
 #include "nvs_flash.h"
+#include <Preferences.h>
+
+extern Config config;
 
 // initArduino() releases the BLE controller memory before setup() unless
 // bleInUse() returns true. The weak default is true only when the Arduino BLE
-// library is linked; this project uses NimBLE directly, so without the override
-// the controller later starts on freed memory ("HLI Magic mismatch", interrupt
-// watchdog reset at boot). Same on ESP32 and ESP32-S3
-extern "C" bool bleInUse() { return true; }
+// library is linked; this project uses NimBLE directly. Starting the controller
+// on released memory crashes the board ("HLI Magic mismatch", interrupt watchdog
+// reset at boot), so BluetoothBLE::init() refuses to start when it was released.
+// This runs before LittleFS is mounted: the Device 5 role comes from the copy
+// config_save() keeps in Preferences. BLE also runs in the quick-reset temporary
+// AP, so unlike btClassicInUse() there is no quick-reset exception.
+// Starts true: if the core never calls the hook, nothing was released
+static bool bleMemoryKept = true;
+
+extern "C" bool bleInUse() {
+    Preferences prefs;
+    prefs.begin("btconfig", true);  // read-only
+    uint8_t d5role = prefs.getUChar("d5_role", 0);  // D5_NONE = 0
+    prefs.end();
+
+    bleMemoryKept = (d5role != 0);
+    return bleMemoryKept;
+}
 
 // ESP-IDF NimBLE includes
 #include "nimble/nimble_port.h"
@@ -254,6 +272,19 @@ bool BluetoothBLE::init(const char* name) {
     if (initialized) {
         log_msg(LOG_WARNING, "BLE: Already initialized");
         return true;
+    }
+
+    // Controller memory was released at boot: the Preferences copy of the role
+    // said BLE is off while config.json has it on (e.g. a config written by an
+    // older version). Starting now would crash the board; store the role so the
+    // next boot keeps the memory and BLE starts
+    if (!bleMemoryKept) {
+        Preferences prefs;
+        prefs.begin("btconfig", false);
+        prefs.putUChar("d5_role", config.device5_config.role);
+        prefs.end();
+        log_msg(LOG_WARNING, "BLE: controller memory was released at boot - reboot to start BLE");
+        return false;
     }
 
     strncpy(deviceName, name, sizeof(deviceName) - 1);

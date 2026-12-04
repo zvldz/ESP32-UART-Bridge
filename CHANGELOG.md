@@ -43,6 +43,7 @@ Code-audit release: a staged review of the whole firmware and web UI (build, con
 - **Auto Broadcast** uses the broadcast address of the real subnet (netmask from DHCP) instead of assuming /24
 - **Router log levels**: short WiFi gaps (OK ↔ HOLD) log at DEBUG, entering FAILSAFE at WARNING
 - **MiniKit BLE remembers 4 paired devices** (was 10): pairing a fifth one replaces the oldest bond
+- **BLE builds with Device 5 off** release the BLE controller memory at boot (more free RAM for WiFi and the web interface); BLE starts after the reboot that saving the role does anyway
 
 ### Stability
 - **Config**: values loaded from flash are range-checked like the web form; the backup file is actually used for recovery; a failed write is reported instead of "saved"; a migration is saved; a config from a newer firmware is never overwritten; import never replaces the live config in place

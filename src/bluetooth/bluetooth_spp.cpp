@@ -18,7 +18,7 @@
 // btClassicInUse() returns true (the weak default is true only when the Arduino
 // BluetoothSerial library is linked; this project drives Bluedroid SPP directly).
 // Released memory makes esp_bt_controller_init() fail with ESP_ERR_INVALID_STATE.
-// The unused BLE half is released (bleInUse() keeps its default false here).
+// The unused BLE half is released (bleInUse() keeps its default false in BT builds).
 //
 // Returns true ONLY if BT will actually be used (D5 role != NONE and not quick reset)
 // This runs BEFORE our code, so we read config from NVS directly
