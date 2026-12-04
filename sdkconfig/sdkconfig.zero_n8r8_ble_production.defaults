@@ -125,10 +125,6 @@ CONFIG_COMPILER_OPTIMIZATION_PERF=y
 CONFIG_ETH_ENABLED=n
 CONFIG_IDF_COMPONENT_MANAGER=n
 
-# mbedTLS required for WiFi WPA2 encryption
-# Note: Cannot disable when WiFi + BLE coexist (GDMA channel conflict)
-CONFIG_MBEDTLS_ENABLED=y
-
 # Disable OpenSSL
 CONFIG_OPENSSL_ASSERT_DO_NOTHING=y
 
