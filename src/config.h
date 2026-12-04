@@ -8,15 +8,17 @@
 
 // Default values
 #define DEFAULT_WIFI_TX_POWER   52      // 13dBm (52 * 0.25dBm) - Medium power
-#define MAX_WIFI_NETWORKS       5       // Maximum WiFi networks for Client mode
+// MAX_WIFI_NETWORKS is defined in device_types.h next to the wifi_networks[] array
 
 // Configuration management interface
 void config_init(Config* config);
 void config_load(Config* config);
-void config_save(Config* config);
+bool config_save(Config* config);  // true only if the full file was written
 void config_migrate(Config* config);
 void config_reset_wifi(Config* config);  // Reset WiFi settings to defaults (AP mode)
-bool config_load_from_json(Config* config, const String& jsonString);
+// fileVersion (optional): receives the config version read from the JSON
+// before migration — lets the caller detect migration/downgrade reliably
+bool config_load_from_json(Config* config, const String& jsonString, uint16_t* fileVersion = nullptr);
 String config_to_json(Config* config);
 void config_to_json_stream(Print& output, const Config* config);
 

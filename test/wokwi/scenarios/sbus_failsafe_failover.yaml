@@ -1,0 +1,21 @@
+# S6-005: SBUS source reports failsafe but keeps streaming (receiver alive,
+# radio link lost). gen1 drives D1 (priority 0) with raw 600 (= 1255 us),
+# gen3 drives D3 with raw 1400 (= 1755 us). Unlike sbus_failover.yaml the
+# failing source does NOT go silent - only its failsafe flag is raised.
+name: 'SBUS failsafe flag failover D1 -> D3 -> D1'
+version: 1
+author: 'ESP32-UART-Bridge audit'
+steps:
+  - wait-serial: 'setup() complete'
+  - wait-serial: 'RC 1255,1255,1255'      # D1 active (priority 0)
+  - set-control:
+      part-id: gen1
+      name: failsafe
+      value: 1                             # D1 keeps streaming, flag raised
+  - wait-serial: 'RC 1755,1755,1755'      # Router moved to the healthy D3
+  - set-control:
+      part-id: gen1
+      name: failsafe
+      value: 0                             # D1 healthy again
+  - delay: 700ms                           # Anti-flap window is 500 ms
+  - wait-serial: 'RC 1255,1255,1255'      # Back on D1

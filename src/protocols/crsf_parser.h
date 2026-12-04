@@ -32,7 +32,7 @@ private:
     struct CrsfOutput {
         PacketSender* sender;
         uint32_t rateIntervalMs;
-        uint32_t lastRcSendMs;
+        uint32_t nextRcSendMs;  // Rate limiter schedule (rateLimitAllow)
         uint8_t crsfFilter;      // Bitmask: which frame groups to output
     };
     std::vector<CrsfOutput> textOutputs;
@@ -49,6 +49,18 @@ private:
             case CRSF_TYPE_FLIGHT_MODE:  return CRSF_FILTER_FLIGHT_MODE;
             default: return 0;  // Unknown types filtered out
         }
+    }
+
+    // Sign prefix for fixed-point text output. Integer and fraction parts are
+    // printed from the magnitude, so values in (-1, 0) keep their '-' (a plain
+    // "x / scale" integer part is 0 there and the sign would be lost)
+    static const char* signPrefix(long long v) { return (v < 0) ? "-" : ""; }
+
+    // CRSF attitude (radians * 10000) to degrees * 10, rounded half away from zero:
+    // deg10 = v * (180 / pi) / 1000 = v * 0.0573
+    static int radX10000ToDeg10(int16_t v) {
+        long p = (long)v * 573L;
+        return (int)((p + (p < 0 ? -5000L : 5000L)) / 10000L);
     }
 
     // Binary outputs: raw CRSF frames forwarded without conversion (no rate limiting)
@@ -135,16 +147,21 @@ private:
         // [10-11]  heading (degrees * 100)
         // [12-13]  altitude (meters + 1000m offset)
         // [14]     satellites
-        int32_t lat = (int32_t)((payload[0] << 24) | (payload[1] << 16) | (payload[2] << 8) | payload[3]);
-        int32_t lon = (int32_t)((payload[4] << 24) | (payload[5] << 16) | (payload[6] << 8) | payload[7]);
+        int32_t lat = (int32_t)(((uint32_t)payload[0] << 24) | (payload[1] << 16) | (payload[2] << 8) | payload[3]);
+        int32_t lon = (int32_t)(((uint32_t)payload[4] << 24) | (payload[5] << 16) | (payload[6] << 8) | payload[7]);
         uint16_t speed = (payload[8] << 8) | payload[9];
         uint16_t heading = (payload[10] << 8) | payload[11];
         int16_t alt = ((payload[12] << 8) | payload[13]) - 1000;
 
+        // Integer and fraction from the magnitude, sign printed separately:
+        // lat / 1e7 alone loses the '-' for coordinates in (-1, 0)
+        long long alat = (lat < 0) ? -(long long)lat : lat;
+        long long alon = (lon < 0) ? -(long long)lon : lon;
+
         int len = snprintf(textBuf, sizeof(textBuf),
-            "GPS %ld.%07ld,%ld.%07ld,%d.%d,%d.%02d,%d,%d\r\n",
-            (long)(lat / 10000000L), (long)(abs(lat) % 10000000L),
-            (long)(lon / 10000000L), (long)(abs(lon) % 10000000L),
+            "GPS %s%ld.%07ld,%s%ld.%07ld,%d.%d,%d.%02d,%d,%d\r\n",
+            signPrefix(lat), (long)(alat / 10000000LL), (long)(alat % 10000000LL),
+            signPrefix(lon), (long)(alon / 10000000LL), (long)(alon % 10000000LL),
             speed / 10, speed % 10,
             heading / 100, heading % 100,
             alt, payload[14]);
@@ -164,16 +181,15 @@ private:
         int16_t roll  = (int16_t)((payload[2] << 8) | payload[3]);
         int16_t yaw   = (int16_t)((payload[4] << 8) | payload[5]);
 
-        // Convert radians*10000 to degrees*10 (rad * 180/pi * 10000 ≈ 5729.6)
-        int pitchDeg10 = (int)(pitch * 573L / 1000);
-        int rollDeg10  = (int)(roll * 573L / 1000);
-        int yawDeg10   = (int)(yaw * 573L / 1000);
+        int pitchDeg10 = radX10000ToDeg10(pitch);
+        int rollDeg10  = radX10000ToDeg10(roll);
+        int yawDeg10   = radX10000ToDeg10(yaw);
 
         int len = snprintf(textBuf, sizeof(textBuf),
-            "ATT %d.%d,%d.%d,%d.%d\r\n",
-            pitchDeg10 / 10, abs(pitchDeg10) % 10,
-            rollDeg10 / 10, abs(rollDeg10) % 10,
-            yawDeg10 / 10, abs(yawDeg10) % 10);
+            "ATT %s%d.%d,%s%d.%d,%s%d.%d\r\n",
+            signPrefix(pitchDeg10), abs(pitchDeg10) / 10, abs(pitchDeg10) % 10,
+            signPrefix(rollDeg10),  abs(rollDeg10) / 10,  abs(rollDeg10) % 10,
+            signPrefix(yawDeg10),   abs(yawDeg10) / 10,   abs(yawDeg10) % 10);
 
         return (len > 0 && (size_t)len < sizeof(textBuf)) ? len : 0;
     }
@@ -200,18 +216,29 @@ private:
 
     // Format Baro Altitude: "ALT altitude,vario\r\n"
     size_t formatBaroAlt(const uint8_t* payload, size_t payloadLen) {
-        if (payloadLen < 4) return 0;
+        if (payloadLen < 2) return 0;
 
-        // Baro altitude payload (4 bytes, big-endian):
-        // [0-1] altitude (dm + 10000dm offset)
-        // [2-3] vario (cm/s, signed)
-        int16_t altDm = ((payload[0] << 8) | payload[1]) - 10000;
-        int16_t varioCms = (int16_t)((payload[2] << 8) | payload[3]);
+        // Baro altitude payload (big-endian), vario part is optional:
+        // [0-1] altitude: bit15=0 -> dm + 10000 offset, bit15=1 -> metres
+        // [2]   vario as int8, log-packed (Betaflight, ArduPilot; 3-byte payload)
+        // [2-3] vario as int16, cm/s (4-byte payload variant)
+        uint16_t altRaw = (payload[0] << 8) | payload[1];
+        int32_t altDm = (altRaw & 0x8000) ? (int32_t)(altRaw & 0x7FFF) * 10
+                                          : (int32_t)altRaw - 10000;
+        int32_t varioCms = 0;
+        if (payloadLen >= 4) {
+            varioCms = (int16_t)((payload[2] << 8) | payload[3]);
+        } else if (payloadLen == 3) {
+            // Inverse of the sender's compression: |v| = Kl * (e^(|b| * Kr) - 1)
+            int8_t packed = (int8_t)payload[2];
+            int32_t mag = lroundf(100.0f * (expf(abs((int)packed) * 0.026f) - 1.0f));
+            varioCms = (packed < 0) ? -mag : mag;
+        }
 
         int len = snprintf(textBuf, sizeof(textBuf),
-            "ALT %d.%d,%d.%02d\r\n",
-            altDm / 10, abs(altDm) % 10,
-            varioCms / 100, abs(varioCms) % 100);
+            "ALT %s%d.%d,%s%d.%02d\r\n",
+            signPrefix(altDm),    (int)(abs(altDm) / 10),     (int)(abs(altDm) % 10),
+            signPrefix(varioCms), (int)(abs(varioCms) / 100), (int)(abs(varioCms) % 100));
 
         return (len > 0 && (size_t)len < sizeof(textBuf)) ? len : 0;
     }
@@ -234,10 +261,9 @@ private:
         uint32_t now = millis();
         for (auto& out : textOutputs) {
             if (!(out.crsfFilter & CRSF_FILTER_RC)) continue;
-            if (out.rateIntervalMs > 0 && (now - out.lastRcSendMs) < out.rateIntervalMs) {
+            if (!rateLimitAllow(out.nextRcSendMs, out.rateIntervalMs, now)) {
                 continue;
             }
-            out.lastRcSendMs = now;
             out.sender->sendDirect((const uint8_t*)textBuf, textLen);
         }
     }
@@ -308,7 +334,7 @@ public:
         CrsfOutput out;
         out.sender = sender;
         out.rateIntervalMs = (rateHz > 0 && rateHz <= 100) ? (1000 / rateHz) : 0;
-        out.lastRcSendMs = 0;
+        out.nextRcSendMs = 0;
         out.crsfFilter = filter;
         textOutputs.push_back(out);
         log_msg(LOG_INFO, "CRSF text output: %s (%d Hz, filter: 0x%02X, total: %zu)", sender->getName(), rateHz, filter, textOutputs.size());
@@ -384,8 +410,8 @@ public:
         validFrames++;
         lastFrameTime = millis();
 
-        // Update device stats
-        g_deviceStats.device1.rxBytes.fetch_add(totalSize, std::memory_order_relaxed);
+        // Device 1 rxBytes is counted when the bytes are read from the UART,
+        // so only the activity timestamp is refreshed here
         g_deviceStats.lastGlobalActivity.store(millis(), std::memory_order_relaxed);
 
         // Process and output as text

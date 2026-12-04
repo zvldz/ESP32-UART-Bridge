@@ -28,11 +28,10 @@ static bool bleIsActive = false;                 // BLE active/connected
 #endif
 
 // LED state tracking
-static volatile bool ledUpdateNeeded = false;
-static volatile uint32_t pendingColorValue = 0;  // Store as uint32_t instead of CRGB
 static volatile unsigned long ledOffTime = 0;
 static volatile bool ledIsOn = false;
 static volatile ActivityType lastActivity = ACTIVITY_NONE;
+static bool buttonFeedbackShown = false;  // Click-feedback blink was running (loop task only)
 
 // Activity counters
 static volatile uint32_t uartRxCounter = 0;
@@ -224,7 +223,7 @@ static void processDataActivityUnderMutex() {
         // Color mixing logic for overlapping activities
         uint32_t pendingColor = 0;
 
-        if (ledOffTime > now && ledIsOn && activity != lastActivity) {
+        if (!time_reached(now, ledOffTime) && ledIsOn && activity != lastActivity) {
             // Different activity while LED is on - mix colors
             if ((lastActivity == ACTIVITY_UART_RX || lastActivity == ACTIVITY_USB_RX) &&
                 (activity == ACTIVITY_DEVICE3_TX || activity == ACTIVITY_DEVICE3_RX)) {
@@ -553,15 +552,21 @@ void led_process_updates() {
     
     bool buttonActive = processBlinkPatternUnderMutex(BLINK_BUTTON);
     if (buttonActive) {
+        buttonFeedbackShown = true;
         xSemaphoreGive(ledMutex);
         return;
     }
-    
-    // Process pending LED changes after button feedback
-    if (ledUpdateNeeded) {
-        leds[0] = CRGB(pendingColorValue);
-        FastLED.show();
-        ledUpdateNeeded = false;
+
+    // Click feedback just ended: in network mode static colors are written
+    // once by led_set_mode() and never redrawn here, so restore the current
+    // mode (outside the mutex - led_set_mode() takes it itself)
+    if (buttonFeedbackShown) {
+        buttonFeedbackShown = false;
+        if (bridgeMode == BRIDGE_NET) {
+            xSemaphoreGive(ledMutex);
+            led_set_mode(currentLedMode);
+            return;
+        }
     }
     
     // Client modes

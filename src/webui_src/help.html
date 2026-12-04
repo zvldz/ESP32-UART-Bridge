@@ -53,17 +53,19 @@
                     - Connects to existing WiFi networks (up to 5 with priority)<br>
                     - Remote access using assigned IP or mDNS hostname<br>
                     - Automatic fallback to next network on connection failure<br>
-                    - <strong>Smart Connection:</strong> Scans every 15s, 5 password retries then tries next SSID (if configured)<br>
+                    - <strong>Smart Connection:</strong> Scans every 15s, 5 attempts per network then the next visible SSID; when all are used up, a new round from the highest priority<br>
+                    - <strong>Hidden networks:</strong> tick "Hidden network" for an SSID that is not broadcast - it is tried directly in its priority turn (a scan never shows it)<br>
                     - Unlimited reconnection after successful initial connection<br><br>
                     <strong>WiFi "At Boot" Options:</strong><br>
                     - <strong>Disabled:</strong> WiFi off at startup (activate via triple-click)<br>
-                    - <strong>Temporary:</strong> WiFi starts, auto-disables after 5 min if no activity<br>
+                    - <strong>Temporary:</strong> WiFi starts, auto-disables after 5 min if no activity (AP: no clients, Client: no web access)<br>
                     - <strong>Always On:</strong> WiFi remains active indefinitely
                 </div>
                 <div class="warning">
                     <strong>💡 WiFi Mode Tips:</strong><br>
                     - <strong>LED Indicators:</strong> Blue (AP), Orange blink (Client searching), Green solid (connected), Red blink (wrong password)<br>
                     - <strong>Triple-click logic:</strong> Standalone→saved mode, Client→temporary AP<br>
+                    - <strong>Button-activated WiFi</strong> (triple-click / MiniKit triple RESET) is temporary: off after 20 min without activity (5 min if "At Boot" is Temporary)<br>
                     - <strong>Recovery:</strong> Hold BOOT 5s to reset (S3), or Factory Reset via web UI (MiniKit)<br>
                     - <strong>Remote access:</strong> Use "Always On" boot mode for always-on connectivity
                 </div>
@@ -80,14 +82,14 @@
                     - Higher power increases range but may cause instability<br>
                     - Default: 13dBm (Medium) - good balance for most setups<br><br>
                     <strong>📻 AP Channel (AP mode only):</strong><br>
-                    - Select WiFi channel 1-13 for Access Point mode<br>
+                    - Select WiFi channel 1-11 for Access Point mode<br>
                     - Use WiFi analyzer app to find least congested channel<br>
                     - Channels 1, 6, 11 are non-overlapping (recommended)<br>
                     - Default: Channel 1<br><br>
                     <strong>📤 Auto Broadcast (Client + UDP TX modes):</strong><br>
-                    - Automatically discovers UDP targets on the network<br>
-                    - Sends broadcast packets to find listening clients<br>
-                    - Useful when target IP is unknown or dynamic<br>
+                    - Sends to the broadcast address of the subnet the device joined (taken from DHCP) instead of a fixed target IP<br>
+                    - Every listener on that network receives the packets<br>
+                    - Useful when the target IP is unknown or changes<br>
                     - Available only in Client mode with UDP TX/SBUS UDP TX roles
                 </div>
             </div>
@@ -254,7 +256,7 @@
                     - <strong>SBUS Input:</strong> Third SBUS source for failover<br>
                     - <strong>SBUS Output:</strong> Send SBUS to flight controller (binary format)<br>
                     - <strong>SBUS Text Output:</strong> Text format via UART<br>
-                    - <strong>CRSF Bridge:</strong> Raw CRSF binary frames via UART3 (bidirectional)
+                    - <strong>CRSF Bridge:</strong> Raw CRSF binary frames via UART3 (one-directional, to FC)
                 </div>
 
                 <div class="success" style="margin-top: 15px;">
@@ -378,7 +380,7 @@
                     <li><strong>Device Settings:</strong> Configure UART protocol and baud rate on your device</li>
                     <li><strong>Bridge Settings:</strong> Use this web interface to configure UART speed</li>
                     <li><strong>USB Mode:</strong> Select Device or Host mode based on your setup</li>
-                    <li><strong>Network Mode:</strong> Choose temporary (triple-click) or permanent (web checkbox)</li>
+                    <li><strong>Network Mode:</strong> Choose temporary (triple-click) or permanent ("At Boot" = Always On)</li>
                     <li><strong>USB Connection:</strong> Connect USB cable and select COM port in your application</li>
                 </ol>
             </div>
@@ -408,6 +410,7 @@
                     <tr><td>Forgot WiFi password</td><td>Hold BOOT 5s to reset (S3 only). MiniKit: use Factory Reset in web UI</td></tr>
                     <tr><td>Frequent crashes</td><td>Check Crash History on main page for patterns</td></tr>
                     <tr><td>Mission Planner reset loops</td><td>Enable "Disable RTS resets on ESP32 SerialUSB" in Mission Planner connection settings. ESP32-S3's native USB outputs bootloader messages that can confuse some applications.</td></tr>
+                    <tr><td>Bridge stops after closing a terminal (no WiFi, COM port still there)</td><td>The DTR/RTS lines reset the chip into the bootloader (USB hardware, not firmware). Press RESET or power-cycle, and turn off DTR/RTS in the terminal program (RealTerm: Pins tab, clear DTR and RTS before closing)</td></tr>
                 </table>
             </div>
         </div>
@@ -469,7 +472,7 @@
                     - Hold during power-on for firmware update mode<br><br>
                     <strong>Mode Selection Summary:</strong><br>
                     - <strong>Temporary WiFi:</strong> Triple-click from any mode<br>
-                    - <strong>Permanent WiFi:</strong> Enable checkbox in web interface<br>
+                    - <strong>Permanent WiFi:</strong> "At Boot" = Always On in web interface<br>
                     - <strong>WiFi Recovery:</strong> Hold 5s to reset, then triple-click
                 </div>
                 <div class="warning" style="margin-top: 15px;">
@@ -496,7 +499,7 @@
                     <strong>The device automatically logs system crashes to help diagnose issues:</strong><br>
                     <br>
                     <strong>What is logged:</strong><br>
-                    - Reset reason (PANIC, TASK_WDT, etc.)<br>
+                    - Reset reason (PANIC, TASK_WDT, BROWNOUT, etc.)<br>
                     - Uptime before crash<br>
                     - Free heap memory<br>
                     - Minimum heap during session<br>
@@ -512,6 +515,7 @@
                     - Low heap values → Out of memory<br>
                     - TASK_WDT → Task blocked (often USB disconnect)<br>
                     - PANIC → Software exception<br>
+                    - BROWNOUT → Supply voltage dropped (check power source / USB cable)<br>
                 </div>
             </div>
         </div>

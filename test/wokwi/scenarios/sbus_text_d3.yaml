@@ -1,0 +1,11 @@
+# SBUS injection: the serial monitor's TX drives D3 RX (GPIO16 = UART2 on MiniKit,
+# SBUS_IN at 100000 8E2 inverted). The firmware routes frames via SbusRouter to the
+# USB SBUS text output on UART0 (D2_USB_SBUS_TEXT).
+name: 'SBUS in (D3) -> USB text'
+version: 1
+author: 'ESP32-UART-Bridge audit'
+steps:
+  - wait-serial: 'setup() complete'
+  - delay: 2000ms
+  - write-serial: [15, 224, 3, 31, 248, 192, 7, 62, 240, 129, 15, 124, 224, 3, 31, 248, 192, 7, 62, 240, 129, 15, 124, 0, 0, 15, 224, 3, 31, 248, 192, 7, 62, 240, 129, 15, 124, 224, 3, 31, 248, 192, 7, 62, 240, 129, 15, 124, 0, 0, 15, 224, 3, 31, 248, 192, 7, 62, 240, 129, 15, 124, 224, 3, 31, 248, 192, 7, 62, 240, 129, 15, 124, 0, 0]
+  - wait-serial: 'RC 1500,1500,1500'

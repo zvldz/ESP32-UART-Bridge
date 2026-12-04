@@ -5,14 +5,16 @@
 #include "packet_memory_pool.h"
 #include "../logging.h"
 #include <Arduino.h>
+#include <new>
 
 class RawParser : public ProtocolParser {
 private:
-    // Timeout constants (from adaptive_buffer.h)
+    // Idle timeouts are measured by the buffer in microseconds; the emergency
+    // timeout is measured against the millisecond time passed to parse()
     static constexpr uint32_t TIMEOUT_SMALL_US = 200;
     static constexpr uint32_t TIMEOUT_MEDIUM_US = 1000;
     static constexpr uint32_t TIMEOUT_LARGE_US = 5000;
-    static constexpr uint32_t TIMEOUT_EMERGENCY_US = 15000;
+    static constexpr uint32_t TIMEOUT_EMERGENCY_MS = 15;
     
     // Packet size thresholds
     static constexpr size_t PACKET_SIZE_SMALL = 12;
@@ -70,7 +72,7 @@ public:
         }
         
         // Emergency timeout
-        else if (timeInBuffer >= TIMEOUT_EMERGENCY_US) {
+        else if (timeInBuffer >= TIMEOUT_EMERGENCY_MS) {
             shouldTransmit = true;
         }
         
@@ -101,9 +103,13 @@ public:
                 dataSize = min(available_data, (size_t)512);
             }
 
-            // Create a single "packet" with chunk data
+            // Create a single "packet" with chunk data. Out of memory: nothing is
+            // consumed, the data stays in the buffer for the next pass
+            result.packets = new (std::nothrow) ParsedPacket[1];
+            if (!result.packets) {
+                return result;
+            }
             result.count = 1;
-            result.packets = new ParsedPacket[1];
 
             // Get data from buffer
             auto segments = buffer->getReadSegments();

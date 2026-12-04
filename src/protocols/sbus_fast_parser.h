@@ -49,9 +49,10 @@ public:
             return true;  // Handled
         }
 
-        // Validate end byte (all 4 valid SBUS end bytes)
+        // Validate end byte: SBUS 0x00 or one of the four S.BUS2 slot footers
         if (view.ptr[24] != 0x00 && view.ptr[24] != 0x04 &&
-            view.ptr[24] != 0x14 && view.ptr[24] != 0x24) {
+            view.ptr[24] != 0x14 && view.ptr[24] != 0x24 &&
+            view.ptr[24] != 0x34) {
             // Invalid end byte - resync by consuming only 1 byte
             buffer->consume(1);  // Slide window
             invalidFrames++;
@@ -66,18 +67,21 @@ public:
         validFrames++;
         lastFrameTime = millis();
 
-        // Update shared RC channel data for web UI monitor
-        uint16_t raw[16];
-        unpackSbusChannels(frame + 1, raw);
-        for (int i = 0; i < 16; i++) rcChannels.channels[i] = sbusToUs(raw[i]);
-        rcChannels.lastUpdateMs = lastFrameTime;
-
         // Route through singleton router
         // Router will handle:
         // - Source selection (Auto/Manual)
         // - Failsafe state management
         // - Writing to all registered outputs
-        router->routeFrame(frame, sourceId);
+        bool routed = router->routeFrame(frame, sourceId);
+
+        // Update shared RC channel data for web UI monitor, only from the frame
+        // that actually went out (a backup source must not overwrite the sticks)
+        if (routed) {
+            uint16_t raw[16];
+            unpackSbusChannels(frame + 1, raw);
+            for (int i = 0; i < 16; i++) rcChannels.channels[i] = sbusToUs(raw[i]);
+            rcChannels.lastUpdateMs = lastFrameTime;
+        }
 
         return true;  // Processed via fast path
     }

@@ -15,10 +15,20 @@ public:
     struct DmaConfig {
         bool useEventTask = true;         // Create event task for interrupt-driven operation
 #if defined(BOARD_MINIKIT_ESP32)
-        // MiniKit: no PSRAM, limited heap (~160KB) - reduced buffers (2x smaller)
+        // MiniKit: no PSRAM, limited heap (~160KB) - reduced buffers.
+        // TX: Uart1TxService queues in its own ring and writes only what
+        // availableForWrite() reports, so the driver buffer needs no depth.
+        // Ring: drained by the bridge task about every 1 ms; 4 KB is ~44 ms at 921600
+        size_t dmaRxBufSize = 4096;       // DMA RX buffer size (4KB)
+        size_t dmaTxBufSize = 1024;       // DMA TX buffer size (1KB)
+        size_t ringBufSize = 4096;        // Application ring buffer size (4KB)
+#elif defined(BLE_ENABLED)
+        // S3 with BLE: the driver buffers are internal RAM, which BLE + WiFi leave
+        // short in UART bridge mode - same driver sizes as MiniKit. The ring
+        // stays large: it lives in PSRAM (allocCpuBuffer)
         size_t dmaRxBufSize = 4096;       // DMA RX buffer size (4KB)
         size_t dmaTxBufSize = 4096;       // DMA TX buffer size (4KB)
-        size_t ringBufSize = 8192;        // Application ring buffer size (8KB)
+        size_t ringBufSize = 16384;       // Application ring buffer size (16KB)
 #else
         size_t dmaRxBufSize = 8192;       // DMA RX buffer size (8KB)
         size_t dmaTxBufSize = 8192;       // DMA TX buffer size (8KB)
@@ -51,8 +61,8 @@ private:
     uint8_t* rx_ring_buf;
     volatile size_t rx_head;
     volatile size_t rx_tail;
-    std::atomic<bool> packet_timeout_flag;
     std::atomic<bool> overrun_flag;
+    std::atomic<bool> stop_event_task;  // end() -> event task shutdown request
     
     // Configuration storage
     DmaConfig dmaConfig;     // DMA-specific configuration
@@ -65,9 +75,10 @@ private:
     bool flowControlEnabled = false;  // Track if flow control is enabled
     
     // Statistics
-    volatile uint32_t rx_bytes_total;
+    volatile uint32_t rx_bytes_total;   // Bytes delivered into the ring buffer
     volatile uint32_t tx_bytes_total;
     volatile uint32_t overrun_count;
+    volatile uint32_t rx_dropped_bytes; // Bytes dropped on ring-buffer overflow
     
     // Private methods
     void processRxData(const uint8_t* data, size_t len);
@@ -99,7 +110,8 @@ public:
     void setRxBufferSize(size_t size) override;
     
     // Extended interface
-    bool hasPacketTimeout() override;
+    // Note: hasPacketTimeout is not overridden - there is no RX idle-timeout
+    // event to wire it to (UART_DATA_BREAK is TX break completion)
     bool hasOverrun() override;
     size_t getRxBufferSize() override { return RING_BUF_SIZE; }
     
@@ -113,6 +125,7 @@ public:
     uint32_t getRxBytesTotal() const { return rx_bytes_total; }
     uint32_t getTxBytesTotal() const { return tx_bytes_total; }
     uint32_t getOverrunCount() const { return overrun_count; }
+    uint32_t getRxDroppedBytes() const { return rx_dropped_bytes; }
     
     // Poll events for non-event-task mode
     // Checks UART queue and processes any pending events

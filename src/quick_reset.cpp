@@ -6,6 +6,7 @@
 #include "logging.h"
 #include <esp_system.h>
 #include <Preferences.h>
+#include "reset_reason.h"
 
 #define QUICK_RESET_THRESHOLD_MS  3000   // Max uptime to count as "quick"
 #define QUICK_RESET_COUNT_TARGET  2      // 2 quick resets = 3 button presses
@@ -24,11 +25,7 @@ void quickResetInit() {
 
     // MiniKit RESET button gives POWERON (not EXT), so we accept any reason
     // Crashes (PANIC, WDT, BROWNOUT) clear the counter to prevent boot loop triggers
-    bool isCrash = (reason == ESP_RST_PANIC ||
-                    reason == ESP_RST_INT_WDT ||
-                    reason == ESP_RST_TASK_WDT ||
-                    reason == ESP_RST_WDT ||
-                    reason == ESP_RST_BROWNOUT);
+    bool isCrash = isAbnormalReset(reason);
 
     // Crash - clear counter (boot loop protection)
     if (isCrash) {
@@ -52,9 +49,11 @@ void quickResetInit() {
         quickResetCount = 0;  // Reset for next time
     }
 
-    // Save updated count and reset uptime for this session
+    // Save updated count and mark this session as started: 1 (not 0) so a
+    // RESET before the first uptime write still counts as quick; 0 is kept
+    // for "no session recorded" (first boot, after a crash)
     prefs.putInt("count", quickResetCount);
-    prefs.putULong("uptime", 0);
+    prefs.putULong("uptime", 1);
     prefs.end();
 }
 
@@ -63,14 +62,21 @@ bool quickResetDetected() {
 }
 
 void quickResetUpdateUptime() {
-    // Update NVS with current uptime, but only during detection window
-    // After threshold passed, no need to keep updating
+    // Update NVS with current uptime, but only during detection window.
+    // The first call after the window writes once more, so the stored value
+    // always ends >= threshold for a long session even when setup() ran past
+    // the window; after that NVS is never touched again (millis() wrap
+    // cannot reopen the window)
+    static bool windowClosed = false;
+    if (windowClosed) return;
+
     unsigned long now = millis();
-    if (now < QUICK_RESET_THRESHOLD_MS + 500) {  // +500ms safety margin
-        prefs.begin(NVS_NAMESPACE, false);
-        prefs.putULong("uptime", now);
-        prefs.end();
+    if (now >= QUICK_RESET_THRESHOLD_MS + 500) {  // +500ms safety margin
+        windowClosed = true;
     }
+    prefs.begin(NVS_NAMESPACE, false);
+    prefs.putULong("uptime", now);
+    prefs.end();
 }
 
 #endif // BOARD_MINIKIT_ESP32

@@ -1,5 +1,115 @@
 # CHANGELOG
 
+## v2.30.0-alpha3
+
+> **Pre-release for testing.** Built from the `audit` branch. Tested on hardware so far: MiniKit BLE (WiFi + BLE + web interface + MAVLink parameter download, phone pairing under telemetry), MiniKit BT (Classic SPP), ESP32-S3-Zero BLE (pairing, data both ways, USB COM port through reboot, crash log). Not yet tested on hardware: USB Host, SBUS inputs/outputs, the web flasher upgrade from 2.20 and OTA. Please report what works and what does not.
+
+### Changes since alpha2
+- **BLE: pairing a phone while telemetry is streaming works** - before, it failed (host buffers taken by notifications) and the phone's writes were rejected
+- **MiniKit BLE: more free memory** - ~48 KB idle and ~21 KB at the lowest with the web page, a parameter download and a phone over BLE at once (was ~36 / ~9 KB); the web page loads completely
+- **MiniKit BLE and BT with Device 5 off** (and MiniKit BT in the temporary AP) release all Bluetooth memory: ~118-124 KB free idle instead of ~79-82 KB
+- **ESP32-S3: the USB COM port stays connected through a reboot** - a terminal or Mission Planner left open keeps working. Based on [PR #4](https://github.com/zvldz/ESP32-UART-Bridge/pull/4) by @visilya
+- **Out of memory**: the RAW, line-based (logs) and terminal parsers retry instead of rebooting the board
+- **ESP32-S3 BLE**: larger BLE host task stack (pairing left under 1 KB of it)
+- **Log**: no more line per BLE notification or per BLE data-length update
+
+The full list of changes in 2.30 follows.
+
+Code-audit release: a staged review of the whole firmware and web UI (build, config, buffers, task setup, data path, transports, parsers, diagnostics, web interface) followed by an independent review of the fixes themselves. It also moves to a new platform (pioarduino 61.04.00 / Arduino core 4.0.0 / ESP-IDF 6.1.1) and a new flash layout on 4 MB boards.
+
+> **⚠️ Breaking change - install this version with the [web flasher](https://zvldz.github.io/ESP32-UART-Bridge/), not over the air.**
+>
+> All 4 MB boards (ESP32-S3-Zero, Super Mini, XIAO ESP32-S3, MiniKit) get a new partition table: firmware slots grow from 1600 KB to 1920 KB, the file system (config + crash log) shrinks from 384 KB to 128 KB. An OTA update replaces only the firmware, never the partition table: it may still install, but the device keeps the old 1600 KB slots (Device Info shows "Flash layout: old"), and a later, larger version will be refused with "Not Enough Space". Flashing once over USB fixes it for good.
+>
+> **Before flashing, export your configuration** (Configuration Backup → Export Config): the file system moves and starts empty; restore it with Import Config after flashing. ESP32-S3-Zero N8R8 (8 MB) is not affected.
+
+### New Features
+- **Hidden WiFi networks**: each client network has a "Hidden network" checkbox; hidden networks are joined directly instead of being expected in the scan results
+- **Multiple client networks are tried in turn**: the client cycles through all configured networks instead of sticking to the first one; a network that has connected before is never marked "wrong password" because of a temporary failure
+- **CRSF Text Output over Classic Bluetooth (MiniKit BT)**: Device 5 role "CRSF Text Output" now works over SPP as it does over BLE (the option was offered before but sent nothing)
+- **Brownouts in Crash History**: a supply-voltage reset is recorded like a panic or watchdog reset (no backtrace), so a weak power source shows up in the web UI
+
+### Behaviour Changes
+- **SBUS Timing Keeper and failsafe**: the router state (OK → HOLD after 40 ms → FAILSAFE after 100 ms) now also advances while the UDP source is silent. After 100 ms without a new frame the repeated frames carry the SBUS failsafe and frame-lost flags, so the flight controller sees the signal loss; recovery needs two real frames of the active source. The HOLD/FAILSAFE description in the v2.18.4 notes refers to the earlier hub implementation
+- **SBUS failover leaves a source that reports failsafe**: a receiver that keeps sending frames with the failsafe flag (radio link lost) yields to a healthy backup source
+- **Output rate limits are met**: SBUS/CRSF text and SBUS outputs now send at the configured rate (e.g. 50 Hz from 14 ms frames instead of ~36 Hz)
+- **SBUS over UDP**: at the native frame rate three frames are batched into one datagram as documented; with a rate limit every frame goes out on its own
+- **CRSF is one-directional**: the unused reverse channel (USB/UART3 → receiver) was removed; CRSF Bridge roles on Device 2/3 no longer allocate an input buffer
+- **Web API**: actions used only by UI buttons are POST now - `/sbus/set_source`, `/sbus/set_mode`, `/clear_crashlog`, `/reset_stats`, `/terminal_clear` (query parameters unchanged). `/reboot` and `/test_crash` stay GET for typing into the browser
+- **Temporary WiFi**: a network opened with the button / triple RESET restarts its auto-off window on activity; in AP mode a connected client keeps it on, in client mode web access does
+- **Auto Broadcast** uses the broadcast address of the real subnet (netmask from DHCP) instead of assuming /24
+- **Router log levels**: short WiFi gaps (OK ↔ HOLD) log at DEBUG, entering FAILSAFE at WARNING
+- **MiniKit BLE remembers 4 paired devices** (was 10): pairing a fifth one replaces the oldest bond
+- **BLE builds with Device 5 off** release the Bluetooth memory at boot (MiniKit BLE: ~40 KB more free RAM, ~118 KB idle instead of ~79 KB); BLE starts after the reboot that saving the role does anyway
+- **MiniKit BT with Device 5 off or in the temporary AP** releases all Bluetooth memory, not only the Classic part: heap 246 → 275 KB, ~124 KB free idle (was ~82 KB)
+
+### Stability
+- **Config**: values loaded from flash are range-checked like the web form; the backup file is actually used for recovery; a failed write is reported instead of "saved"; a migration is saved; a config from a newer firmware is never overwritten; import never replaces the live config in place
+- **Web /save**: the body size is checked before allocating; the request is validated and applied to a copy, so a rejected value leaves the config untouched; an AP password/SSID that did not change is not re-validated (imported values no longer block unrelated saves)
+- **OTA**: a disconnect during the upload aborts and resumes the bridge; "updated" is reported only for a verified image
+- **Reboot / factory reset / test crash** send their response before acting
+- **Packet queues** of all senders are protected against concurrent access; the byte cap is enforced
+- **Buffers**: memory-pool heap fallback no longer leaks; Bluetooth input eviction is race-free; parser linearisation is bounds-checked; the Bluetooth input buffer is allocated on BLE builds too (without it data from a BLE client had no path to UART); a buffer is handed to other tasks only after it is initialized (a boot-time crash)
+- **Out of memory no longer reboots the board**: with C++ exceptions disabled every failed `new (std::nothrow)` aborted instead of returning null, so all the existing out-of-memory checks were dead. The MAVLink parser now drops packets it cannot allocate (counted in the flow's Dropped, logged once per second), and the web server drops a GET request without answering when internal RAM is nearly exhausted (the page polls again) - the web library allocates responses with plain `new`, which still aborts. The RAW, line-based (logs) and terminal parsers leave the data in the input buffer and retry instead of rebooting. Output queues (USB, UART, UDP, Bluetooth) drop a packet instead of growing when the heap is nearly exhausted (counted as Dropped, logged once per second) - a queue that grew with no memory left rebooted the board
+- **MiniKit BLE builds: memory**: with BLE + WiFi + the web interface the free internal heap was ~14 KB and the web page failed to load or crashed the board. Fewer WiFi static RX buffers (10 → 6, block-ack window 16 → 6), smaller NimBLE and controller pools for one connection without scanning, a 2 KB USB input buffer, a 1 KB UART event buffer, Device 1 UART driver TX buffer 4 → 1 KB and receive ring 8 → 4 KB, main loop stack 8 → 6 KB and bridge task stack 10 → 6 KB (all MiniKit builds): ~48 KB free when idle, ~21 KB at the lowest with the web page, a Mission Planner parameter download and a phone over BLE at the same time. On all MiniKit builds the TCP buffers are 2920 bytes: the 1460 set before is outside the allowed range and silently became 5760
+- **UART DMA**: bounded reads from a fixed poll buffer, clean event-task shutdown, honest RX statistics; UART1 TX no longer drops the second ring segment after a partial write
+- **USB**: a USB frame that does not fit is skipped instead of blocking the bridge task; USB Host recovers halted pipes instead of going silent until re-plug, re-opens a device that keeps failing, and cleans up fully when setup fails
+- **ESP32-S3: the USB COM port stays connected through a reboot**: the boot code no longer switches the USB pad off or stops Serial, so a terminal or Mission Planner left open keeps the port and the data resumes by itself (before, the port vanished at every boot - and opening it resets the board). USB Host mode releases the pad explicitly before taking the PHY. Based on [PR #4](https://github.com/zvldz/ESP32-UART-Bridge/pull/4) by @visilya
+- **BLE writes from the client work**: since BLE support appeared (v2.18.14) the Nordic UART characteristics required an authenticated key, left over from a PIN-pairing draft, which the released Just Works pairing never gives, so every write from a phone or PC was rejected and only bridge -> client traffic worked. They now require encryption only (bonding unchanged); re-pair once after updating
+- **ESP32-S3 BLE builds in UART bridge mode**: the UART ring and the event task's read buffer live in PSRAM, the UART driver buffers are 4 + 4 KB and plain allocations above 4 KB go to PSRAM; with BLE + WiFi + the web interface the free internal heap went from ~15 KB (the web interface could not load) to ~46 KB. The SBUS input mode, the one verified with BLE before, was never short of memory. The bridge task stack is 10 KB on all boards (was 16 KB; measured peak under 3 KB with a MAVLink parameter download). Based on [PR #4](https://github.com/zvldz/ESP32-UART-Bridge/pull/4) by @visilya
+- **ESP32-S3 BLE builds: NimBLE host memory in PSRAM** (the BLE controller stays in internal RAM): ~20 KB more free internal heap (~65 KB with BLE + WiFi + MAVLink over UDP). Before, a BLE client connecting - especially a bonded phone reconnecting right at boot - could take the free internal heap down to ~1 KB. The BLE host task stack is 5 KB (LE Secure Connections pairing left under 1 KB of the 4 KB)
+- **BLE**: notifications are split to the negotiated ATT MTU; a partially sent packet continues where it stopped, and is dropped if the client disconnects meanwhile; while no client is connected nothing is queued for it (queued packets held memory the other outputs needed). The same for Bluetooth SPP on MiniKit BT, where it also filled the drop counter before the first connection
+- **BLE: pairing while telemetry is streaming**: notifications took every small buffer of the BLE host, so pairing a phone during a MAVLink stream failed and its writes were rejected. Notification data now uses the larger buffers and a few small ones always stay free; failed pairing shows up in the log
+- **Bluetooth SPP**: one write in flight, congestion events honoured (no lost or reordered data under load)
+- **MAVLink**: parser channels cover every input (BLE input wrote past the library's arrays on S3 BLE builds); frames beyond the per-call cap are deferred, not dropped; CRC errors are counted; no unicast back onto the interface a packet came from
+- **Boot**: the bridge runs even if WiFi init fails; task creation is checked; a dead flash stops visibly
+- **Logging**: the UART3/USB log ports never block the calling task; the network (UDP) log forwards whole lines only
+- **Crash log**: keeps the newest 10 entries (it kept the first 10 before), no longer wipes the history when 10 entries with backtraces exceed 4 KB, and an early crash is not logged with the previous session's uptime/heap/time; a failed read (out of memory under web load) no longer deletes the history
+- **Quick reset (MiniKit)**: a long session is never counted as a quick reset, and fast presses before the first save are counted
+
+### Protocols
+- **CRSF**: ATT scale and sign fixed; BARO_ALTITUDE decoded by payload length (3-byte vario packing used by Betaflight/ArduPilot, metre-resolution altitude), so the ALT line appears; Device 1 RX bytes no longer counted twice
+- **SBUS**: S.BUS2 slot footer 0x34 accepted; one set of flag masks (CH17/CH18/frame lost/failsafe) for all SBUS code; the web RC monitor shows only the frames the router actually sent out
+- **RAW**: the emergency flush timeout is 15 ms (it was 15 s)
+- **MAVLink messages newer than the firmware** are forwarded instead of dropped: a MAVLink 2 message whose ID the bridge does not know (its CRC cannot be checked here) goes out unchanged as broadcast and the receiver checks it, as mavlink-router does. Damaged known messages are still dropped. The message headers are regenerated (MAVLink definitions of 2026-11-28): 7 new messages known, e.g. RADIO_RC_CHANNELS, AIRSPEED, RELAY_STATUS, PARAM_ERROR
+- **UDP**: batched datagrams are at most 1200 bytes (was 1400), so they are not fragmented under a VPN or tunnel (WireGuard, OpenVPN, IPSec, PPPoE), where one lost fragment dropped every frame in the datagram
+- **UDP send queue holds a burst**: the bridge hands a whole UART chunk to the senders at once, and the UDP queue (20 packets) overflowed during a MAVLink parameter download - about 45 PARAM_VALUE dropped per download, which the ground station had to request again. It now holds 128 packets / 16 KB, as USB does
+- **UDP sender**: the queue is no longer locked while a datagram waits for the network stack - under WiFi load the bridge gave up adding packets and dropped them (~60 in a parameter download on MiniKit). A datagram that no target accepted is counted as dropped, not as sent
+- **BLE advertising** every 100-150 ms (was 20-40 ms) while no client is connected: fast advertising took radio time from WiFi (large frames lost in AP mode, web UI timeouts). From [PR #4](https://github.com/zvldz/ESP32-UART-Bridge/pull/4) by @visilya
+- **Protocol statistics**: real average packet/chunk size (RAW showed the last chunk), no overflow after long uptimes; shared RAW/MAVLink cards are labelled "Summary"
+
+### Web Interface
+- **Device 3/4 SBUS Text Output** survives reloading the page (any save used to switch it back to binary SBUS)
+- **SBUS WiFi Timing Keeper checkbox** is loaded and saved (it never reached the device before)
+- **Device 4 defaults**: choosing a role fills the default UDP port (Bridge 14550, Logger 14560, SBUS TX 14551, SBUS RX 14552) and an empty target IP (AP: 192.168.4.255, client: this computer's IP); switching to AP points a TX target at the AP broadcast
+- **Device 4/5 Bridge** is reset when SBUS or CRSF mode makes it unavailable; Device 4 "SBUS Input" can be chosen without another SBUS input
+- **CRSF filter** is loaded from and saved to the CRSF text outputs only
+- **USB Host** is disabled on boards without USB host
+- **Save**: an unchanged save no longer shows a reboot; when the device restarts without WiFi (At Boot disabled, MiniKit with Bluetooth) the page says so and how to reach it again; after config import the page waits for the reboot and reloads, and Save is locked after import or factory reset
+- **Terminal**: closing the section closes the socket (it reconnected before), output is never doubled, nothing is attempted until Terminal is saved as the protocol; long lines without LF wrap at 2000 characters; Copy/Save work in hex mode with ANSI on
+- **Status**: "No connection to device" when polling fails; WiFi signal bars in client mode; the status block shows the saved configuration, not unsaved edits; Terminal protocol named in Protocol Statistics
+- **Load on the device**: the crash badge count comes with the status poll (the crash log file is no longer parsed every 5 s); polling pauses in hidden tabs and during firmware upload and never overlaps; a forgotten tab no longer keeps a temporary WiFi network on
+- **Crash History**: clearing asks first; crash details are escaped; "Copy addr2line" uses the right toolchain on MiniKit
+- **Device Info** shows "Flash layout: old" with a link to the web flasher when the device still has the 1600 KB slots
+- **Texts**: AP channels 1-11, Auto Broadcast description, default AP name ESP-Bridge-xxxx, hostname letters in either case, per-board Device 3 SBUS pin, MiniKit BLE recognised as MiniKit
+
+### Platform and libraries
+- **pioarduino 61.04.00 = Arduino core 4.0.0 / ESP-IDF 6.1.1** (was 55.03.35 / 3.3.5 / 5.5.1). USB Host now comes from the `espressif/usb` component; Bluetooth memory is kept through the new `bleInUse()` / `btClassicInUse()` hooks (without them the core frees the controller memory at boot); the Classic BT name uses the new GAP API. MiniKit BT now releases the unused BLE half of the controller memory. The NimBLE `MODLOG_1` build workaround is gone. Building needs PlatformIO Core 6.2.0 or newer. Thanks to @visilya: the IDF 6 / core 4.0 notes in [PR #4](https://github.com/zvldz/ESP32-UART-Bridge/pull/4) mapped out most of the migration
+- **Libraries**: ESPAsyncWebServer 3.12.1 (reworked WebSocket layer: torn frames, use-after-free on abort/close, long fragmented messages) with AsyncTCP 3.6.1, FastLED 3.10.10, TaskScheduler 4.1.1; web UI on Alpine.js 3.17.5. ArduinoOTA is no longer linked by accident (-7 KB flash, -1.8 KB RAM)
+- **MiniKit BT** is built with -O2 again like every other build (-Os was only there to fit the old slot); the Ethernet drivers Arduino 4.0 pulls in are no longer compiled
+- **Flash use** of the production builds in the new 1920 KB slot: 70-86 %; the debug builds fit again, and the BLE debug builds now include heap debugging like the others
+
+### Build
+- **Smaller firmware**: unused framework components are removed and only the reachable Arduino libraries are compiled (-19…22 KB on production builds, faster clean builds); embedded web files use zopfli (-5.8 KB)
+- **Pinned library versions**: every library is pinned to an exact version (no version ranges)
+- **Telemetry log**: the "iteration limit" warning is logged at most once per 5 s with a count instead of on every pass during a burst (from [PR #4](https://github.com/zvldz/ESP32-UART-Bridge/pull/4) by @visilya)
+- **README badge** shows stable releases only
+
+### Testing
+- **Host unit tests** (`pio test -e native`): 25 suites, 197 tests - buffers, memory pool, pipeline flows, packet/UDP/USB/BLE senders, SPP TX gate, UART1 TX service, SBUS router and parser, CRSF and MAVLink parsers (incl. replayed ArduPilot SITL telemetry), RAW parser, MAVLink router, rate limiter, config clamps and JSON fields, WiFi network selection, quick reset, crash log, USB Host pipe recovery, log output, config save/load round trip
+- **Web UI tests** (`node --test test/webui/*.test.js`): the store logic of app.js in Node with stub Alpine/DOM/fetch, plus a field contract between the UI and the backend for /save, /api/config and /api/status
+- **Wokwi simulation** (`python test/wokwi/run_all.py`, MiniKit): boot with web server, UART loopback, CRSF injection, SBUS input and failover with a custom SBUS generator chip
+
 ## v2.20.2
 
 ### Terminal

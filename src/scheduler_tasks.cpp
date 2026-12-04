@@ -28,13 +28,12 @@ Scheduler taskScheduler;
 static Task tCrashlogUpdate(5000, TASK_FOREVER, nullptr);
 static Task tBridgeActivity(30000, TASK_FOREVER, nullptr);
 static Task tAllStacksDiagnostics(10000, TASK_FOREVER, nullptr);
-static Task tDroppedDataStats(5000, TASK_FOREVER, nullptr);
 static Task tWiFiTimeout(WIFI_TIMEOUT, TASK_ONCE, nullptr);
 static Task tDnsProcess(150, TASK_FOREVER, nullptr);
 static Task tRebootDevice(TASK_IMMEDIATE, TASK_ONCE, nullptr);
+static Task tTestCrash(TASK_IMMEDIATE, TASK_ONCE, nullptr);
 static Task tUdpLoggerTask(100, TASK_FOREVER, nullptr);
 Task tLedMonitor(50, TASK_FOREVER, nullptr);  // 50ms interval for LED monitoring - exported for external control
-Task tSbusRouterTick(10, TASK_FOREVER, nullptr);  // Every 10ms - exported for external control
 static Task tBroadcastUpdate(3000, TASK_FOREVER, nullptr);  // Update broadcast IP every 3s
 static Task tHeapMonitor(5000, TASK_FOREVER, nullptr);  // DEBUG: heap monitor via Serial (disabled by default)
 static Task tTerminalWsPoll(50, TASK_FOREVER, nullptr);  // Terminal WebSocket push every 50ms
@@ -63,10 +62,6 @@ void initializeScheduler() {
         runAllStacksDiagnostics();  // Unified function for all stacks
     });
 
-    tDroppedDataStats.set(5000, TASK_FOREVER, []{
-        runDroppedDataStats();
-    });
-
     tWiFiTimeout.set(WIFI_TIMEOUT, TASK_ONCE, []{
         // Check if firmware update is in progress
         extern SystemState systemState;
@@ -89,6 +84,14 @@ void initializeScheduler() {
     tRebootDevice.set(TASK_IMMEDIATE, TASK_ONCE, []{
         log_msg(LOG_INFO, "Executing scheduled reboot");
         ESP.restart();
+    });
+
+    // Intentional crash for coredump testing (LoadProhibited exception)
+    tTestCrash.set(TASK_IMMEDIATE, TASK_ONCE, []{
+        log_msg(LOG_WARNING, "Executing test crash");
+        // cppcheck-suppress nullPointer
+        volatile int* null_ptr = nullptr;
+        *null_ptr = 42;
     });
 
     // LED activity monitor - blinks LEDs on data RX/TX in standalone mode
@@ -137,10 +140,6 @@ void initializeScheduler() {
                 ledPrevSnapshot.d3_rx = d3_rx;
             }
         }
-    });
-
-    tSbusRouterTick.set(10, TASK_FOREVER, []{
-        SbusRouter::getInstance()->tick();
     });
 
     tBroadcastUpdate.set(3000, TASK_FOREVER, []{
@@ -231,6 +230,13 @@ void initializeScheduler() {
                 return;
             }
 
+            // Lines go out whole or not at all: wait for the pipeline to drain
+            // until a full line (up to lineBuffer size) is guaranteed to fit
+            if (inputBuffer->freeSpace() < sizeof(lineBuffer)) {
+                xSemaphoreGive(udpLogMutex);
+                return;
+            }
+
             while (udpLogTail != udpLogHead && lineLen < sizeof(lineBuffer)) {
                 uint8_t byte = udpLogBuffer[udpLogTail];
                 lineBuffer[lineLen++] = byte;
@@ -241,6 +247,8 @@ void initializeScheduler() {
                     inputBuffer->write(lineBuffer, lineLen);
                     lineLen = 0;
                     if (--lineCount == 0) break;
+                    // Same guarantee for the next line, else it waits for a later tick
+                    if (inputBuffer->freeSpace() < sizeof(lineBuffer)) break;
                 }
             }
 
@@ -265,13 +273,12 @@ void initializeScheduler() {
     taskScheduler.addTask(tCrashlogUpdate);
     taskScheduler.addTask(tBridgeActivity);
     taskScheduler.addTask(tAllStacksDiagnostics);
-    taskScheduler.addTask(tDroppedDataStats);
     taskScheduler.addTask(tWiFiTimeout);
     taskScheduler.addTask(tDnsProcess);
     taskScheduler.addTask(tRebootDevice);
+    taskScheduler.addTask(tTestCrash);
     taskScheduler.addTask(tUdpLoggerTask);
     taskScheduler.addTask(tLedMonitor);
-    taskScheduler.addTask(tSbusRouterTick);
     taskScheduler.addTask(tBroadcastUpdate);
     taskScheduler.addTask(tHeapMonitor);
     taskScheduler.addTask(tTerminalWsPoll);
@@ -284,20 +291,13 @@ void initializeScheduler() {
     // This prevents all tasks from running at t=0, t=30s, t=60s, etc.
     tBridgeActivity.delay(5000);      // Start after 5 seconds
     tAllStacksDiagnostics.delay(1000); // Start after 1 second
-    tDroppedDataStats.delay(2500);     // Start after 2.5 seconds
 }
 
 void enableStandaloneTasks() {
     // Enable tasks for standalone bridge mode
     tBridgeActivity.enable();
     tAllStacksDiagnostics.enable();
-    tDroppedDataStats.enable();
     tLedMonitor.enable();  // Enable LED monitoring in standalone mode
-
-    // Enable SBUS Router tick ONLY for UDP RX (Timing Keeper needs it)
-    if (config.device4.role == D4_SBUS_UDP_RX) {
-        tSbusRouterTick.enable();
-    }
 
     // Disable network mode tasks
     tDnsProcess.disable();
@@ -320,12 +320,6 @@ void enableNetworkTasks(bool temporaryNetwork) {
     tBridgeActivity.enable();
     tLedMonitor.disable();  // Disable LED monitoring in network mode
     tAllStacksDiagnostics.enable();
-    tDroppedDataStats.enable();
-
-    // Enable SBUS Router tick ONLY for UDP RX (Timing Keeper needs it)
-    if (config.device4.role == D4_SBUS_UDP_RX) {
-        tSbusRouterTick.enable();
-    }
 
     // Enable UDP Logger task if Device 4 is in Logger mode
     if (config.device4.role == D4_LOG_NETWORK) {
@@ -370,8 +364,11 @@ void cancelWiFiTimeout() {
 }
 
 void resetWiFiTimeout() {
-    // Restart timeout on web activity (browser polling keeps WiFi alive)
-    if (config.wifi_ap_mode == WIFI_AP_TEMPORARY) {
+    // Restart timeout on activity (Client mode: web polling, IP obtained) for
+    // any temporary network - boot-time Temporary and button / quick-reset
+    // activated alike; startWiFiTimeout() picks the duration
+    extern SystemState systemState;
+    if (systemState.isTemporaryNetwork) {
         startWiFiTimeout();
     }
 }
@@ -384,4 +381,9 @@ void scheduleReboot(unsigned long delayMs) {
 
     // Start reboot task with delay
     tRebootDevice.restartDelayed(delayMs);
+}
+
+void scheduleTestCrash(unsigned long delayMs) {
+    log_msg(LOG_WARNING, "Test crash scheduled in %lums", delayMs);
+    tTestCrash.restartDelayed(delayMs);
 }

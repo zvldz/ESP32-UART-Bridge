@@ -7,14 +7,10 @@
 #include "freertos/task.h"
 #include "logging.h"
 
-// Overflow policy for buffer full condition
-enum OverflowPolicy {
-    DROP_NEW,      // Drop new data when full (SAFE for TX)
-    DROP_OLD,      // Overwrite old data (DANGEROUS with active TX!)
-    REJECT         // Reject write, return 0 (non-blocking)
-};
-// IMPORTANT: Use only DROP_NEW during active transmission!
-// DROP_OLD can corrupt data being transmitted by TX task
+// Overflow behavior: the buffer always drops NEW data when full (safe with
+// active TX holding read views). Fresh-data-wins eviction, where needed, is
+// implemented by the owning module (see Uart1TxService / BT input path) —
+// never by the buffer overwriting its own tail under a reader.
 
 // Buffer statistics
 struct CircularBufferStats {
@@ -38,11 +34,13 @@ class CircularBuffer {
 public:
     
 private:
-    uint8_t* mainBuffer;      // Main circular buffer
-    size_t capacity;          // Main buffer size (power of 2)
-    size_t capacityMask;      // Fast wrap mask (capacity - 1)
-    size_t head;              // Write position
-    size_t tail;              // Read position
+    // NSDMI so the object is safe even without value-initialization:
+    // a garbage mainBuffer would reach heap_caps_free() in the destructor
+    uint8_t* mainBuffer = nullptr;  // Main circular buffer
+    size_t capacity = 0;            // Main buffer size (power of 2)
+    size_t capacityMask = 0;        // Fast wrap mask (capacity - 1)
+    size_t head = 0;                // Write position
+    size_t tail = 0;                // Read position
     
     // Temporary buffer for linearizing wrapped data in getContiguousForParser()
     // Size: 296 bytes = MAVLink v2 max frame (280) + margin (16)
@@ -51,11 +49,12 @@ private:
     // Synchronization
     portMUX_TYPE bufferMux = portMUX_INITIALIZER_UNLOCKED;
     
-    // Configuration
-    OverflowPolicy overflowPolicy = DROP_NEW;
-    
     // Statistics
     CircularBufferStats stats;
+
+    // Bumped by evictOldest(); volatile for cross-task visibility (aligned
+    // 32-bit reads/writes are atomic on Xtensa)
+    volatile uint32_t evictGeneration = 0;
     
     // Timing (unified micros() base!)
     uint32_t lastWriteTimeMicros = 0;
@@ -89,6 +88,14 @@ public:
     // Initialize buffer with DMA-compatible memory
     // useSlowMemory: if true, prefer PSRAM for non-critical buffers (e.g., logs)
     void init(size_t requestedSize, bool useSlowMemory = false) {
+        // Re-init: release the previous allocation instead of leaking it
+        if (mainBuffer) {
+            heap_caps_free(mainBuffer);
+            mainBuffer = nullptr;
+        }
+        head = 0;
+        tail = 0;
+
         // Check minimum size
         if (requestedSize < 256) requestedSize = 256;
 
@@ -179,7 +186,12 @@ public:
         return capacity - available();
     }
     
-    // Reserve-Copy-Commit write pattern for thread safety
+    // Reserve-Copy-Commit write: keeps critical sections short, but is
+    // SINGLE PRODUCER ONLY — the Reserve phase does not advance head, so two
+    // concurrent writers would get the same write position and the second
+    // commit could move head backwards past the first. Every instance today
+    // has exactly one writer (or an external mutex, see Uart1TxService);
+    // add your own lock before introducing a second writer.
     size_t write(const uint8_t* data, size_t len) {
         if (len == 0) return 0;
         
@@ -192,28 +204,12 @@ public:
         size_t space = freeSpace();
         toWrite = len;
         
-        // Handle overflow
+        // Handle overflow: drop new data (tail is never moved by the writer —
+        // a reader may hold a view into [tail..head) outside the lock)
         if (len > space) {
-            switch (overflowPolicy) {
-                case DROP_NEW: {
-                    toWrite = space;
-                    stats.droppedBytes += (len - space);
-                    stats.overflowEvents++;
-                    break;
-                }
-                    
-                case DROP_OLD: {
-                    size_t toSkip = len - space;
-                    tail = (tail + toSkip) & capacityMask;
-                    stats.droppedBytes += toSkip;
-                    break;
-                }
-                    
-                case REJECT: {
-                    portEXIT_CRITICAL(&bufferMux);
-                    return 0;
-                }
-            }
+            toWrite = space;
+            stats.droppedBytes += (len - space);
+            stats.overflowEvents++;
         }
         
         // Save position WITHOUT changing head (reserve only!)
@@ -333,6 +329,18 @@ public:
         
         // Copy wrapped data: [tail..capacity) + [0..remaining)
         size_t firstPart = capacity - tail;
+
+        // After the clamp above the request may now fit inside the tail segment:
+        // return it directly. Without this guard firstPart > needed would
+        // underflow secondPart (size_t) and overflow tempLinearBuffer — which
+        // sits in the class right before bufferMux, i.e. would corrupt the lock
+        if (firstPart >= needed) {
+            view.ptr = &mainBuffer[tail];
+            view.safeLen = needed;
+            portEXIT_CRITICAL(&bufferMux);
+            return view;
+        }
+
         size_t secondPart = needed - firstPart;
         
         // Copy tail to end of main buffer
@@ -377,6 +385,51 @@ public:
         stats.bytesRead += bytes;
 
         portEXIT_CRITICAL(&bufferMux);
+    }
+
+    // Writer-side FIFO eviction: drop the oldest bytes to make room for fresh
+    // data (project convention — fresh data wins, same as Uart1TxService and
+    // the sender queues). Safe counterpart of calling consume() from a second
+    // task: bumps the eviction generation so a reader that parsed from a
+    // zero-copy view can detect the invalidation and discard that parse
+    // (seqlock-style check in the pipeline flow processing).
+    void evictOldest(size_t bytes) {
+        portENTER_CRITICAL(&bufferMux);
+
+        size_t avail = available();
+        if (bytes > avail) bytes = avail;
+
+        tail = (tail + bytes) & capacityMask;
+        stats.droppedBytes += bytes;
+        stats.overflowEvents++;
+        evictGeneration = evictGeneration + 1;
+
+        portEXIT_CRITICAL(&bufferMux);
+    }
+
+    uint32_t getEvictGeneration() const { return evictGeneration; }
+
+    // Reader-side commit that is atomic with the eviction check: consumes only
+    // if no eviction happened since `expectedGeneration` was captured, so a
+    // writer-side eviction cannot slip in between the check and the tail move
+    // and make the reader drop bytes it never parsed. Returns false (and
+    // consumes nothing) when the view was invalidated.
+    bool consumeIfGeneration(size_t bytes, uint32_t expectedGeneration) {
+        portENTER_CRITICAL(&bufferMux);
+
+        if (evictGeneration != expectedGeneration) {
+            portEXIT_CRITICAL(&bufferMux);
+            return false;
+        }
+
+        size_t avail = available();
+        if (bytes > avail) bytes = avail;
+
+        tail = (tail + bytes) & capacityMask;
+        stats.bytesRead += bytes;
+
+        portEXIT_CRITICAL(&bufferMux);
+        return true;
     }
     
     // Timing functions (UNIFIED micros() base!)

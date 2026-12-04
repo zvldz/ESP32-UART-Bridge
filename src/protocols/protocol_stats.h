@@ -11,7 +11,8 @@ struct ProtocolStats {
     uint32_t packetsTransmitted;    // Packets sent through optimized path
     uint32_t detectionErrors;       // Header validation failures
     uint32_t resyncEvents;          // Times detector had to search for next start byte
-    
+    uint32_t packetsLostNoMemory;   // Parsed packets dropped because memory ran out
+
     // Performance metrics
     uint32_t totalBytes;            // Total bytes processed through protocol detector
     uint32_t totalSkippedBytes;     // Total bytes skipped before packet starts (garbage)
@@ -22,6 +23,7 @@ struct ProtocolStats {
     uint32_t minPacketSize;         // Smallest detected packet
     uint32_t maxPacketSize;         // Largest detected packet
     uint32_t avgPacketSize;         // Running average packet size
+    uint32_t sizeSamples;           // Sizes folded into avgPacketSize (parsers bump different packet counters)
     
     // Timing statistics
     uint32_t lastPacketTime;        // Timestamp of last detected packet (millis)
@@ -44,6 +46,7 @@ struct ProtocolStats {
         packetsTransmitted = 0;
         detectionErrors = 0;
         resyncEvents = 0;
+        packetsLostNoMemory = 0;
         totalBytes = 0;
         totalSkippedBytes = 0;
         partialTransmissions = 0;
@@ -53,6 +56,7 @@ struct ProtocolStats {
         minPacketSize = UINT32_MAX;
         maxPacketSize = 0;
         avgPacketSize = 0;
+        sizeSamples = 0;
         lastPacketTime = 0;
         packetsPerSecond = 0;
         consecutiveErrors = 0;
@@ -71,11 +75,13 @@ struct ProtocolStats {
         if (size > maxPacketSize) maxPacketSize = size;
 
         // Simple running average (see TODO above for improvement ideas)
-        if (packetsDetected == 0) {
+        // 64-bit intermediate: the product overflows 32 bits after ~86 M packets
+        if (sizeSamples == 0) {
             avgPacketSize = size;
         } else {
-            avgPacketSize = (avgPacketSize * packetsDetected + size) / (packetsDetected + 1);
+            avgPacketSize = (uint32_t)(((uint64_t)avgPacketSize * sizeSamples + size) / (sizeSamples + 1));
         }
+        if (sizeSamples != UINT32_MAX) sizeSamples++;
     }
     
     // Update packet rate (called periodically)
@@ -132,6 +138,11 @@ struct ProtocolStats {
     // Record resynchronization event
     void onResyncEvent() {
         resyncEvents++;
+    }
+
+    // Record packets dropped because memory ran out
+    void onPacketLostNoMemory(uint32_t count) {
+        packetsLostNoMemory += count;
     }
 };
 

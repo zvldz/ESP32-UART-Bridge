@@ -66,7 +66,6 @@ private:
     bool initialized = false;
     volatile bool connected = false;
     uint16_t connHandle = 0;
-    uint16_t txAttrHandle = 0;  // TX characteristic attribute handle
 
     // RX buffer (circular) - used when no external buffer set
     uint8_t rxBuffer[BLE_RX_BUFFER_SIZE];

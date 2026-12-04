@@ -2,14 +2,12 @@
 #include "../logging.h"
 #include "../device_stats.h"
 
-// Singleton instance
-static Uart1TxService* s_instance = nullptr;
-
 Uart1TxService* Uart1TxService::getInstance() {
-    if (!s_instance) {
-        s_instance = new Uart1TxService();
-    }
-    return s_instance;
+    // Function-local static: thread-safe in C++11+. First callers race from
+    // two tasks (bridge task via pipeline createSenders, async_tcp via the
+    // web terminal), so the naive lazy-new pattern could double-construct.
+    static Uart1TxService instance;
+    return &instance;
 }
 
 Uart1TxService::Uart1TxService() : 
@@ -33,10 +31,12 @@ bool Uart1TxService::init(UartInterface* uartInterface, size_t ringSize) {
     // Get config reference
     extern Config config;
 
-    // Don't create TX resources for SBUS_IN role
-    if (config.device1.role == D1_SBUS_IN) {
+    // Don't create TX resources for RX-only Device 1 roles: both install the
+    // UART with tx buffer = 0, so a ring would never drain (availableForWrite
+    // is permanently 0) - it would only waste RAM and blackhole the bytes
+    if (config.device1.role == D1_SBUS_IN || config.device1.role == D1_CRSF_IN) {
         uart = uartInterface;  // Store interface but don't create ring
-        log_msg(LOG_INFO, "UART1 TX service disabled for SBUS_IN role (saving ~4KB)");
+        log_msg(LOG_INFO, "UART1 TX service disabled for RX-only role (saving ~4KB)");
         return true;
     }
 
@@ -61,9 +61,15 @@ bool Uart1TxService::init(UartInterface* uartInterface, size_t ringSize) {
 
 bool Uart1TxService::enqueue(const uint8_t* data, size_t len) {
     if (!txRing || !ringMutex) return false;
-    
-    // Mutex needed: can be called from UDP callback (lwIP task on core 0)
-    xSemaphoreTake(ringMutex, portMAX_DELAY);
+
+    // Mutex needed: can be called from UDP callback (lwIP task on core 0).
+    // Bounded wait: the bridge task holds this mutex across UART writes and
+    // OTA suspends it at an arbitrary point - a portMAX_DELAY take from
+    // async_tcp would then wedge the OTA upload (and the device) forever.
+    if (xSemaphoreTake(ringMutex, pdMS_TO_TICKS(50)) != pdTRUE) {
+        droppedBytes += len;
+        return false;
+    }
     
     // FIFO with eviction if full
     size_t free = txRing->freeSpace();
@@ -112,24 +118,29 @@ void Uart1TxService::processTxQueue() {
         auto segments = txRing->getReadSegments();
         
         // Write first segment
+        bool firstComplete = (segments.first.size == 0);
         if (segments.first.size > 0) {
-            size_t toWrite = min(segments.first.size, 
+            size_t toWrite = min(segments.first.size,
                                 min(canWrite, maxWritePerCall - totalWritten));
             size_t written = uart->write(segments.first.data, toWrite);
-            
+
             if (written > 0) {
                 txRing->consume(written);
                 totalWritten += written;
                 totalBytes += written;
                 g_deviceStats.device1.txBytes.fetch_add(written, std::memory_order_relaxed);
+                firstComplete = (written == segments.first.size);
             } else {
                 writeErrors++;
                 break;
             }
         }
-        
-        // Write second segment if any
-        if (segments.second.size > 0 && totalWritten < maxWritePerCall) {
+
+        // Write second segment only after the first went out completely:
+        // consume() frees ring bytes from the head, so writing segment 2 while
+        // segment 1 still has an unsent tail would put bytes on the wire out of
+        // order and then discard that tail. The loop re-fetches segments anyway.
+        if (firstComplete && segments.second.size > 0 && totalWritten < maxWritePerCall) {
             size_t canWriteSecond = uart->availableForWrite();
             if (canWriteSecond > 0) {
                 size_t toWrite = min(segments.second.size,

@@ -18,6 +18,7 @@ const TRACKED_FIELDS = [
     'wifiNetwork0Ssid', 'wifiNetwork0Pass', 'wifiNetwork1Ssid', 'wifiNetwork1Pass',
     'wifiNetwork2Ssid', 'wifiNetwork2Pass', 'wifiNetwork3Ssid', 'wifiNetwork3Pass',
     'wifiNetwork4Ssid', 'wifiNetwork4Pass',
+    'wifiNetwork0Hidden', 'wifiNetwork1Hidden', 'wifiNetwork2Hidden', 'wifiNetwork3Hidden', 'wifiNetwork4Hidden',
     'protocolOptimization', 'mavlinkRouting', 'sbusTimingKeeper',
     'device4TargetIP', 'device4TargetPort', 'device4SbusFormat',
     'device4AutoBroadcast', 'device4UdpTimeout', 'udpBatching',
@@ -41,6 +42,7 @@ document.addEventListener('alpine:init', () => {
         version: '',
         arduinoVersion: '',
         idfVersion: '',
+        oldFlashLayout: false,   // 1600 KB app slots: reflash over USB for the current layout
         deviceName: '',
         usbHostSupported: false,
         uart2Available: true,
@@ -57,6 +59,7 @@ document.addEventListener('alpine:init', () => {
 
         // Device 4 extended config
         device4TargetIP: '',
+        _d4RolePrev: '0',  // Device 4 role before the user's last change (port/IP defaults)
         device4TargetPort: '14550',
         device4SbusFormat: '0',
         device4AutoBroadcast: false,
@@ -96,6 +99,11 @@ document.addEventListener('alpine:init', () => {
         wifiNetwork3Pass: '',
         wifiNetwork4Ssid: '',
         wifiNetwork4Pass: '',
+        wifiNetwork0Hidden: false,
+        wifiNetwork1Hidden: false,
+        wifiNetwork2Hidden: false,
+        wifiNetwork3Hidden: false,
+        wifiNetwork4Hidden: false,
 
         // Protocol
         protocolOptimization: '0',
@@ -200,11 +208,11 @@ document.addEventListener('alpine:init', () => {
         get hasUartDevices() {
             // D1: UART is role 0
             // D2: UART2 is role 1
-            // D3: UART3 is role 0 or 1
+            // D3: UART3 Mirror (1) and Bridge (2) use these settings; Logger runs at a fixed 115200
             return this.device1Role === '0' ||
                    this.device2Role === '1' ||
-                   this.device3Role === '0' ||
-                   this.device3Role === '1';
+                   this.device3Role === '1' ||
+                   this.device3Role === '2';
         },
 
         // Computed: is current baudrate a custom (non-standard) value
@@ -218,9 +226,29 @@ document.addEventListener('alpine:init', () => {
             return this.device4Role !== '0';  // Any role except disabled
         },
 
+        // Message for a reboot after which the device comes up WITHOUT WiFi, or null
+        // if WiFi will be up (then the normal reconnect flow applies). Mirrors the boot
+        // order in main.cpp detectWiFiMode(): MiniKit Classic BT with Device 5 enabled
+        // skips WiFi; otherwise 'At Boot: Disabled' means no WiFi until the button.
+        // fromSaved = true uses the stored config (firmware update keeps it), false the
+        // form values about to be saved
+        noWifiAfterRebootMessage(fromSaved) {
+            const src = (fromSaved && this._original) ? this._original : this;
+            const reopen = this.boardType.startsWith('minikit')
+                ? 'Triple RESET opens a temporary AP'
+                : 'Triple-click BOOT opens a temporary network';
+            if (this.btSupported && src.device5Role !== '0') {
+                return `WiFi stays off while Bluetooth (Device 5) is enabled. ${reopen} to reach the web interface.`;
+            }
+            if (src.wifiApMode === '0') {
+                return `WiFi is off at boot (At Boot: Disabled). ${reopen} to reach the web interface.`;
+            }
+            return null;
+        },
+
         // Computed: is MiniKit board (any variant)
         get isMiniKit() {
-            return this.boardType === 'minikit' || this.boardType === 'minikit_bt';
+            return this.boardType.startsWith('minikit');  // minikit, minikit_bt, minikit_ble
         },
 
         // Computed: show Device 5 row (BT Classic or BLE enabled)
@@ -256,9 +284,11 @@ document.addEventListener('alpine:init', () => {
 
         // Terminal WebSocket & xterm.js
         _termWs: null,
+        _termWanted: false,  // Terminal section open: reconnect after a drop only while set
         _termLines: [],
         _termPartial: '',
         _termMaxLines: 200,
+        _termMaxLineLen: 2000,  // A line with no LF is wrapped here, so the view stays bounded
         _xterm: null,
         _fitAddon: null,
         _resizeObserver: null,
@@ -284,10 +314,18 @@ document.addEventListener('alpine:init', () => {
         _REC_SIZE_WARN: 25 * 1024 * 1024,   // 25 MB — orange badge in the toolbar
         _REC_TIME_HARD: 3600 * 1000,        // 1 hour — hard stop for slow-trickle UART where size never reaches limit
 
+        // /ws/terminal exists only while the SAVED protocol is Terminal
+        get termEndpointAvailable() {
+            return this._original?.protocolOptimization === '4';
+        },
+
         termConnect() {
-            if (this._termWs) return;
+            this._termWanted = true;
+            // _termWs is set at creation, so a socket still connecting also blocks a second one
+            if (this._termWs || !this.termEndpointAvailable) return;
             const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
             const ws = new WebSocket(`${proto}//${location.host}/ws/terminal`);
+            this._termWs = ws;
             ws.binaryType = 'arraybuffer';
             ws.onmessage = (e) => {
                 // Binary recording tap: capture raw bytes into chunks array before any
@@ -339,6 +377,12 @@ document.addEventListener('alpine:init', () => {
                         this._termPartial = lines[i];
                     }
                 }
+                // Data without LF (CR-only endings, progress output, binary as text)
+                // would grow one line forever: wrap it into finished lines
+                while (this._termPartial.length > this._termMaxLineLen) {
+                    this._termLines.push(this._termPartial.slice(0, this._termMaxLineLen));
+                    this._termPartial = this._termPartial.slice(this._termMaxLineLen);
+                }
                 if (this._termPartial) {
                     this._termLines.push(this._termPartial);
                 }
@@ -347,27 +391,30 @@ document.addEventListener('alpine:init', () => {
                 }
                 if (this._xterm) this._xterm.write(text);
             };
-            ws.onopen = () => { this._termWs = ws; };
             ws.onclose = () => {
+                // A socket replaced or closed on purpose must not reconnect
+                if (this._termWs !== ws) return;
                 this._termWs = null;
-                // Auto-reconnect after 2 seconds if terminal is still open
-                if (this.isTerminalActive) {
-                    setTimeout(() => this.termConnect(), 2000);
+                // Auto-reconnect after 2 seconds while the section is still open
+                if (this._termWanted) {
+                    setTimeout(() => { if (this._termWanted) this.termConnect(); }, 2000);
                 }
             };
             ws.onerror = () => {};
         },
 
         termDisconnect() {
+            this._termWanted = false;
             if (this._termWs) {
-                this._termWs.close();
-                this._termWs = null;
+                const ws = this._termWs;
+                this._termWs = null;  // Before close(): its onclose then sees a stale socket
+                ws.close();
             }
         },
 
         async termClear() {
             // Drop server-side ring buffer first, so reconnects/new clients won't replay old data
-            try { await fetch('/terminal_clear'); } catch(e) {}
+            try { await fetch('/terminal_clear', { method: 'POST' }); } catch(e) {}
             this._termLines = [];
             if (this._xterm) this._xterm.reset();
         },
@@ -401,7 +448,7 @@ document.addEventListener('alpine:init', () => {
 
         termCopy() {
             let text;
-            if (this._xterm && this.terminalAnsi) {
+            if (this._xterm && this.terminalAnsi && !this.termHexMode) {
                 this._xterm.selectAll();
                 text = this._xterm.getSelection();
                 this._xterm.clearSelection();
@@ -575,7 +622,7 @@ document.addEventListener('alpine:init', () => {
 
         termSave() {
             let text;
-            if (this._xterm && this.terminalAnsi) {
+            if (this._xterm && this.terminalAnsi && !this.termHexMode) {
                 this._xterm.selectAll();
                 text = this._xterm.getSelection();
                 this._xterm.clearSelection();
@@ -735,7 +782,7 @@ document.addEventListener('alpine:init', () => {
         // Computed: Device 3 pins text
         get device3PinsText() {
             const role = this.device3Role;
-            const isMiniKit = this.boardType === 'minikit' || this.boardType === 'minikit_bt';
+            const isMiniKit = this.isMiniKit;
             const isXiao = this.boardType === 'xiao';
 
             if (role === '1' || role === '2') {  // UART3 Mirror/Bridge
@@ -781,7 +828,7 @@ document.addEventListener('alpine:init', () => {
                 { value: '2', label: 'UDP Logger', disabled: false },
                 { value: '3_0', label: 'SBUS Output', disabled: noSbusIn },
                 { value: '3_1', label: 'SBUS Text Output', disabled: noSbusIn },
-                { value: '4', label: 'SBUS Input', disabled: noSbusIn },
+                { value: '4', label: 'SBUS Input', disabled: crsf },  // UDP is itself an SBUS source
                 { value: '5', label: 'CRSF Text Output', disabled: !crsf }
             ];
         },
@@ -825,11 +872,11 @@ document.addEventListener('alpine:init', () => {
             const d1IsInput = this.device1Role === '1' || isCrsf;  // D1 SBUS_IN or CRSF_IN
             return [
                 { value: '0', label: 'Disabled', disabled: false },
-                { value: '1', label: 'UART2', disabled: !this.uart2Available || d1IsInput },
+                { value: '1', label: 'UART2', disabled: !this.uart2Available || d1IsInput, uart2: true },
                 { value: '2', label: 'USB', disabled: d1IsInput },
                 { value: '6', label: 'USB Logger', disabled: false },
-                { value: '3', label: 'SBUS Input', disabled: !this.uart2Available || isCrsf },
-                { value: '4', label: 'SBUS Output', disabled: !this.uart2Available || isCrsf || noSbusIn },
+                { value: '3', label: 'SBUS Input', disabled: !this.uart2Available || isCrsf, uart2: true },
+                { value: '4', label: 'SBUS Output', disabled: !this.uart2Available || isCrsf || noSbusIn, uart2: true },
                 { value: '5', label: 'USB SBUS Text Output', disabled: isCrsf || noSbusIn },
                 { value: '7', label: 'USB CRSF Text Output', disabled: !isCrsf },
                 { value: '8', label: 'USB CRSF Bridge', disabled: !isCrsf }
@@ -893,6 +940,13 @@ document.addEventListener('alpine:init', () => {
                 }
             }
 
+            // D4/D5 Bridge carry the telemetry flow, which SBUS/CRSF modes do not have:
+            // same predicate as the disabled options in device4Options / device5Options
+            if (this.isSbusActive || this.isCrsfActive) {
+                if (this.device4Role === '1') this.device4Role = '0';
+                if (this.device5Role === '1') this.device5Role = '0';
+            }
+
             // Auto-set protocol optimization based on active mode
             if (this.isCrsfActive && this.protocolOptimization !== '3') {
                 this.protocolOptimization = '3';
@@ -904,7 +958,18 @@ document.addEventListener('alpine:init', () => {
             }
         },
 
-        // Handle Device 4 role change - update port defaults
+        // WiFi mode changed by the user: a Device 4 TX target from the client network is
+        // unreachable in AP mode, so point it at the AP subnet broadcast (a manually entered
+        // 192.168.4.x address is kept)
+        onWifiModeChange() {
+            const baseRole = this.device4Role?.split('_')[0];
+            const isTxRole = baseRole === '1' || baseRole === '3';
+            if (this.wifiMode === '0' && isTxRole && !this.device4TargetIP?.trim().startsWith('192.168.4.')) {
+                this.device4TargetIP = '192.168.4.255';
+            }
+        },
+
+        // Handle Device 4 role change - update port and target IP defaults
         onDevice4RoleChange(newRole, oldRole) {
             const baseRole = newRole?.split('_')[0];
             const oldBase = oldRole?.split('_')[0];
@@ -917,6 +982,20 @@ document.addEventListener('alpine:init', () => {
                 else if (baseRole === '4') this.device4TargetPort = '14552'; // SBUS RX (listen port)
             }
 
+            // Target IP default for TX roles, only when the field is empty: broadcast in AP
+            // mode, the browser's own address (usually the GCS host) in Client mode
+            if (baseRole !== '0' && baseRole !== '4' && !this.device4TargetIP?.trim()) {
+                if (this.wifiMode === '0') {
+                    this.device4TargetIP = '192.168.4.255';
+                } else {
+                    fetch('/client-ip')
+                        .then(r => r.ok ? r.text() : Promise.reject())
+                        .then(ip => { if (!this.device4TargetIP?.trim()) this.device4TargetIP = ip.trim(); })
+                        .catch(() => { if (!this.device4TargetIP?.trim()) this.device4TargetIP = '192.168.4.255'; });
+                }
+            }
+
+            this._d4RolePrev = newRole;
             this._checkAutoSbusIn();
         },
 
@@ -932,6 +1011,7 @@ document.addEventListener('alpine:init', () => {
                 this.version = data.version || '';
                 this.arduinoVersion = data.arduinoVersion || '';
                 this.idfVersion = data.idfVersion || '';
+                this.oldFlashLayout = data.oldFlashLayout === true;
                 this.deviceName = data.deviceName || 'UART Bridge';
                 this.usbHostSupported = data.usbHostSupported ?? true;
                 this.uart2Available = data.uart2Available ?? true;
@@ -944,18 +1024,29 @@ document.addEventListener('alpine:init', () => {
                 this.device2Role = String(data.device2Role ?? '0');
                 this.device3Role = String(data.device3Role ?? '0');
                 this.device4Role = String(data.device4Role ?? '0');
+                // SBUS output roles are composite in the selects (role_format, e.g. '5_1' =
+                // SBUS Text Output); the backend keeps role and format separately. The format
+                // is carried over as-is so a save sends back exactly what was loaded
+                if (this.device3Role === '5') {
+                    this.device3Role = '5_' + String(data.device3SbusFormat ?? '0');
+                }
+                if (this.device4Role === '3') {
+                    this.device4Role = '3_' + String(data.device4SbusFormat ?? '0');
+                }
                 this.device5Role = String(data.device5Role ?? '0');
 
                 // Device 4 config (strings for x-model number input compatibility)
-                this.device4TargetIP = data.device4TargetIp || data.device4TargetIP || '192.168.4.2';
+                this.device4TargetIP = data.device4TargetIp || data.device4TargetIP || '';
                 this.device4TargetPort = String(data.device4Port ?? data.device4TargetPort ?? 14550);
                 this.device4SbusFormat = String(data.device4SbusFormat ?? '0');
                 this.device4AutoBroadcast = data.device4AutoBroadcast ?? false;
                 this.device4UdpTimeout = String(data.device4UdpTimeout ?? 1000);
+                this._d4RolePrev = this.device4Role;
                 this.udpBatching = data.udpBatchingEnabled ?? true;
 
                 // USB mode
                 this.usbMode = data.usbMode || 'device';
+                if (!this.usbHostSupported) this.usbMode = 'device';
 
                 // UART config (strings for x-model select compatibility)
                 this.baudrate = String(data.baudrate ?? 115200);
@@ -987,6 +1078,9 @@ document.addEventListener('alpine:init', () => {
                 this.wifiNetwork3Pass = networks[3]?.password || '';
                 this.wifiNetwork4Ssid = networks[4]?.ssid || '';
                 this.wifiNetwork4Pass = networks[4]?.password || '';
+                for (let i = 0; i < 5; i++) {
+                    this[`wifiNetwork${i}Hidden`] = networks[i]?.hidden ?? false;
+                }
 
                 // Protocol (convert to string for x-model select compatibility)
                 this.protocolOptimization = String(data.protocolOptimization ?? 0);
@@ -1005,14 +1099,25 @@ document.addEventListener('alpine:init', () => {
                 this.device4OutRate = String(data.device4OutRate || DEFAULT_OUT_RATE);
                 this.btSendRate = String(data.btSendRate || DEFAULT_OUT_RATE);
 
-                // CRSF filter (use D2 value as global, all devices share same filter in UI)
-                this.crsfFilter = data.device2CrsfFilter ?? 63;
+                // CRSF filter: one UI value, loaded from the first device that is a CRSF
+                // text output (D2, then D4, then D5)
+                // (roles arrive as strings from /api/config)
+                this.crsfFilter = (String(data.device2Role) === '7' ? data.device2CrsfFilter
+                    : String(data.device4Role) === '5' ? data.device4CrsfFilter
+                    : String(data.device5Role) === '3' ? data.device5CrsfFilter
+                    : data.device2CrsfFilter) ?? 63;
 
                 // UI
                 this.logDisplayCount = data.logDisplayCount ?? 30;
 
                 // Snapshot original values for dirty checking
                 this._takeSnapshot();
+
+                // Terminal section remembered as open: connect now that the saved protocol
+                // is known (the early restore after alpine:initialized may run before this)
+                if (Alpine.store('ui').terminal && this.termEndpointAvailable) {
+                    this.termConnect();
+                }
 
                 // Sync browser time to ESP (once per boot, fire-and-forget)
                 fetch('/api/time?epoch=' + Math.floor(Date.now() / 1000)).catch(() => {});
@@ -1038,6 +1143,7 @@ document.addEventListener('alpine:init', () => {
                 this[key] = this._original[key];
             });
             this._customBaudrate = false;
+            this._d4RolePrev = this.device4Role;
         },
 
         // Convert composite role value to base role and format
@@ -1072,10 +1178,11 @@ document.addEventListener('alpine:init', () => {
                 device5_role: parseInt(this.device5Role),
                 bt_send_rate: parseInt(this.btSendRate),
 
-                // CRSF filter (same value to all text outputs)
-                device2_crsf_filter: this.crsfFilter,
-                device4_crsf_filter: this.crsfFilter,
-                device5_crsf_filter: this.crsfFilter,
+                // CRSF filter: one UI value, sent only to the devices that are CRSF text
+                // outputs, so the stored filters of the other devices stay as they are
+                ...(this.device2Role === '7' ? { device2_crsf_filter: this.crsfFilter } : {}),
+                ...(d4.role === '5' ? { device4_crsf_filter: this.crsfFilter } : {}),
+                ...(this.device5Role === '3' ? { device5_crsf_filter: this.crsfFilter } : {}),
 
                 // UART config
                 baudrate: parseInt(this.baudrate),
@@ -1096,16 +1203,17 @@ document.addEventListener('alpine:init', () => {
 
                 // WiFi networks (client mode)
                 wifi_networks: [
-                    { ssid: this.wifiNetwork0Ssid, password: this.wifiNetwork0Pass },
-                    { ssid: this.wifiNetwork1Ssid, password: this.wifiNetwork1Pass },
-                    { ssid: this.wifiNetwork2Ssid, password: this.wifiNetwork2Pass },
-                    { ssid: this.wifiNetwork3Ssid, password: this.wifiNetwork3Pass },
-                    { ssid: this.wifiNetwork4Ssid, password: this.wifiNetwork4Pass }
+                    { ssid: this.wifiNetwork0Ssid, password: this.wifiNetwork0Pass, hidden: this.wifiNetwork0Hidden },
+                    { ssid: this.wifiNetwork1Ssid, password: this.wifiNetwork1Pass, hidden: this.wifiNetwork1Hidden },
+                    { ssid: this.wifiNetwork2Ssid, password: this.wifiNetwork2Pass, hidden: this.wifiNetwork2Hidden },
+                    { ssid: this.wifiNetwork3Ssid, password: this.wifiNetwork3Pass, hidden: this.wifiNetwork3Hidden },
+                    { ssid: this.wifiNetwork4Ssid, password: this.wifiNetwork4Pass, hidden: this.wifiNetwork4Hidden }
                 ],
 
                 // Protocol
                 protocol_optimization: parseInt(this.protocolOptimization),
                 mavlink_routing: this.mavlinkRouting,
+                sbus_timing_keeper: this.sbusTimingKeeper,
                 udp_batching: this.udpBatching,
 
                 // Log levels
@@ -1116,7 +1224,7 @@ document.addEventListener('alpine:init', () => {
                 // Device 4 network config
                 device4_target_ip: this.device4TargetIP,
                 device4_port: parseInt(this.device4TargetPort),
-                device4_auto_broadcast: this.device4AutoBroadcast,
+                device4_auto_broadcast: this.showAutoBroadcast && this.device4AutoBroadcast,
                 device4_udp_timeout: parseInt(this.device4UdpTimeout),
 
                 // USB mode
@@ -1127,6 +1235,24 @@ document.addEventListener('alpine:init', () => {
         // Validate form before submission
         // Returns null if valid, error message string if invalid
         validate() {
+            const baud = Number(this.baudrate);
+            if (!Number.isInteger(baud) || baud < 300 || baud > 5000000) {
+                return 'Baudrate: whole number 300-5000000';
+            }
+            if (this.device4Role !== '0') {
+                const port = Number(this.device4TargetPort);
+                if (!Number.isInteger(port) || port < 1 || port > 65535) {
+                    return 'UDP port: 1-65535';
+                }
+            }
+            // UDP -> SBUS source timeout (field shown only for that role)
+            if (this.device4Role === '4') {
+                const timeout = Number(this.device4UdpTimeout);
+                if (!Number.isInteger(timeout) || timeout < 100 || timeout > 5000) {
+                    return 'UDP timeout: 100-5000 ms';
+                }
+            }
+
             // AP mode validation (AP SSID = mdnsHostname)
             if (this.wifiMode === '0') {
                 if (!this.mdnsHostname || this.mdnsHostname.trim() === '') {
@@ -1162,7 +1288,8 @@ document.addEventListener('alpine:init', () => {
             if (this.showDevice4Network) {
                 const baseRole = this.device4Role?.split('_')[0];
                 // TX roles need valid IP (unless auto broadcast is enabled)
-                if (baseRole !== '4' && !this.device4AutoBroadcast) {
+                // Auto Broadcast counts only where it is offered (Client mode, TX role)
+                if (baseRole !== '4' && !(this.showAutoBroadcast && this.device4AutoBroadcast)) {
                     const ip = this.device4TargetIP?.trim();
                     if (!ip) {
                         return 'Target IP required';
@@ -1205,6 +1332,12 @@ document.addEventListener('alpine:init', () => {
                     throw new Error(errorMsg);
                 }
 
+                // Nothing applied (e.g. every changed value was rejected): no reboot follows
+                const result = await response.json().catch(() => ({}));
+                if (result.status === 'unchanged') {
+                    return { success: true, unchanged: true };
+                }
+
                 // Server will reboot, update snapshot for clean state
                 this._takeSnapshot();
                 return { success: true };
@@ -1232,6 +1365,7 @@ document.addEventListener('alpine:init', () => {
         ipAddress: '',
         rssiPercent: 0,
         tempNetworkMode: false,
+        apActive: false,
 
         // Bluetooth (MiniKit)
         btInitialized: false,
@@ -1261,6 +1395,8 @@ document.addEventListener('alpine:init', () => {
         device2Tx: 0,
         device3Rx: 0,
         device3Tx: 0,
+
+        online: true,  // Last /api/status poll succeeded
 
         // Previous values for activity indicators
         _prev: {
@@ -1295,7 +1431,7 @@ document.addEventListener('alpine:init', () => {
 
         // Protocol name (computed)
         get protocolName() {
-            const NAMES = { 0: 'RAW Protocol', 1: 'MAVLink Protocol', 2: 'SBUS Protocol', 3: 'CRSF Protocol' };
+            const NAMES = { 0: 'RAW Protocol', 1: 'MAVLink Protocol', 2: 'SBUS Protocol', 3: 'CRSF Protocol', 4: 'Terminal Protocol' };
             return NAMES[this.protocolType] || 'Unknown Protocol';
         },
 
@@ -1423,10 +1559,11 @@ document.addEventListener('alpine:init', () => {
 
         // Computed: WiFi mode text
         get wifiModeText() {
-            const app = Alpine.store('app');
+            // Saved config, not unsaved form edits: status describes what the device runs
+            const app = Alpine.store('app')._original || Alpine.store('app');
             const tempIcon = this.tempNetworkMode ? ' ⏳' : '';
-            // Client mode
-            if (app.wifiMode === '1') {
+            // Client mode (unless an AP was started instead, e.g. by quick reset)
+            if (app.wifiMode === '1' && !this.apActive) {
                 if (this.wifiClientConnected) {
                     return `Client (${this.connectedSSID || 'Unknown'})${tempIcon}`;
                 }
@@ -1442,7 +1579,8 @@ document.addEventListener('alpine:init', () => {
 
         // Computed: show IP row (client mode connected)
         get showIpAddress() {
-            return Alpine.store('app').wifiMode === '1' && this.wifiClientConnected;
+            const app = Alpine.store('app')._original || Alpine.store('app');
+            return app.wifiMode === '1' && this.wifiClientConnected;
         },
 
         // Activity indicators
@@ -1460,7 +1598,7 @@ document.addEventListener('alpine:init', () => {
         // Start polling
         startPolling() {
             this.fetchStatus();
-            this.pollInterval = setInterval(() => this.fetchStatus(), 5000);
+            this.pollInterval = setInterval(() => Utils.pollOnce(this, 'fetchStatus'), 5000);
         },
 
         // Stop polling
@@ -1472,11 +1610,22 @@ document.addEventListener('alpine:init', () => {
         },
 
         // Fetch status from API
+        // Poll failed: values on screen are stale - flag it and stop the activity dots
+        // (they compare against the previous poll and would stay lit)
+        _markOffline() {
+            this.online = false;
+            for (const key of Object.keys(this._prev)) this._prev[key] = this[key];
+        },
+
         async fetchStatus() {
             try {
                 const response = await fetch('/api/status');
-                if (!response.ok) return;
+                if (!response.ok) { this._markOffline(); return; }
                 const data = await response.json();
+                this.online = true;
+
+                // Crash badge (count changes only at boot or on clear)
+                if (data.crashCount !== undefined) Alpine.store('crash').count = data.crashCount;
 
                 // Save previous values for activity indicators
                 this._prev.device1Rx = this.device1Rx;
@@ -1499,6 +1648,7 @@ document.addEventListener('alpine:init', () => {
                 this.ipAddress = data.ipAddress || '';
                 this.rssiPercent = data.rssiPercent ?? 0;
                 this.tempNetworkMode = data.tempNetworkMode ?? false;
+                this.apActive = data.apActive ?? false;
 
                 // BT
                 this.btInitialized = data.btInitialized ?? false;
@@ -1556,13 +1706,14 @@ document.addEventListener('alpine:init', () => {
                 }
             } catch (err) {
                 console.error('Failed to fetch status:', err);
+                this._markOffline();
             }
         },
 
         // Reset statistics
         async resetStatistics() {
             try {
-                const response = await fetch('/reset_stats');
+                const response = await fetch('/reset_stats', { method: 'POST' });
                 if (!response.ok) throw new Error('Reset failed');
                 const data = await response.json();
                 if (data.status !== 'ok') throw new Error(data.message || 'Reset failed');
@@ -1616,7 +1767,7 @@ document.addEventListener('alpine:init', () => {
         startLogsPolling() {
             if (this.logsPollInterval) return;  // Already polling
             this.fetchLogs();
-            this.logsPollInterval = setInterval(() => this.fetchLogs(), 5000);
+            this.logsPollInterval = setInterval(() => Utils.pollOnce(this, 'fetchLogs'), 5000);
         },
 
         // Stop logs polling (when section closed)
@@ -1679,7 +1830,7 @@ document.addEventListener('alpine:init', () => {
         // Start polling
         startPolling() {
             this.fetchStatus();
-            this.pollInterval = setInterval(() => this.fetchStatus(), 5000);
+            this.pollInterval = setInterval(() => Utils.pollOnce(this, 'fetchStatus'), 5000);
         },
 
         // Stop polling
@@ -1711,25 +1862,27 @@ document.addEventListener('alpine:init', () => {
         // Set SBUS source
         async setSource(sourceId) {
             try {
-                const response = await fetch(`/sbus/set_source?source=${sourceId}`);
-                if (response.ok) {
-                    this.fetchStatus();
-                }
+                const response = await fetch(`/sbus/set_source?source=${sourceId}`, { method: 'POST' });
+                const data = await response.json().catch(() => ({}));
+                if (!response.ok || data.status !== 'ok') throw new Error(data.message || `HTTP ${response.status}`);
+                this.fetchStatus();
             } catch (err) {
                 console.error('Failed to set SBUS source:', err);
+                alert('Failed to switch SBUS source: ' + err.message);
             }
         },
 
         // Set SBUS mode (AUTO/MANUAL)
         async setMode(newMode) {
             try {
-                const response = await fetch(`/sbus/set_mode?mode=${newMode}`);
-                if (response.ok) {
-                    this.mode = newMode;
-                    this.fetchStatus();
-                }
+                const response = await fetch(`/sbus/set_mode?mode=${newMode}`, { method: 'POST' });
+                const data = await response.json().catch(() => ({}));
+                if (!response.ok || data.status !== 'ok') throw new Error(data.message || `HTTP ${response.status}`);
+                this.mode = newMode;
+                this.fetchStatus();
             } catch (err) {
                 console.error('Failed to set SBUS mode:', err);
+                alert('Failed to switch SBUS mode: ' + err.message);
             }
         },
 
@@ -1761,7 +1914,7 @@ document.addEventListener('alpine:init', () => {
         startPolling() {
             if (this.pollInterval) return;
             this.fetchChannels();
-            this.pollInterval = setInterval(() => this.fetchChannels(), 500);
+            this.pollInterval = setInterval(() => Utils.pollOnce(this, 'fetchChannels'), 500);
         },
 
         stopPolling() {
@@ -1791,6 +1944,7 @@ document.addEventListener('alpine:init', () => {
         count: 0,
         entries: [],
         loaded: false,
+        entriesTotal: 0,  // Crash total the loaded rows belong to
         expandedIndex: null,
 
         // Computed: badge color
@@ -1805,18 +1959,6 @@ document.addEventListener('alpine:init', () => {
             return this.count > 0;
         },
 
-        // Fetch crash count only (for badge)
-        async fetchCount() {
-            try {
-                const response = await fetch('/crashlog_json');
-                if (!response.ok) return;
-                const data = await response.json();
-                this.count = data.total || 0;
-            } catch (err) {
-                console.log('Could not load crash count');
-            }
-        },
-
         // Fetch full crash data (when section opened)
         async fetchAll() {
             try {
@@ -1825,16 +1967,18 @@ document.addEventListener('alpine:init', () => {
                 const data = await response.json();
                 this.count = data.total || 0;
                 this.entries = data.entries || [];
+                this.entriesTotal = this.count;  // Total the rows were loaded for
                 this.loaded = true;
             } catch (err) {
                 console.error('Failed to fetch crash log:', err);
             }
         },
 
-        // Clear crash history
+        // Clear crash history (asks first: the records cannot be recovered)
         async clear() {
+            if (!confirm('Clear all crash history?' + String.fromCharCode(10) + 'This action cannot be undone.')) return false;
             try {
-                const response = await fetch('/clear_crashlog');
+                const response = await fetch('/clear_crashlog', { method: 'POST' });
                 if (!response.ok) throw new Error('Clear failed');
                 const data = await response.json();
                 if (data.status !== 'ok') throw new Error('Clear operation failed');
@@ -1844,7 +1988,8 @@ document.addEventListener('alpine:init', () => {
                 return true;
             } catch (err) {
                 console.error('Clear crash log error:', err);
-                throw err;
+                alert('Failed to clear crash history: ' + err.message);
+                return false;
             }
         },
 
@@ -1913,7 +2058,7 @@ document.addEventListener('alpine:init', () => {
 
             if (entry.version) {
                 html += '<div style="margin-bottom: 8px; color: #666; font-size: 11px;">';
-                html += `Firmware Version: <strong>${entry.version}</strong>`;
+                html += `Firmware Version: <strong>${Utils.escapeHtml(entry.version)}</strong>`;
                 html += '</div>';
                 exceptionText += `Firmware Version: ${entry.version}\n`;
             }
@@ -1923,7 +2068,7 @@ document.addEventListener('alpine:init', () => {
             exceptionText += `PC (Program Counter): ${panic.pc}\n`;
 
             if (panic.task) {
-                html += `<div>Task: <strong>${panic.task}</strong></div>`;
+                html += `<div>Task: <strong>${Utils.escapeHtml(panic.task)}</strong></div>`;
                 exceptionText += `Task: ${panic.task}\n`;
             }
             if (panic.excause) {
@@ -1964,7 +2109,7 @@ document.addEventListener('alpine:init', () => {
                 }
 
                 const addresses = panic.backtrace.join(' ');
-                const exceptionTextEsc = exceptionText.replace(/'/g, "\\'").replace(/\n/g, '\\n');
+                const exceptionTextEsc = Utils.escapeHtml(exceptionText.replace(/'/g, "\\'").replace(/\n/g, '\\n'));
                 html += '<div style="margin-top: 10px; display: flex; gap: 8px; flex-wrap: wrap;">';
                 html += `<button data-exception="${exceptionTextEsc}" onclick="Alpine.store('crash').copyException(this.dataset.exception)" style="padding: 6px 12px; font-size: 12px; cursor: pointer; border: 1px solid #2196F3; background: white; color: #1976D2; border-radius: 4px;">&#128203; Copy Exception</button>`;
                 html += `<button data-addresses="${addresses}" onclick="Alpine.store('crash').copyCommand(this.dataset.addresses)" style="padding: 6px 12px; font-size: 12px; cursor: pointer; border: 1px solid #4CAF50; background: white; color: #2E7D32; border-radius: 4px;">&#128203; Copy addr2line</button>`;
@@ -1983,7 +2128,10 @@ document.addEventListener('alpine:init', () => {
 
         // Copy addr2line command to clipboard
         copyCommand(addresses) {
-            const command = `xtensa-esp32s3-elf-addr2line -pfiaC -e firmware.elf ${addresses}`;
+            // MiniKit is a classic ESP32 (WROOM), the other boards are ESP32-S3
+            const tool = Alpine.store('app').boardType.startsWith('minikit')
+                ? 'xtensa-esp32-elf-addr2line' : 'xtensa-esp32s3-elf-addr2line';
+            const command = `${tool} -pfiaC -e firmware.elf ${addresses}`;
             this._copyToClipboard(command, 'addr2line command copied! Replace firmware.elf with your .elf file path');
         },
 
@@ -2008,27 +2156,33 @@ document.addEventListener('alpine:init', () => {
     // =========================================================================
     // UI STORE - Collapsible sections state (persisted to localStorage)
     // =========================================================================
+    // Section states survive reloads via localStorage, which can be unavailable
+    // (site data blocked) or hold a foreign value: never let that break the UI
+    const uiFlag = (name) => {
+        try { return JSON.parse(localStorage.getItem('ui:' + name)) || false; } catch (e) { return false; }
+    };
+
     Alpine.store('ui', {
         // Collapsible section states (true = open, false = closed)
         // Manual localStorage sync (alpine-persist works differently in stores)
-        systemStatus: JSON.parse(localStorage.getItem('ui:systemStatus')) || false,
-        protocolStats: JSON.parse(localStorage.getItem('ui:protocolStats')) || false,
-        logs: JSON.parse(localStorage.getItem('ui:logs')) || false,
-        crash: JSON.parse(localStorage.getItem('ui:crash')) || false,
-        wifiConfig: JSON.parse(localStorage.getItem('ui:wifiConfig')) || false,
-        advancedConfig: JSON.parse(localStorage.getItem('ui:advancedConfig')) || false,
-        configBackup: JSON.parse(localStorage.getItem('ui:configBackup')) || false,
-        rcMonitor: JSON.parse(localStorage.getItem('ui:rcMonitor')) || false,
-        terminal: JSON.parse(localStorage.getItem('ui:terminal')) || false,
-        firmwareUpdate: JSON.parse(localStorage.getItem('ui:firmwareUpdate')) || false,
-        additionalNetworks: JSON.parse(localStorage.getItem('ui:additionalNetworks')) || false,
+        systemStatus: uiFlag('systemStatus'),
+        protocolStats: uiFlag('protocolStats'),
+        logs: uiFlag('logs'),
+        crash: uiFlag('crash'),
+        wifiConfig: uiFlag('wifiConfig'),
+        advancedConfig: uiFlag('advancedConfig'),
+        configBackup: uiFlag('configBackup'),
+        rcMonitor: uiFlag('rcMonitor'),
+        terminal: uiFlag('terminal'),
+        firmwareUpdate: uiFlag('firmwareUpdate'),
+        additionalNetworks: uiFlag('additionalNetworks'),
 
         // Toggle section and trigger side effects
         toggle(section) {
             this[section] = !this[section];
 
             // Persist to localStorage
-            localStorage.setItem('ui:' + section, JSON.stringify(this[section]));
+            try { localStorage.setItem('ui:' + section, JSON.stringify(this[section])); } catch (e) {}
 
             // Side effects on open
             if (this[section]) {
@@ -2065,6 +2219,7 @@ document.addEventListener('alpine:init', () => {
         statusColor: 'black',
         showProgress: false,
         buttonDisabled: false,
+        uploading: false,  // Upload in progress, or done and the device is rebooting
         buttonText: 'Update Firmware',
 
         start() {
@@ -2089,6 +2244,7 @@ document.addEventListener('alpine:init', () => {
         },
 
         setError(message) {
+            this.uploading = false;
             this.progress = 0;
             this.status = message;
             this.statusColor = 'red';
@@ -2105,6 +2261,7 @@ document.addEventListener('alpine:init', () => {
         upload(file) {
             if (!file) return;
             this.start();
+            this.uploading = true;  // Pauses all periodic polls (Utils.pollOnce)
 
             const formData = new FormData();
             formData.append('update', file);
@@ -2131,9 +2288,16 @@ document.addEventListener('alpine:init', () => {
                     const response = JSON.parse(xhr.responseText);
                     if (xhr.status === 200 && response.status === 'ok') {
                         this.setSuccess(response.message);
+                        const noWifi = Alpine.store('app').noWifiAfterRebootMessage(true);
+                        if (noWifi) {
+                            // Nothing to reconnect to: say so instead of a doomed countdown
+                            this.status = noWifi;
+                            this.statusColor = '#ff9800';
+                            return;
+                        }
                         this._reconnect();
                     } else {
-                        throw new Error(response.message || 'Update failed');
+                        throw new Error(response.message || 'unknown error');
                     }
                 } catch (error) {
                     this.setError('Update failed: ' + error.message);
@@ -2190,6 +2354,9 @@ document.addEventListener('alpine:init', () => {
         importColor: '',
         showImportStatus: false,
         resetInProgress: false,
+        // The page holds a config the device no longer has (import / factory reset
+        // succeeded): Save is locked so the stale form cannot be written back
+        configReplaced: false,
 
         importConfig(file) {
             if (!file) return;
@@ -2206,11 +2373,30 @@ document.addEventListener('alpine:init', () => {
             formData.append('config', file);
 
             fetch('/config/import', { method: 'POST', body: formData })
-                .then(r => r.ok ? r.json() : Promise.reject(new Error('Import failed')))
+                .then(r => r.ok ? r.json() : r.json()
+                    .catch(() => ({}))
+                    .then(data => Promise.reject(new Error(data.message || `HTTP ${r.status}`))))
                 .then(data => {
                     if (data.status === 'ok') {
-                        this.importStatus = data.message + ' Please refresh the page.';
+                        this.configReplaced = true;
+                        this.importStatus = data.message;
                         this.importColor = 'green';
+                        // Device reboots with the imported config: wait for it and reload
+                        // the page (same flow as Save). The status line is store-bound, so
+                        // the reconnect helper writes into it through a small adapter
+                        // The imported config is not known here: if the device does not
+                        // come back, its WiFi may simply be off at boot
+                        const reopen = Alpine.store('app').boardType.startsWith('minikit')
+                            ? 'triple RESET' : 'triple-click BOOT';
+                        const status = {
+                            set textContent(v) {
+                                Alpine.store('backup').importStatus = v.startsWith('Please refresh')
+                                    ? `${v}. If the device does not answer, the imported config may keep WiFi off at boot: use ${reopen} for a temporary network.`
+                                    : v;
+                            },
+                            style: { set color(c) { Alpine.store('backup').importColor = c; } }
+                        };
+                        Utils.startReconnect({ statusText: status });
                     }
                 })
                 .catch(error => {
@@ -2227,9 +2413,10 @@ document.addEventListener('alpine:init', () => {
             this.resetInProgress = true;
 
             const app = Alpine.store('app');
-            const apName = app?.defaultHostname || app?.mdnsHostname || 'esp-bridge-XXXX';
+            const apName = app?.defaultHostname || app?.mdnsHostname || 'ESP-Bridge-XXXX';
 
             const onReset = () => {
+                this.configReplaced = true;
                 alert(`Factory reset complete. Device is rebooting...\n\nReconnect to WiFi: ${apName}`);
             };
 
@@ -2257,11 +2444,13 @@ document.addEventListener('alpine:initialized', () => {
     // Start status polling
     Alpine.store('status').startPolling();
 
-    // Fetch initial crash count for badge
-    Alpine.store('crash').fetchCount();
+    // Crash badge count arrives with every /api/status poll (crashCount); the full
+    // crash log is fetched only when its section is opened
 
-    // Periodic crash count updates (every 5s)
-    setInterval(() => Alpine.store('crash').fetchCount(), 5000);
+    // Back on a hidden tab: refresh at once instead of waiting for the next poll
+    document.addEventListener('visibilitychange', () => {
+        if (!document.hidden) Utils.pollOnce(Alpine.store('status'), 'fetchStatus');
+    });
 
     // SBUS polling: start/stop reactively when isSbusActive changes
     Alpine.effect(() => {

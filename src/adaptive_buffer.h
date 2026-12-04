@@ -19,61 +19,16 @@ static inline size_t calculateAdaptiveBufferSize(uint32_t baudrate) {
 }
 
 // Initialize adaptive buffer timing
+// Timing pointers reference uartBridgeTask stack variables installed by
+// initBridgeContext — never allocated here, never freed
 static inline void initAdaptiveBuffer(BridgeContext* ctx, size_t size) {
     // Set buffer size
     ctx->adaptive.bufferSize = size;
-    
-    // Initialize timing
-    if (!ctx->adaptive.bufferStartTime) {
-        ctx->adaptive.bufferStartTime = new unsigned long(0);
-    }
-    if (!ctx->adaptive.lastByteTime) {
-        ctx->adaptive.lastByteTime = new unsigned long(0);
-    }
-    
+
     *ctx->adaptive.bufferStartTime = micros();
     *ctx->adaptive.lastByteTime = micros();
-    
+
     log_msg(LOG_INFO, "Adaptive buffer timing initialized for %zu bytes", size);
-}
-
-// Process single byte - write to telemetry buffer
-static inline void processAdaptiveBufferByte(BridgeContext* ctx, uint8_t data, 
-                                            unsigned long currentMicros) {
-    if (!ctx->buffers.uart1InputBuffer) {
-        return;
-    }
-
-    CircularBuffer* circBuf = ctx->buffers.uart1InputBuffer;
-    
-    // Write byte to buffer
-    size_t written = circBuf->write(&data, 1);
-    
-    if (written == 0) {
-        // Buffer full - data lost
-        return;
-    }
-    
-    // Update timing for buffer start
-    if (circBuf->available() == 1) {
-        *ctx->adaptive.bufferStartTime = currentMicros;
-    }
-    *ctx->adaptive.lastByteTime = currentMicros;
-    
-    // That's all! Pipeline will read from CircularBuffer independently
-}
-
-// Cleanup adaptive buffer timing
-static inline void cleanupAdaptiveBuffer(BridgeContext* ctx) {
-    if (ctx->adaptive.bufferStartTime) {
-        delete ctx->adaptive.bufferStartTime;
-        ctx->adaptive.bufferStartTime = nullptr;
-    }
-    
-    if (ctx->adaptive.lastByteTime) {
-        delete ctx->adaptive.lastByteTime;
-        ctx->adaptive.lastByteTime = nullptr;
-    }
 }
 
 #endif // ADAPTIVE_BUFFER_H

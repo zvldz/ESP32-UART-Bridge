@@ -52,5 +52,23 @@ CLAUDE.md
 .claude
 notes.txt
 todo_temp.md
+AUDIT_PLAN.md
+AUDIT_FINDINGS.md
 
 
+wokwi-serial.log
+.wokwi-token
+test/wokwi/merged.bin
+test/wokwi/littlefs.bin
+test/wokwi/firmware.elf
+test/wokwi/smoke-serial.log
+/data/
+test/wokwi/run.log
+test/wokwi/diag_build.log
+test/wokwi/diagram.json
+
+# Native test fixtures are versioned (overrides the global *.bin rule)
+!test/native/data/*.bin
+test/wokwi/chips/*.wasm
+test/wokwi/chips/wokwi-api.h
+test/wokwi/probe*

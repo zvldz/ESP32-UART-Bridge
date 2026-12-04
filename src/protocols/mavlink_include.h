@@ -8,14 +8,12 @@
 #ifndef MAVLINK_USE_CONVENIENCE_FUNCTIONS
 #define MAVLINK_USE_CONVENIENCE_FUNCTIONS 1
 #endif
-// Channels: 0=Telemetry, 1=USB, 2=UDP, 3=UART2, 4=UART3, 5=BT (MiniKit only)
-// NOTE: If BLE transport added for S3 boards, change to 6 for all platforms
+// Per-channel parser state lives in the library's static arrays indexed by
+// channel number without bounds checks, so this must cover every channel the
+// pipeline uses: 0=Telemetry, 1=USB, 2=UDP, 3=UART2, 4=UART3, 5=BT SPP / BLE
+// (protocol_pipeline.cpp static_asserts against it)
 #ifndef MAVLINK_COMM_NUM_BUFFERS
-#if defined(BOARD_MINIKIT_ESP32)
 #define MAVLINK_COMM_NUM_BUFFERS 6
-#else
-#define MAVLINK_COMM_NUM_BUFFERS 5
-#endif
 #endif
 
 // 2. Disable warnings

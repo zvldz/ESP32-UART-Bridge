@@ -5,19 +5,6 @@
 #include "types.h"      // For LogLevel enum
 #include "defines.h"
 
-// Logging configuration structure
-struct LogConfig {
-    // Channel enable flags
-    bool webEnabled = true;        // Always enabled for web interface
-    bool uartEnabled = false;      // Device 3 - GPIO 11/12
-    bool networkEnabled = false;   // Device 4 - UDP
-    
-    // Log levels for each channel
-    LogLevel webLevel = LOG_DEBUG;      // Web shows everything
-    LogLevel uartLevel = LOG_DEBUG;     // UART logger - most verbose
-    LogLevel networkLevel = LOG_ERROR;  // Network - minimal traffic
-};
-
 // Existing functions
 void logging_init();
 void logging_get_recent_logs(String* buffer, int maxCount, int* actualCount);

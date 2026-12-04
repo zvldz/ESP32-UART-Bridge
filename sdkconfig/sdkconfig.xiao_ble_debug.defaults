@@ -32,6 +32,11 @@ CONFIG_USB_HOST_SET_ADDR_RECOVERY_MS=100
 CONFIG_SPIRAM=y
 CONFIG_SPIRAM_MODE_OCT=y
 CONFIG_SPIRAM_USE_MALLOC=y
+# BLE leaves little internal RAM on IDF 6: plain malloc() above 4 KB (web server,
+# JSON documents, library queues) goes to PSRAM. Allocations that ask for
+# internal/DMA memory explicitly (UART DMA, fast bridge buffers, WiFi/BT drivers,
+# task stacks) are not affected
+CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=4096
 CONFIG_SPIRAM_ALLOW_STACK_EXTERNAL_MEMORY=y
 
 CONFIG_ESPTOOLPY_FLASHSIZE="4MB"
@@ -118,10 +123,6 @@ CONFIG_COMPILER_OPTIMIZATION_PERF=y
 CONFIG_ETH_ENABLED=n
 CONFIG_IDF_COMPONENT_MANAGER=n
 
-# mbedTLS required for WiFi WPA2 encryption
-# Note: Cannot disable when WiFi + BLE coexist (GDMA channel conflict)
-CONFIG_MBEDTLS_ENABLED=y
-
 # Disable OpenSSL
 CONFIG_OPENSSL_ASSERT_DO_NOTHING=y
 
@@ -159,10 +160,12 @@ CONFIG_BT_NIMBLE_SVC_GAP_APPEARANCE=0
 CONFIG_BT_NIMBLE_GATT_MAX_PROCS=4
 # Disable extended advertising (BLE 5.0 feature we don't need)
 CONFIG_BT_NIMBLE_EXT_ADV=n
-# Memory allocation - use internal RAM (PSRAM may cause init issues)
-CONFIG_BT_NIMBLE_MEM_ALLOC_MODE_INTERNAL=y
-# Task stack size (4096 required for active notify transmission)
-CONFIG_BT_NIMBLE_TASK_STACK_SIZE=4096
+# NimBLE host memory in PSRAM (the controller stays internal): frees ~20 KB internal RAM;
+# with it internal, a BLE connect during WiFi + UART bridge traffic nearly exhausted the heap
+CONFIG_BT_NIMBLE_MEM_ALLOC_MODE_EXTERNAL=y
+# v2.30.0: host task stack 4096 -> 5120 - LE Secure Connections pairing left
+# ~900 B free of 4096 on S3 (default 512 is far too small)
+CONFIG_BT_NIMBLE_TASK_STACK_SIZE=5120
 # Core pinning - BLE on Core 1, WiFi on Core 0 (required, no "unpinned" option)
 CONFIG_BT_NIMBLE_PINNED_TO_CORE_1=y
 # Security - Just Works pairing with bonding
@@ -193,3 +196,29 @@ CONFIG_ESP_HTTP_SERVER_ENABLE=n
 CONFIG_ESP_WEBSOCKET_CLIENT_ENABLE=n
 CONFIG_MQTT_ENABLED=n
 CONFIG_COAP_ENABLED=n
+
+# Arduino libraries: compile only what the project can reach. Verified by an
+# include-graph audit of our sources and the lib_deps (FastLED, ESPAsyncWebServer,
+# AsyncTCP, ArduinoJson, TaskScheduler), transitive closure included. Libraries not
+# listed here stay enabled (their default is y); Arduino BLE/BluetoothSerial are not
+# used - BT/BLE go through IDF/NimBLE APIs directly.
+CONFIG_ARDUINO_SELECTIVE_COMPILATION=y
+CONFIG_ARDUINO_SELECTIVE_BLE=n
+CONFIG_ARDUINO_SELECTIVE_BluetoothSerial=n
+CONFIG_ARDUINO_SELECTIVE_ESP_SR=n
+CONFIG_ARDUINO_SELECTIVE_Ethernet=n
+CONFIG_ARDUINO_SELECTIVE_Insights=n
+CONFIG_ARDUINO_SELECTIVE_Matter=n
+CONFIG_ARDUINO_SELECTIVE_NetBIOS=n
+CONFIG_ARDUINO_SELECTIVE_OpenThread=n
+CONFIG_ARDUINO_SELECTIVE_PPP=n
+CONFIG_ARDUINO_SELECTIVE_RainMaker=n
+CONFIG_ARDUINO_SELECTIVE_SimpleBLE=n
+CONFIG_ARDUINO_SELECTIVE_WiFiProv=n
+CONFIG_ARDUINO_SELECTIVE_Zigbee=n
+
+# Heap debugging (same as the MiniKit debug builds)
+# Light poisoning: canary bytes around every heap block, checked on free
+CONFIG_HEAP_POISONING_LIGHT=y
+# Track which task allocated each block (useful for debugging leaks)
+CONFIG_HEAP_TASK_TRACKING=y

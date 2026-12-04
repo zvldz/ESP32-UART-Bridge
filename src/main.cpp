@@ -48,6 +48,16 @@ UsbMode usbMode = USB_MODE_DEVICE;
 // Task handles
 TaskHandle_t uartBridgeTaskHandle = NULL;
 
+// Task stacks. MiniKit (no PSRAM): the free stack logged every 10 s showed
+// ~2 KB used by loop() and ~3 KB by the bridge task (MAVLink parameter
+// download), so both keep ~3 KB of margin and the rest goes to the heap
+#if defined(BOARD_MINIKIT_ESP32)
+SET_LOOP_TASK_STACK_SIZE(6 * 1024);
+static constexpr uint32_t BRIDGE_TASK_STACK = 6 * 1024;
+#else
+static constexpr uint32_t BRIDGE_TASK_STACK = 10 * 1024;
+#endif
+
 // USB interface
 UsbInterface* usbInterface = NULL;
 
@@ -84,7 +94,27 @@ void disableBrownout() __attribute__((constructor));
 // MAIN ARDUINO FUNCTIONS
 //================================================================
 
+// Flash storage is unusable even after a format attempt: config and crash logs
+// cannot be persisted, so the bridge must not run on defaults. Stop visibly (error
+// log + red fault blink via loop()) instead of idling silently. No retry-reboot:
+// every boot would re-run the format on an already failing flash.
+static void haltFlashDegraded() {
+    log_msg(LOG_ERROR, "Flash storage degraded: LittleFS unusable, device halted");
+    leds_init();
+    led_set_mode(LED_MODE_SAFE_MODE);
+}
+
+// Boot progress markers: direct UART0 output in DEBUG builds (bring-up and
+// simulator runs), compiled out otherwise
+#ifdef DEBUG
+#define BOOT_MARK(...) forceSerialLog(__VA_ARGS__)
+#else
+#define BOOT_MARK(...) ((void)0)
+#endif
+
 void setup() {
+    BOOT_MARK("setup() start");
+
     // Disable USB Serial/JTAG peripheral interrupts
     disableUsbJtagInterrupts();
 
@@ -112,7 +142,9 @@ void setup() {
     // NOW initialize logging
     logging_init();
 
-    log_msg(LOG_INFO, "%s v%s starting", config.device_name.c_str(), config.device_version.c_str());
+    // Build time tells apart two images with the same version string
+    log_msg(LOG_INFO, "%s v%s starting (built %s %s)", config.device_name.c_str(),
+            config.device_version.c_str(), __DATE__, __TIME__);
 
     // Initialize filesystem
     log_msg(LOG_INFO, "Initializing LittleFS...");
@@ -126,10 +158,12 @@ void setup() {
                 log_msg(LOG_INFO, "LittleFS mounted after format");
             } else {
                 log_msg(LOG_ERROR, "LittleFS mount failed even after format");
+                haltFlashDegraded();
                 return;
             }
         } else {
             log_msg(LOG_ERROR, "LittleFS format failed");
+            haltFlashDegraded();
             return;
         }
     } else {
@@ -143,6 +177,9 @@ void setup() {
     log_msg(LOG_INFO, "Loading configuration...");
     config_load(&config);
     log_msg(LOG_INFO, "Configuration loaded");
+    BOOT_MARK("config loaded: D1=%d D2=%d D3=%d D4=%d wifi_mode=%d ap_mode=%d",
+              config.device1.role, config.device2.role, config.device3.role,
+              config.device4.role, config.wifi_mode, config.wifi_ap_mode);
 
     // Free UDP log buffer if Device 4 is not in logger role
     // Buffer was allocated at startup to capture early logs before config was loaded
@@ -217,6 +254,7 @@ void setup() {
     log_msg(LOG_INFO, "Detecting WiFi mode...");
     detectWiFiMode();
     log_msg(LOG_INFO, "WiFi mode: %s", bridgeMode == BRIDGE_STANDALONE ? "Disabled" : "Enabled");
+    BOOT_MARK("bridge mode: %s", bridgeMode == BRIDGE_STANDALONE ? "standalone" : "network");
 
 #if defined(MINIKIT_BT_ENABLED)
     // Initialize Bluetooth SPP AFTER mode detection
@@ -241,9 +279,16 @@ void setup() {
         log_msg(LOG_INFO, "Starting network mode...");
         log_msg(LOG_INFO, "Purple LED will stay ON during network mode");
         initNetworkMode();
-        // Enable mode-specific tasks
-        enableNetworkTasks(systemState.isTemporaryNetwork);
+        // Enable mode-specific tasks: network tasks (DNS, WiFi timeout, UDP logger...)
+        // only make sense when the network came up; after a WiFi init failure the
+        // bridge runs with the standalone task set
+        if (systemState.networkActive) {
+            enableNetworkTasks(systemState.isTemporaryNetwork);
+        } else {
+            enableStandaloneTasks();
+        }
     }
+    BOOT_MARK("mode init done (network active: %d)", (int)systemState.networkActive);
 
     // Create FreeRTOS tasks
     createTasks();
@@ -266,6 +311,7 @@ void setup() {
 #endif
 
     log_msg(LOG_INFO, "Setup complete!");
+    BOOT_MARK("setup() complete");
 
 #if defined(BOARD_MINIKIT_ESP32)
     // Write initial uptime so quick reset detection works immediately
@@ -413,6 +459,13 @@ void detectWiFiMode() {
     // and this code won't run at all.
 
     // Check for triple click (network mode)
+    // NOTE: clickCount is only incremented by handleButtonInput(), which runs from
+    // loop() — i.e. after setup(), so it is always 0 here and this boot-time check
+    // (and the 500ms wait) cannot fire. The working triple-click path is in
+    // handleButtonInput(): a preferences flag + ESP.restart(), consumed above as
+    // tempNetworkRequested. Boards without a BOOT button (MiniKit) use quick_reset
+    // instead. The purpose of this block is unclear (inherited code, original
+    // intent not documented — possibly a safeguard); left untouched deliberately.
     // Only wait if at least one click detected (skip 500ms delay on normal boot)
     if (BOOT_BUTTON_PIN >= 0 && systemState.clickCount > 0) {
         log_msg(LOG_DEBUG, "Waiting for potential clicks...");
@@ -480,6 +533,7 @@ void initCommonDevices() {
 #if !defined(BOARD_MINIKIT_ESP32)
                 case USB_MODE_HOST:
                     log_msg(LOG_INFO, "Creating USB Host interface");
+                    releaseUsbSerialJtag();  // Serial/JTAG kept the USB pad up during boot
                     usbInterface = createUsbHost(config.baudrate);
                     break;
 #endif
@@ -524,18 +578,28 @@ void initStandaloneMode() {
 }
 
 void initNetworkMode() {
+    BOOT_MARK("WiFi init start (wifi_mode=%d)", config.wifi_mode);
+
     // Initialize WiFi Manager
     esp_err_t ret = wifiInit();
+    BOOT_MARK("WiFi init result: %d", (int)ret);
 
-    if (ret != ESP_OK && config.device4.role != D4_NONE) {
-        // Critical error only if Device 4 is enabled
-        log_msg(LOG_ERROR, "Failed to init WiFi, entering safe mode");
-        systemState.wifiSafeMode = true;
-        led_set_mode(LED_MODE_SAFE_MODE);
+    if (ret != ESP_OK) {
+        // The network stack is not usable (e.g. heap below the WiFi floor, or the
+        // failure counter tripped): skip everything that needs it (WiFi start, UDP
+        // transport, web server) but still bring the bridge devices up — the bridge
+        // itself must not depend on WiFi. networkActive stays false, which also
+        // makes setup() enable the standalone task set instead of the network one.
+        if (config.device4.role != D4_NONE) {
+            // Device 4 needs the network: flag it and signal on the LED
+            log_msg(LOG_ERROR, "Failed to init WiFi, entering safe mode (bridge runs without network)");
+            systemState.wifiSafeMode = true;
+            led_set_mode(LED_MODE_SAFE_MODE);
+        } else {
+            log_msg(LOG_WARNING, "WiFi init failed, but Device 4 disabled - continuing without network");
+        }
+        initCommonDevices();
         return;
-    } else if (ret != ESP_OK) {
-        // Device 4 disabled - continue without WiFi
-        log_msg(LOG_WARNING, "WiFi init failed, but Device 4 disabled - continuing");
     }
 
     // Start WiFi in appropriate mode
@@ -779,17 +843,26 @@ void createMutexes() {
 
 void createTasks() {
     // Create UART bridge task on core 0 (multi-core ESP32)
-    xTaskCreatePinnedToCore(
+    BaseType_t bridgeTaskCreated = xTaskCreatePinnedToCore(
         uartBridgeTask,        // Task function
         "UART_Bridge_Task",    // Task name
-        16384,                 // Stack size (increased from 8192)
+        BRIDGE_TASK_STACK,     // Stack size (measured peak ~2.7 KB in UART bridge + MAVLink mode)
         NULL,                  // Parameters
         UART_TASK_PRIORITY,    // Priority
         &uartBridgeTaskHandle, // Task handle
         UART_TASK_CORE         // Core 0 (dedicated for UART bridge)
     );
 
-    log_msg(LOG_INFO, "UART Bridge task created on core %d (priority %d)", UART_TASK_CORE, UART_TASK_PRIORITY);
+    if (bridgeTaskCreated == pdPASS) {
+        log_msg(LOG_INFO, "UART Bridge task created on core %d (priority %d)", UART_TASK_CORE, UART_TASK_PRIORITY);
+    } else {
+        // No bridge task = nothing is forwarded, so don't look healthy: log the
+        // failure and show the red fault blink. No restart — a persistent
+        // low-heap condition would only turn into a reboot loop
+        log_msg(LOG_ERROR, "Failed to create UART Bridge task (%u B stack) - bridge is NOT running",
+                (unsigned)BRIDGE_TASK_STACK);
+        led_set_mode(LED_MODE_SAFE_MODE);
+    }
 
     // Check if we need sender task
     bool needSenderTask = false;
@@ -819,7 +892,7 @@ void createTasks() {
     // Create sender task only if needed
     if (needSenderTask) {
         TaskHandle_t senderTaskHandle;
-        xTaskCreatePinnedToCore(
+        BaseType_t senderTaskCreated = xTaskCreatePinnedToCore(
             senderTask,                      // Function
             "sender_task",                   // Name
             4096,                            // Stack size
@@ -829,8 +902,13 @@ void createTasks() {
             UART_TASK_CORE                   // Same core as UART task
         );
 
-        log_msg(LOG_INFO, "Sender task created on core %d (priority %d)",
-                UART_TASK_CORE, UART_TASK_PRIORITY - 2);
+        if (senderTaskCreated == pdPASS) {
+            log_msg(LOG_INFO, "Sender task created on core %d (priority %d)",
+                    UART_TASK_CORE, UART_TASK_PRIORITY - 2);
+        } else {
+            log_msg(LOG_ERROR, "Failed to create sender task (4096 B stack) - queued senders will not drain");
+            led_set_mode(LED_MODE_SAFE_MODE);
+        }
     } else {
         log_msg(LOG_INFO, "No senders configured, sender task not created");
     }

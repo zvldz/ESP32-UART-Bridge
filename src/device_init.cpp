@@ -239,11 +239,13 @@ void initDevice2SBUS() {
     }
 
     // Use UartDMA with polling mode for Device 2
-    // SBUS frames are 25 bytes at 50Hz - minimal buffers are sufficient
+    // SBUS frames are 25 bytes at 50Hz - minimal buffers are sufficient.
+    // NOTE: rx must stay > UART HW FIFO (128) even for output-only roles -
+    // uart_driver_install rejects rx=0 and the UART never comes up
     bool isSbusIn = (config.device2.role == D2_SBUS_IN);
     UartDMA::DmaConfig dmaCfg = {
         .useEventTask = false,
-        .dmaRxBufSize = isSbusIn ? (size_t)512 : (size_t)0,
+        .dmaRxBufSize = isSbusIn ? (size_t)512 : (size_t)256,
         .dmaTxBufSize = isSbusIn ? (size_t)0 : (size_t)512,
         .ringBufSize = (size_t)1024
     };
@@ -369,11 +371,13 @@ void initDevice3SBUS() {
     }
 
     // Use UartDMA with polling mode for Device 3
-    // SBUS frames are 25 bytes at 50Hz - minimal buffers are sufficient
+    // SBUS frames are 25 bytes at 50Hz - minimal buffers are sufficient.
+    // NOTE: rx must stay > UART HW FIFO (128) even for output-only roles -
+    // uart_driver_install rejects rx=0 and the UART never comes up
     bool isSbusIn = (config.device3.role == D3_SBUS_IN);
     UartDMA::DmaConfig dmaCfg = {
         .useEventTask = false,
-        .dmaRxBufSize = isSbusIn ? (size_t)512 : (size_t)0,
+        .dmaRxBufSize = isSbusIn ? (size_t)512 : (size_t)256,
         .dmaTxBufSize = isSbusIn ? (size_t)0 : (size_t)512,
         .ringBufSize = (size_t)1024
     };
@@ -532,6 +536,10 @@ void registerSbusOutputs() {
         PacketSender* sender = pipeline->getSender(IDX_DEVICE3);
         if (sender) {
             sender->setSbusOutputFormat(config.device3.sbusOutputFormat);
+            // Rate limit applies to text output only (binary runs at native frame rate)
+            if (config.device3.sbusOutputFormat == SBUS_FMT_TEXT) {
+                static_cast<Uart3Sender*>(sender)->setSendRate(config.device3.outRate);
+            }
             router->registerOutput(sender);
             static const char* fmtNames[] = {"binary", "text", "mavlink"};
             log_msg(LOG_INFO, "Device3 SBUS output: format=%s", fmtNames[config.device3.sbusOutputFormat % 3]);

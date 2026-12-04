@@ -111,6 +111,9 @@ public:
         return instance;
     }
 
+    // Existing instance or nullptr (does not create the router)
+    static SbusRouter* peekInstance() { return instance; }
+
     // Pre-allocate conversion buffer (call during sender init)
     void allocateConvertBuffer() {
         if (!convertBuffer) {
@@ -199,7 +202,9 @@ public:
     uint8_t selectBestSource();
 
     // Failsafe state management
-    void updateFailsafeState();
+    // frameArrived=false (periodic tick): only degradation is evaluated, the
+    // recovery frame count advances on real frames
+    void updateFailsafeState(bool frameArrived = true);
 };
 
 #endif

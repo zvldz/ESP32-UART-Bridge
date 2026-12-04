@@ -19,8 +19,7 @@ private:
     uint32_t lastSendAttempt;
     uint32_t backoffDelay;
     uint32_t sendRateIntervalMs = 0;  // 0 = disabled (no rate limit)
-    uint32_t lastRateSendMs = 0;
-    SemaphoreHandle_t queueMutex;  // Protect queue from concurrent access
+    uint32_t nextRateSendMs = 0;  // Rate limiter schedule (rateLimitAllow)
 
     void applyBackoff(uint32_t delayUs = 1000) {
         lastSendAttempt = micros();
@@ -56,15 +55,8 @@ public:
         PacketSender(BT_MAX_PACKETS, BT_MAX_BYTES),
         lastSendAttempt(0),
         backoffDelay(0) {
-        queueMutex = xSemaphoreCreateMutex();
         log_msg(LOG_DEBUG, "BluetoothSender initialized (queue: %d pkts, %d bytes)",
                 BT_MAX_PACKETS, BT_MAX_BYTES);
-    }
-
-    ~BluetoothSender() {
-        if (queueMutex) {
-            vSemaphoreDelete(queueMutex);
-        }
     }
 
     // Direct send without queue (for fast path - SBUS text)
@@ -72,12 +64,8 @@ public:
         if (!bluetoothSPP || !bluetoothSPP->hasClient()) return 0;
 
         // Rate limiting check (if enabled via setSendRate)
-        if (sendRateIntervalMs > 0) {
-            uint32_t now = millis();
-            if ((now - lastRateSendMs) < sendRateIntervalMs) {
-                return 0;  // Skip frame (rate limited)
-            }
-            lastRateSendMs = now;
+        if (!rateLimitAllow(nextRateSendMs, sendRateIntervalMs, millis())) {
+            return 0;  // Skip frame (rate limited)
         }
 
         const uint8_t* sendData = data;
@@ -92,10 +80,14 @@ public:
             sendData = (const uint8_t*)buf;
         }
 
+        // Congested link or previous write unconfirmed: skip this frame,
+        // a fresh one follows (realtime data, never queued)
         size_t sent = bluetoothSPP->write(sendData, sendSize);
         if (sent > 0) {
             // Update stats for Device 5
             g_deviceStats.lastGlobalActivity.store(millis(), std::memory_order_relaxed);
+        } else {
+            totalDropped++;
         }
         return sent;
     }
@@ -154,22 +146,18 @@ public:
         return "Bluetooth";
     }
 
-    // Override enqueue with mutex protection
+    // Override enqueue with packet validation (locking is in the base)
     bool enqueue(const ParsedPacket& packet) override {
         // Reject invalid packets early
         if (!packet.data || packet.size == 0 || packet.size > 512) {
             return false;
         }
-
-        // Lock queue for thread-safe access
-        if (xSemaphoreTake(queueMutex, pdMS_TO_TICKS(5)) != pdTRUE) {
-            totalDropped++;
+        // No client - nothing would read it; do not hold memory for it
+        if (!isReady()) {
             return false;
         }
 
-        bool result = PacketSender::enqueue(packet);
-        xSemaphoreGive(queueMutex);
-        return result;
+        return PacketSender::enqueue(packet);
     }
 
     // Set send rate limit for SBUS text mode

@@ -11,9 +11,34 @@ extern UartInterface* uartBridgeSerial;
 extern TaskHandle_t uartBridgeTaskHandle;
 extern SystemState systemState;
 
+// Request that owns the running update (between Update.begin() and
+// Update.end()/abort); nullptr when no update is in progress
+static AsyncWebServerRequest* otaOwner = nullptr;
+// Set only when Update.end() verified the image and set the boot partition
+static bool otaSucceeded = false;
+// Reason of the last failure, reported by the completion handler
+static const char* otaError = nullptr;
+
+// Undo everything an update changed: library state, the WiFi timeout guard
+// and the suspended bridge task. Used by every failure path, including a
+// client that disconnects mid-upload (no final chunk and no completion
+// handler in that case).
+static void otaAbortAndRecover(const char* why) {
+    otaError = Update.hasError() ? Update.errorString() : why;
+    if (Update.isRunning()) {
+        Update.abort();  // Resets the library so the next begin() can succeed
+    }
+    otaOwner = nullptr;
+    systemState.firmwareUpdateInProgress = false;
+    if (uartBridgeTaskHandle) {
+        vTaskResume(uartBridgeTaskHandle);
+    }
+    log_msg(LOG_WARNING, "Firmware update aborted: %s", why);
+}
+
 // Handle OTA update for async web server
 void handleOTA(AsyncWebServerRequest *request, const String& filename, size_t index, uint8_t *data, size_t len, bool final) {
-    static bool updateStarted = false;
+    static unsigned long lastProgress = 0;
 
     // Block OTA in USB Host mode
     extern Config config;
@@ -23,11 +48,19 @@ void handleOTA(AsyncWebServerRequest *request, const String& filename, size_t in
         }
         return;  // Silently ignore all chunks
     }
-  
+
     if (!index) {
         // File start - this is the first chunk
+        if (otaOwner) {
+            // Another upload owns the update; leave its state untouched
+            log_msg(LOG_ERROR, "Firmware update rejected: another update is in progress");
+            return;
+        }
+
         log_msg(LOG_INFO, "Firmware update started: %s", filename.c_str());
-        updateStarted = false;
+        otaSucceeded = false;
+        otaError = nullptr;
+        lastProgress = 0;
 
         // Set firmware update flag to prevent WiFi timeout reboot
         systemState.firmwareUpdateInProgress = true;
@@ -46,37 +79,34 @@ void handleOTA(AsyncWebServerRequest *request, const String& filename, size_t in
 
         if (!Update.begin(UPDATE_SIZE_UNKNOWN)) { // Start with max available size
             log_msg(LOG_ERROR, "Failed to begin firmware update: %s", Update.errorString());
-
-            // Reset firmware update flag
-            systemState.firmwareUpdateInProgress = false;
-
-            // Resume tasks if update failed to start
-            if (uartBridgeTaskHandle) {
-                vTaskResume(uartBridgeTaskHandle);
-            }
-
+            otaAbortAndRecover("begin failed");
             return;
         }
 
-        updateStarted = true;
+        otaOwner = request;
+
+        // A dropped connection destroys the request without a final chunk:
+        // release the bridge and the library instead of staying suspended
+        request->onDisconnect([request]() {
+            if (otaOwner == request) {
+                otaAbortAndRecover("client disconnected during upload");
+            }
+        });
     }
 
-    if (len && updateStarted) {
+    if (otaOwner != request) {
+        return;  // Not the owner (rejected or already failed) - ignore data
+    }
+
+    if (len) {
         // Write firmware chunk
         if (Update.write(data, len) != len) {
             log_msg(LOG_ERROR, "Firmware write failed: %s", Update.errorString());
-            updateStarted = false;
-
-            // Resume tasks on write failure
-            if (uartBridgeTaskHandle) {
-                vTaskResume(uartBridgeTaskHandle);
-            }
-
+            otaAbortAndRecover("write failed");
             return;
         }
 
         // Show progress occasionally
-        static unsigned long lastProgress = 0;
         unsigned long progress = Update.progress();
         if (progress - lastProgress > 50000) { // Log every 50KB
             log_msg(LOG_DEBUG, "Firmware update progress: %lu bytes", progress);
@@ -84,24 +114,17 @@ void handleOTA(AsyncWebServerRequest *request, const String& filename, size_t in
         }
     }
 
-    if (final && updateStarted) {
+    if (final) {
         // File end - finalize update
         if (Update.end(true)) { // True to set the size to the current progress
             log_msg(LOG_INFO, "Firmware update successful: %zu bytes", index + len);
             log_msg(LOG_INFO, "Rebooting device...");
-            updateStarted = false;
+            otaOwner = nullptr;
+            otaSucceeded = true;
             // Note: No need to reset flag here - device will reboot
         } else {
             log_msg(LOG_ERROR, "Firmware update failed at end: %s", Update.errorString());
-            updateStarted = false;
-
-            // Reset firmware update flag on failure
-            systemState.firmwareUpdateInProgress = false;
-
-            // Resume tasks if update failed
-            if (uartBridgeTaskHandle) {
-                vTaskResume(uartBridgeTaskHandle);
-            }
+            otaAbortAndRecover("end failed");
         }
     }
 }
@@ -117,18 +140,22 @@ void handleUpdateEnd(AsyncWebServerRequest *request) {
         return;
     }
 
-    if (Update.hasError()) {
-        String errorMsg = "{\"status\":\"error\",\"message\":\"Update failed: " + String(Update.errorString()) + "\"}";
-        request->send(400, "application/json", errorMsg);
-
-        // Resume tasks after failed update
-        if (uartBridgeTaskHandle) {
-            vTaskResume(uartBridgeTaskHandle);
-        }
-    } else {
+    if (otaSucceeded) {
         request->send(200, "application/json",
             "{\"status\":\"ok\",\"message\":\"Firmware updated successfully! Device rebooting...\"}");
 
         scheduleReboot(3000);
+        return;
     }
+
+    // Body ended without a final chunk while this request still owns the update
+    if (otaOwner == request) {
+        otaAbortAndRecover("upload incomplete");
+    }
+
+    // The web UI adds the "Update failed: " prefix itself
+    String errorMsg = "{\"status\":\"error\",\"message\":\"";
+    errorMsg += otaError ? otaError : "no firmware data received";
+    errorMsg += "\"}";
+    request->send(400, "application/json", errorMsg);
 }

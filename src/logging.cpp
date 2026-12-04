@@ -27,14 +27,19 @@ static int logIndex = 0;
 static int logCount = 0;
 static bool initialized = false;
 
-// Global logging configuration
-static LogConfig logConfig;
-
 // UART logger interface - now using UartInterface instead of HardwareSerial
 static UartInterface* logSerial = nullptr;
 
 // USB logger interface (for D2_USB_LOG mode)
 static UsbInterface* logUsb = nullptr;
+
+// Serialises the free-space check and the write on the UART/USB log ports:
+// log_msg() runs in several tasks, and two callers that both saw enough room
+// would make the second write block until the port drains. Taken with no
+// wait - a line that finds the port busy is skipped on that port only. One lock
+// per port, so a busy USB log does not also cost the line on UART3
+static SemaphoreHandle_t uartLogMutex = nullptr;
+static SemaphoreHandle_t usbLogMutex = nullptr;
 
 // Helper function to get short level name
 const char* getLogLevelName(LogLevel level) {
@@ -70,6 +75,12 @@ void logging_init() {
     }
     if (!udpLogMutex) {
         udpLogMutex = xSemaphoreCreateMutex();
+    }
+    if (!uartLogMutex) {
+        uartLogMutex = xSemaphoreCreateMutex();
+    }
+    if (!usbLogMutex) {
+        usbLogMutex = xSemaphoreCreateMutex();
     }
     udpLogHead = 0;
     udpLogTail = 0;
@@ -181,11 +192,13 @@ void log_msg(LogLevel level, const char* fmt, ...) {
                               "[%lu.%lus][%s] %s\r\n",
                               seconds, ms/100, getLogLevelName(level), msgBuf);
 
-        if (uartLen > 0 && uartLen < (int)sizeof(uartBuf)) {
-            // Non-blocking write
+        if (uartLen > 0 && uartLen < (int)sizeof(uartBuf) &&
+            uartLogMutex && xSemaphoreTake(uartLogMutex, 0) == pdTRUE) {
+            // Non-blocking write: only if the whole line fits
             if (logSerial->availableForWrite() > uartLen) {
                 logSerial->write(reinterpret_cast<const uint8_t*>(uartBuf), uartLen);
             }
+            xSemaphoreGive(uartLogMutex);
         }
     }
     
@@ -202,10 +215,12 @@ void log_msg(LogLevel level, const char* fmt, ...) {
                               "[%lu.%lus][%s] %s\r\n",
                               seconds, ms/100, getLogLevelName(level), msgBuf);
 
-        if (usbLen > 0 && usbLen < (int)sizeof(usbBuf)) {
+        if (usbLen > 0 && usbLen < (int)sizeof(usbBuf) &&
+            usbLogMutex && xSemaphoreTake(usbLogMutex, 0) == pdTRUE) {
             if (logUsb->availableForWrite() > usbLen) {
                 logUsb->write(reinterpret_cast<const uint8_t*>(usbBuf), usbLen);
             }
+            xSemaphoreGive(usbLogMutex);
         }
     }
 
@@ -230,14 +245,14 @@ void log_msg(LogLevel level, const char* fmt, ...) {
         if (netLen > 0 && netLen < sizeof(netBuf) &&
             xSemaphoreTake(udpLogMutex, 0) == pdTRUE) {
 
-            // Copy to ring buffer
-            for (int i = 0; i < netLen; i++) {
-                int nextHead = (udpLogHead + 1) % UDP_LOG_BUFFER_SIZE;
-                if (nextHead != udpLogTail) {
+            // Copy to ring buffer - whole lines only: a partial line would be
+            // glued to the next one at the receiver. One slot stays empty to
+            // tell a full ring from an empty one
+            int freeBytes = (udpLogTail - udpLogHead - 1 + UDP_LOG_BUFFER_SIZE) % UDP_LOG_BUFFER_SIZE;
+            if (netLen <= freeBytes) {
+                for (int i = 0; i < netLen; i++) {
                     udpLogBuffer[udpLogHead] = netBuf[i];
-                    udpLogHead = nextHead;
-                } else {
-                    break;  // Buffer full
+                    udpLogHead = (udpLogHead + 1) % UDP_LOG_BUFFER_SIZE;
                 }
             }
 

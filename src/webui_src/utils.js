@@ -2,6 +2,29 @@
 // Reconnect and reboot handling (used by Save & Reboot, Factory Reset)
 
 const Utils = {
+    // Escape text for interpolation into HTML (element content and quoted attributes)
+    escapeHtml(text) {
+        return String(text ?? '').replace(/[&<>"']/g, c => (
+            { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    },
+
+    // One periodic poll step. Skipped while the tab is hidden (a forgotten tab must not
+    // keep the device busy or its temporary WiFi alive), during a firmware upload, and
+    // while the previous request of the same poller is still pending (no pile-up on a
+    // slow link). key separates pollers that live in the same store
+    async pollOnce(owner, key) {
+        if (document.hidden) return;
+        if (window.Alpine && Alpine.store('firmware')?.uploading) return;
+        owner._pollBusy = owner._pollBusy || {};
+        if (owner._pollBusy[key]) return;
+        owner._pollBusy[key] = true;
+        try {
+            await owner[key]();
+        } finally {
+            owner._pollBusy[key] = false;
+        }
+    },
+
     // Copy text to clipboard with fallback for non-secure HTTP context
     // (navigator.clipboard requires HTTPS/localhost; ESP runs on local IP over HTTP)
     copyText(text) {

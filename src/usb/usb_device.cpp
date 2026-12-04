@@ -17,11 +17,10 @@ public:
         Serial.setTxBufferSize(UsbBufferSizes::TX_BUFFER_SIZE);
         Serial.begin(baudrate);
 #else
-        // ESP32-S3: Native USB CDC has large default buffers (~8192)
-        // Keep existing order - changing may affect performance
+        // ESP32-S3: Serial is HWCDC (USB Serial/JTAG, ARDUINO_USB_MODE=1).
+        // begin() creates 256-byte rings; the resize calls after it DO take
+        // effect - HWCDC deletes and recreates the rings (TX 2048 here)
         Serial.begin(baudrate);
-
-        // These calls are ignored after begin(), but kept for documentation
         Serial.setRxBufferSize(UsbBufferSizes::RX_BUFFER_SIZE);
         Serial.setTxBufferSize(UsbBufferSizes::TX_BUFFER_SIZE);
 #endif

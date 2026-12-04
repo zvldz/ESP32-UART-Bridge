@@ -12,7 +12,11 @@ class UartSender : public PacketSender {
 protected:
     UartInterface* uartInterface;  // Using UartInterface
     uint32_t lastSendTime;
-    
+
+    // Rate limiting for SBUS text output (0 = disabled), same scheme as UsbSender
+    uint32_t sendRateIntervalMs = 0;
+    uint32_t nextRateSendMs = 0;  // Rate limiter schedule (rateLimitAllow)
+
 public:
     UartSender(UartInterface* uart) :
         PacketSender(DEFAULT_MAX_PACKETS, DEFAULT_MAX_BYTES),
@@ -21,9 +25,24 @@ public:
         log_msg(LOG_DEBUG, "UartSender initialized");
     }
 
+    // Set send rate limit (for SBUS text output mode), same scheme as UsbSender
+    void setSendRate(uint8_t rateHz) {
+        if (rateHz == 0 || rateHz > 100) {
+            sendRateIntervalMs = 0;  // Disabled
+        } else {
+            sendRateIntervalMs = 1000 / rateHz;
+            log_msg(LOG_INFO, "UART send rate: %d Hz (%lu ms interval)", rateHz, sendRateIntervalMs);
+        }
+    }
+
     // Direct send without queue (for fast path - SBUS)
     size_t sendDirect(const uint8_t* data, size_t size) override {
         if (!uartInterface) return 0;
+
+        // Rate limiting check (if enabled via setSendRate)
+        if (!rateLimitAllow(nextRateSendMs, sendRateIntervalMs, millis())) {
+            return 0;  // Skip frame (rate limited)
+        }
 
         const uint8_t* sendData = data;
         size_t sendSize = size;
@@ -43,7 +62,12 @@ public:
     void processSendQueue(bool bulkMode = false) override {
         // UART sender may ignore bulkMode parameter
         uint32_t now = micros();
-        
+
+        // Queue is shared with the bridge task (enqueue) - hold the lock for
+        // the whole pass (UART writes are space-checked, non-blocking)
+        QueueLock lock(queueMutex, pdMS_TO_TICKS(5));
+        if (!lock.locked()) return;  // Try again next cycle
+
         // Process packets from simple FIFO queue
         while (isReady() && !packetQueue.empty()) {
             QueuedPacket* item = &packetQueue.front();
@@ -126,10 +150,12 @@ public:
         size_t bytesBefore = currentQueueBytes;
         UartSender::processSendQueue(bulkMode);
 
-        // Update Device2 TX statistics if bytes were sent
-        size_t bytesSent = bytesBefore - currentQueueBytes;
-        if (bytesSent > 0) {
-            g_deviceStats.device2.txBytes.fetch_add(bytesSent, std::memory_order_relaxed);
+        // Update Device2 TX statistics if bytes were sent.
+        // A concurrent enqueue can grow the counter between the two reads -
+        // guard against underflow instead of booking a huge bogus value.
+        size_t bytesAfter = currentQueueBytes;
+        if (bytesBefore > bytesAfter) {
+            g_deviceStats.device2.txBytes.fetch_add(bytesBefore - bytesAfter, std::memory_order_relaxed);
         }
     }
 };
@@ -154,10 +180,12 @@ public:
         size_t bytesBefore = currentQueueBytes;
         UartSender::processSendQueue(bulkMode);
 
-        // Update Device3 TX statistics if bytes were sent
-        size_t bytesSent = bytesBefore - currentQueueBytes;
-        if (bytesSent > 0) {
-            g_deviceStats.device3.txBytes.fetch_add(bytesSent, std::memory_order_relaxed);
+        // Update Device3 TX statistics if bytes were sent.
+        // A concurrent enqueue can grow the counter between the two reads -
+        // guard against underflow instead of booking a huge bogus value.
+        size_t bytesAfter = currentQueueBytes;
+        if (bytesBefore > bytesAfter) {
+            g_deviceStats.device3.txBytes.fetch_add(bytesBefore - bytesAfter, std::memory_order_relaxed);
         }
     }
 };

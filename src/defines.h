@@ -70,7 +70,7 @@ Hardware: ESP32-WROOM-32 based development board
 
 // Device identification
 #define DEVICE_NAME "ESP32 UART Bridge"
-#define DEVICE_VERSION "2.20.2"
+#define DEVICE_VERSION "2.30.0-alpha3"
 
 // Hardware pins - Device 1 (Main UART)
 #if defined(BOARD_MINIKIT_ESP32)
@@ -162,7 +162,7 @@ Hardware: ESP32-WROOM-32 based development board
 #define CRASHLOG_FILE_PATH          "/crashlog.json"    // Path to crash log file
 #define CRASHLOG_MIN_HEAP_WARNING   15000               // Show warning if heap < 15KB
 #define CRASHLOG_UPDATE_INTERVAL_MS 5000                // How often to update RTC variables
-#define CRASHLOG_MAX_FILE_SIZE      4096                // Maximum crash log file size
+#define CRASHLOG_MAX_FILE_SIZE      8192                // Corruption guard: 10 full entries with backtraces are ~4.6 KB
 
 // FreeRTOS priorities for multi-core ESP32
 #define UART_TASK_PRIORITY  (configMAX_PRIORITIES - 4)  // Highest priority for UART !!
@@ -174,7 +174,11 @@ Hardware: ESP32-WROOM-32 based development board
 #define WEB_TASK_CORE       1   // Web server task
 
 // Input buffer sizes
+#if defined(BOARD_MINIKIT_ESP32)
+#define INPUT_BUFFER_SIZE 2048  // 2KB for GCS→FC commands (MiniKit: no PSRAM, limited heap)
+#else
 #define INPUT_BUFFER_SIZE 4096  // 4KB for GCS→FC commands
+#endif
 
 // TX ring buffer for UART1 (single-writer: all inputs → one buffer → UART1 TX)
 #if defined(BOARD_MINIKIT_ESP32) || defined(BLE_ENABLED)

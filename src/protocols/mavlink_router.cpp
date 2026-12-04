@@ -125,8 +125,12 @@ void MavlinkRouter::process(ParsedPacket* packets, size_t count) {
         // Find destination interfaces
         uint8_t destMask = findDestinations(targetSys, now);
         
-        // Set explicit target only if single interface found
-        if (destMask != 0 && __builtin_popcount(destMask) == 1) {
+        // Set explicit target only if single interface found, and it is not the
+        // interface the packet arrived on (a unicast would send it straight back
+        // and keep it from every other interface; broadcast with anti-echo is
+        // used instead)
+        if (destMask != 0 && __builtin_popcount(destMask) == 1 &&
+            destMask != physicalInterfaceBit(static_cast<PhysicalInterface>(p.physicalInterface))) {
             p.hints.hasExplicitTarget = true;
             p.hints.targetDevices = destMask;
             routingHits++;

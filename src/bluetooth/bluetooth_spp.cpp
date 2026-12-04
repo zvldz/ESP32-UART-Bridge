@@ -4,6 +4,7 @@
 
 #include "bluetooth_spp.h"
 #include "../logging.h"
+#include "../config.h"
 
 #include "esp_bt.h"
 #include "esp_bt_main.h"
@@ -14,15 +15,29 @@
 #include <cstring>
 #include "../circular_buffer.h"
 
-// Prevent Arduino from releasing BT memory at startup
-// Arduino's initArduino() checks btInUse() - if false, calls esp_bt_controller_mem_release()
-// which makes esp_bt_controller_init() fail with ESP_ERR_INVALID_STATE
-// See: https://github.com/espressif/arduino-esp32/issues/8176
+// initArduino() releases the Classic BT controller memory before setup() unless
+// btClassicInUse() returns true (the weak default is true only when the Arduino
+// BluetoothSerial library is linked; this project drives Bluedroid SPP directly).
+// The controller cannot start on released memory, so BluetoothSPP::init()
+// refuses to start when it was released. With BT in use the unused BLE half is
+// released (bleInUse() below returns false).
 //
-// Returns true ONLY if BT will actually be used (D5 role != NONE and not quick reset)
-// This runs BEFORE our code, so we read config from NVS directly
+// BT is used only if D5 role != NONE and not quick reset. This runs BEFORE our
+// code, so the config comes from NVS directly.
+//
+// When BT is not used, all Bluetooth memory is released here in one call:
+// releasing only the Classic mode (what the core does when this returns false)
+// keeps the shared controller regions and the Bluetooth BSS/data (Bluedroid
+// statics) reserved. Both hooks then return true so the core releases nothing
+// more - a second release after this one would read the controller's region
+// table from the freed Bluetooth data section. The core calls btClassicInUse()
+// before bleInUse().
 #include <Preferences.h>
-extern "C" bool btInUse() {
+
+// Starts false: if the core never calls the hook, nothing was released
+static bool btMemoryReleased = false;
+
+extern "C" bool btClassicInUse() {
     Preferences prefs;
 
     // Check quick reset state
@@ -32,18 +47,26 @@ extern "C" bool btInUse() {
     prefs.end();
 
     // Quick reset = temp AP mode = no BT needed
-    bool quickResetWillTrigger = (lastUptime > 0 && lastUptime < 3000 && count >= 1);
-    if (quickResetWillTrigger) {
-        return false;  // Let Arduino release BT memory for WiFi
+    bool btNeeded = !(lastUptime > 0 && lastUptime < 3000 && count >= 1);
+
+    if (btNeeded) {
+        // Check D5 role from config (duplicated to Preferences in config_save)
+        prefs.begin("btconfig", true);  // read-only
+        uint8_t d5role = prefs.getUChar("d5_role", 0);  // D5_NONE = 0
+        prefs.end();
+        btNeeded = (d5role != 0);
     }
 
-    // Check D5 role from config (duplicated to Preferences in config_save)
-    prefs.begin("btconfig", true);  // read-only
-    uint8_t d5role = prefs.getUChar("d5_role", 0);  // D5_NONE = 0
-    prefs.end();
+    if (!btNeeded) {
+        btMemoryReleased = (esp_bt_mem_release(ESP_BT_MODE_BTDM) == ESP_OK);
+    }
+    return true;
+}
 
-    // Only keep BT memory if D5 role is active
-    return (d5role != 0);
+// BT in use: false lets the core release the unused BLE half.
+// All memory already released: true, the core must not release again
+extern "C" bool bleInUse() {
+    return btMemoryReleased;
 }
 
 // Global instance
@@ -125,6 +148,15 @@ static void spp_callback(esp_spp_cb_event_t event, esp_spp_cb_param_t *param) {
             }
             break;
 
+        case ESP_SPP_WRITE_EVT:
+            // Result of the write in flight (also posted when it failed early)
+            bluetoothSPP->onSppWriteDone(param->write.status == ESP_SPP_SUCCESS, param->write.cong);
+            break;
+
+        case ESP_SPP_CONG_EVT:
+            bluetoothSPP->onSppCongestion(param->cong.cong);
+            break;
+
         default:
             break;
     }
@@ -138,6 +170,20 @@ bool BluetoothSPP::init(const char* name, const char* pin) {
     if (initialized) {
         log_msg(LOG_WARNING, "Bluetooth SPP already initialized");
         return true;
+    }
+
+    // Bluetooth memory was released at boot: the Preferences copy of the role
+    // said BT is off (or a quick reset was expected) while BT is being started
+    // now. The controller cannot run on released memory; store the role so the
+    // next boot keeps the memory
+    if (btMemoryReleased) {
+        extern Config config;
+        Preferences prefs;
+        prefs.begin("btconfig", false);
+        prefs.putUChar("d5_role", config.device5_config.role);
+        prefs.end();
+        log_msg(LOG_WARNING, "BT: memory was released at boot - reboot to start Bluetooth");
+        return false;
     }
 
     // Save device info
@@ -181,7 +227,7 @@ bool BluetoothSPP::init(const char* name, const char* pin) {
     }
 
     // Set device name
-    esp_bt_dev_set_device_name(deviceName);
+    esp_bt_gap_set_device_name(deviceName);
 
     // Register GAP callback FIRST (before setting security)
     esp_bt_gap_register_callback(gap_callback);
@@ -205,7 +251,7 @@ bool BluetoothSPP::init(const char* name, const char* pin) {
     ret = esp_spp_register_callback(spp_callback);
     if (ret != ESP_OK) {
         log_msg(LOG_ERROR, "SPP callback register failed: %s", esp_err_to_name(ret));
-        end();
+        releaseStack();
         return false;
     }
 
@@ -218,13 +264,22 @@ bool BluetoothSPP::init(const char* name, const char* pin) {
     ret = esp_spp_enhanced_init(&spp_cfg);
     if (ret != ESP_OK) {
         log_msg(LOG_ERROR, "SPP init failed: %s", esp_err_to_name(ret));
-        end();
+        releaseStack();
         return false;
     }
 
     initialized = true;
     log_msg(LOG_INFO, "Bluetooth SPP started: %s (PIN: %s)", deviceName, pinCode);
     return true;
+}
+
+// Undo Bluedroid + controller bring-up after a failed init (end() returns
+// early there because initialized is still false)
+void BluetoothSPP::releaseStack() {
+    esp_bluedroid_disable();
+    esp_bluedroid_deinit();
+    esp_bt_controller_disable();
+    esp_bt_controller_deinit();
 }
 
 void BluetoothSPP::end() {
@@ -281,8 +336,18 @@ size_t BluetoothSPP::write(uint8_t byte) {
 size_t BluetoothSPP::write(const uint8_t* buffer, size_t size) {
     if (!initialized || !connected || !buffer || size == 0) return 0;
 
+    // Congested or the previous write not confirmed yet: report nothing
+    // sent, so the caller keeps the packet queued (or skips a realtime frame)
+    taskENTER_CRITICAL(&txGateMux);
+    bool mayWrite = txGate.tryAcquire(millis());
+    taskEXIT_CRITICAL(&txGateMux);
+    if (!mayWrite) return 0;
+
     esp_err_t ret = esp_spp_write(sppHandle, size, (uint8_t*)buffer);
     if (ret != ESP_OK) {
+        taskENTER_CRITICAL(&txGateMux);
+        txGate.cancel();
+        taskEXIT_CRITICAL(&txGateMux);
         log_msg(LOG_WARNING, "SPP write failed: %s", esp_err_to_name(ret));
         return 0;
     }
@@ -306,8 +371,9 @@ void BluetoothSPP::onSppData(const uint8_t* data, uint16_t len) {
     if (externalInputBuffer) {
         size_t free = externalInputBuffer->freeSpace();
         if (free < len) {
-            // FIFO eviction - drop oldest data to make room
-            externalInputBuffer->consume(len - free);
+            // FIFO eviction - drop oldest data to make room (generation-bumping
+            // variant: the pipeline reader detects and discards a torn parse)
+            externalInputBuffer->evictOldest(len - free);
         }
         externalInputBuffer->write(data, len);
         return;
@@ -329,6 +395,9 @@ void BluetoothSPP::onSppData(const uint8_t* data, uint16_t len) {
 }
 
 void BluetoothSPP::onSppConnect(uint32_t handle) {
+    taskENTER_CRITICAL(&txGateMux);
+    txGate.reset();
+    taskEXIT_CRITICAL(&txGateMux);
     sppHandle = handle;
     connected = true;
 }
@@ -336,6 +405,21 @@ void BluetoothSPP::onSppConnect(uint32_t handle) {
 void BluetoothSPP::onSppDisconnect() {
     connected = false;
     sppHandle = 0;
+    taskENTER_CRITICAL(&txGateMux);
+    txGate.reset();
+    taskEXIT_CRITICAL(&txGateMux);
+}
+
+void BluetoothSPP::onSppWriteDone(bool success, bool cong) {
+    taskENTER_CRITICAL(&txGateMux);
+    txGate.onWriteEvent(success, cong);
+    taskEXIT_CRITICAL(&txGateMux);
+}
+
+void BluetoothSPP::onSppCongestion(bool cong) {
+    taskENTER_CRITICAL(&txGateMux);
+    txGate.onCongestionEvent(cong);
+    taskEXIT_CRITICAL(&txGateMux);
 }
 
 #endif // MINIKIT_BT_ENABLED

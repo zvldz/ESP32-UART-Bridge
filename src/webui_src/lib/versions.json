@@ -1,23 +1,23 @@
 {
   "description": "Alpine.js libraries for ESP32 UART Bridge Web UI",
-  "updated": "2026-07-24",
+  "updated": "2026-11-29",
   "libraries": {
     "alpine": {
-      "version": "3.15.12",
+      "version": "3.17.5",
       "file": "alpine.min.js",
-      "url": "https://cdn.jsdelivr.net/npm/alpinejs@3.15.12/dist/cdn.min.js",
+      "url": "https://cdn.jsdelivr.net/npm/alpinejs@3.17.5/dist/cdn.min.js",
       "docs": "https://alpinejs.dev/start-here"
     },
     "alpine-persist": {
-      "version": "3.15.12",
+      "version": "3.17.5",
       "file": "alpine-persist.min.js",
-      "url": "https://cdn.jsdelivr.net/npm/@alpinejs/persist@3.15.12/dist/cdn.min.js",
+      "url": "https://cdn.jsdelivr.net/npm/@alpinejs/persist@3.17.5/dist/cdn.min.js",
       "docs": "https://alpinejs.dev/plugins/persist"
     },
     "alpine-collapse": {
-      "version": "3.15.12",
+      "version": "3.17.5",
       "file": "alpine-collapse.min.js",
-      "url": "https://cdn.jsdelivr.net/npm/@alpinejs/collapse@3.15.12/dist/cdn.min.js",
+      "url": "https://cdn.jsdelivr.net/npm/@alpinejs/collapse@3.17.5/dist/cdn.min.js",
       "docs": "https://alpinejs.dev/plugins/collapse"
     },
     "xterm": {

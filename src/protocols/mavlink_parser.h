@@ -138,27 +138,58 @@ public:
             return result;
         }
         
-        // Temporary storage for packets
-        const size_t maxPackets = 10;
-        std::unique_ptr<ParsedPacket[]> tempPackets(new ParsedPacket[maxPackets]);
+        // Temporary storage for packets (on the stack: no heap allocation per call)
+        constexpr size_t maxPackets = 10;
+        ParsedPacket tempPackets[maxPackets];
         size_t packetCount = 0;
         
+        // Bytes to consume: the whole view, unless the packet cap is reached first
+        size_t consumed = view.safeLen;
+
         // Feed each byte to pymavlink parser (STANDARD APPROACH)
         for (size_t i = 0; i < view.safeLen; i++) {
             uint8_t byte = view.ptr[i];
             
-            // Standard pymavlink byte-wise parsing
-            uint8_t parseResult = mavlink_parse_char(
-                rxChannel,
-                byte,
-                &rxMessage,
-                &rxStatus
-            );
-            
-            // Count detection errors (CRC, signature failures)
-            if (parseResult == MAVLINK_FRAMING_BAD_CRC ||
-                parseResult == MAVLINK_FRAMING_BAD_SIGNATURE) {
-                if (stats) stats->onDetectionError();
+            // Byte-wise framing. mavlink_frame_char() reports a bad CRC instead of
+            // hiding it (as mavlink_parse_char() does), so a message missing from
+            // our headers can be told apart from a damaged one
+            uint8_t parseResult = mavlink_frame_char(rxChannel, byte, &rxMessage, &rxStatus);
+            if (parseResult == MAVLINK_FRAMING_BAD_CRC && isUnknownV2Message(rxMessage)) {
+                // A message newer than our headers: its CRC cannot be checked
+                // without the CRC_EXTRA seed. Forward it as received (the library
+                // keeps the wire CRC for re-serialization); the receiver, which
+                // knows the message, checks it
+                parseResult = MAVLINK_FRAMING_OK;
+                noteUnknownMessage(rxMessage.msgid, currentTime);
+            } else if (parseResult == MAVLINK_FRAMING_BAD_CRC ||
+                       parseResult == MAVLINK_FRAMING_BAD_SIGNATURE) {
+                // Same recovery as mavlink_parse_char(): count the error, restart
+                // the channel, and resync if this byte is itself a start marker
+                mavlink_status_t* chanStatus = mavlink_get_channel_status(rxChannel);
+                mavlink_message_t* chanMsg = mavlink_get_channel_buffer(rxChannel);
+                chanStatus->parse_error++;
+                chanStatus->msg_received = MAVLINK_FRAMING_INCOMPLETE;
+                chanStatus->parse_state = MAVLINK_PARSE_STATE_IDLE;
+                if (byte == MAVLINK_STX) {
+                    chanStatus->parse_state = MAVLINK_PARSE_STATE_GOT_STX;
+                    chanMsg->len = 0;
+                    mavlink_start_checksum(chanMsg);
+                }
+                parseResult = MAVLINK_FRAMING_INCOMPLETE;
+            }
+
+            // Count detection errors (CRC, signature, bad length / flags).
+            // mavlink_parse_char() hides BAD_CRC / BAD_SIGNATURE by returning 0,
+            // but the library publishes the number of parse errors seen since the
+            // previous call in packet_rx_drop_count (a CRC error shows up with
+            // the next byte). Clear it so a stale value is never counted twice
+            if (rxStatus.packet_rx_drop_count) {
+                if (stats) {
+                    for (uint16_t e = 0; e < rxStatus.packet_rx_drop_count; e++) {
+                        stats->onDetectionError();
+                    }
+                }
+                rxStatus.packet_rx_drop_count = 0;
             }
 
             if (parseResult == MAVLINK_FRAMING_OK) {
@@ -178,7 +209,7 @@ public:
                     
                     // Log first 10 gaps or every 5 seconds
                     if (gapCount <= 10 || (now - lastGapLog > 5000)) {
-                        log_msg(LOG_WARNING, "[SEQ] Gap #%u: sysid=%d jumped %d->%d (lost=%d)", 
+                        log_msg(LOG_INFO, "[SEQ] Gap #%u: sysid=%d jumped %d->%d (lost=%d)", 
                                 gapCount, sysid, lastSeq[sysid], seq, 
                                 (seq > expected) ? (seq - expected) : (256 + seq - expected));
                         lastGapLog = now;
@@ -191,22 +222,40 @@ public:
                 bulkDetector.onPacket(rxMessage.msgid);
                 
                 if (packetCount < maxPackets) {
-                    handleParsedMessage(&rxMessage, currentTime, 
-                                      tempPackets.get(), packetCount, maxPackets);
+                    handleParsedMessage(&rxMessage, currentTime,
+                                      tempPackets, packetCount, maxPackets);
+                }
+
+                // Packet cap reached: stop right after this complete frame and
+                // consume only up to here. The parser is back in its idle state,
+                // so the next call resumes cleanly with the following frame -
+                // frames beyond the cap are deferred, never dropped
+                if (packetCount >= maxPackets) {
+                    consumed = i + 1;
+                    break;
                 }
             }
             // Note: Ignore MAVLINK_FRAMING_INCOMPLETE
             // pymavlink handles all states internally
         }
-        
-        // ALWAYS consume entire view - no partial consume
-        result.bytesConsumed = view.safeLen;
+
+        result.bytesConsumed = consumed;
         
         // Copy packets to result
         if (packetCount > 0) {
-            result.count = packetCount;
-            result.packets = new ParsedPacket[packetCount];
-            memcpy(result.packets, tempPackets.get(), sizeof(ParsedPacket) * packetCount);
+            result.packets = new (std::nothrow) ParsedPacket[packetCount];
+            if (result.packets) {
+                result.count = packetCount;
+                memcpy(result.packets, tempPackets, sizeof(ParsedPacket) * packetCount);
+            } else {
+                // Out of memory: return the packet data to the pool and drop the
+                // packets. The bytes stay consumed - the frames are already decoded
+                // and cannot be fed to the parser again
+                for (size_t i = 0; i < packetCount; i++) {
+                    tempPackets[i].free();
+                }
+                noteOutOfMemory(packetCount);
+            }
         }
         
         // Update bulk detector
@@ -249,6 +298,32 @@ public:
     void setRoutingEnabled(bool enabled) { routingEnabled = enabled; }
 
 private:
+    // Messages forwarded without a CRC check (unknown to our headers)
+    uint32_t unknownForwarded = 0;
+    uint32_t lastUnknownMsgId = 0;
+    uint32_t lastUnknownLogMs = 0;
+
+    // A complete MAVLink 2 frame whose message ID our headers do not define.
+    // Limited to IDs above 255: every message added since MAVLink 1 ran out of
+    // IDs is above it, and the limit keeps most line noise (random "frames"
+    // with low IDs, false v1 frames) out of the forwarded stream
+    static bool isUnknownV2Message(const mavlink_message_t& msg) {
+        return msg.magic == MAVLINK_STX && msg.msgid > 255 &&
+               mavlink_get_msg_entry(msg.msgid) == nullptr;
+    }
+
+    // Count forwarded unknown messages; report at most once per 10 s
+    void noteUnknownMessage(uint32_t msgid, uint32_t now) {
+        unknownForwarded++;
+        lastUnknownMsgId = msgid;
+        if (now - lastUnknownLogMs >= 10000) {
+            log_msg(LOG_INFO, "MAVLink: forwarded %u message(s) with an ID unknown to this firmware (last ID %u)",
+                    (unsigned)unknownForwarded, (unsigned)lastUnknownMsgId);
+            unknownForwarded = 0;
+            lastUnknownLogMs = now;
+        }
+    }
+
     // Handle successfully parsed message
     void handleParsedMessage(mavlink_message_t* msg, uint32_t currentTime,
                             ParsedPacket* tempPackets, size_t& packetCount, 
@@ -265,11 +340,14 @@ private:
         uint8_t* packetData = (uint8_t*)memPool->allocate(packetLen, allocSize);
         
         if (!packetData) {
-            log_msg(LOG_WARNING, "pymav: Failed to allocate %u bytes", packetLen);
+            noteOutOfMemory(1);
             return;
         }
         
-        // Serialize message to buffer
+        // Serialize message to buffer. A v2 frame is re-trimmed of trailing zero
+        // payload bytes while keeping the received checksum, so a sender that
+        // does not trim (all standard MAVLink libraries do) would produce a
+        // frame that fails the CRC at the receiver
         uint16_t len = mavlink_msg_to_send_buffer(packetData, msg);
         
         // Fill packet structure
@@ -336,6 +414,23 @@ private:
             stats->onPacketDetected(len, currentTime);
         }
     }
-    
+
 private:
+    // Packets dropped because memory ran out: counted in the protocol stats
+    // (shown as Dropped in the web UI) and logged at most once per second
+    uint32_t oomLostSinceLog = 0;
+    uint32_t lastOomLogMs = 0;
+
+    void noteOutOfMemory(size_t lost) {
+        if (stats) {
+            stats->onPacketLostNoMemory(lost);
+        }
+        oomLostSinceLog += lost;
+        uint32_t now = millis();
+        if (now - lastOomLogMs >= 1000) {
+            log_msg(LOG_WARNING, "pymav: out of memory, %u packets dropped", (unsigned)oomLostSinceLog);
+            oomLostSinceLog = 0;
+            lastOomLogMs = now;
+        }
+    }
 };

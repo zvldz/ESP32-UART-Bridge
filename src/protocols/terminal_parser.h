@@ -5,6 +5,7 @@
 #include "../logging.h"
 #include "../circular_buffer.h"
 #include <Arduino.h>
+#include <new>
 
 // Terminal buffer for WebSocket streaming (allocated once, read by web server)
 // Ring buffer that supports multiple readers (history + live streaming)
@@ -172,8 +173,12 @@ public:
 
         // Create packet — data points into the class-owned reusable buffer,
         // allocSize=0 tells ParsedPacket::free() to skip delete[] on it.
-        // (ParsedPacket[1] itself is still heap — small alloc, standard delete[])
-        result.packets = new ParsedPacket[1];
+        // (ParsedPacket[1] itself is still heap — small alloc, standard delete[]).
+        // Out of memory: nothing is consumed, the data stays for the next pass
+        result.packets = new (std::nothrow) ParsedPacket[1];
+        if (!result.packets) {
+            return result;
+        }
         result.count = 1;
 
         result.packets[0].data = reusableData;

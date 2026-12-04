@@ -1,6 +1,7 @@
 #include "diagnostics.h"
 #include "logging.h"
 #include "crashlog.h"
+#include "reset_reason.h"
 #include "esp_system.h"
 #include "uart/uart_dma.h"
 #include "types.h"
@@ -27,9 +28,8 @@ void printBootInfo() {
     // Get reset reason
     esp_reset_reason_t reason = esp_reset_reason();
 
-    // Only output to Serial for critical reset reasons
-    if (reason == ESP_RST_PANIC || reason == ESP_RST_INT_WDT ||
-        reason == ESP_RST_TASK_WDT || reason == ESP_RST_BROWNOUT) {
+    // Only output to Serial for abnormal reset reasons
+    if (isAbnormalReset(reason)) {
 
 #if defined(ARDUINO_USB_CDC_ON_BOOT) && ARDUINO_USB_CDC_ON_BOOT
         // S3 boards with USB CDC - output to USB Serial (original behavior)
@@ -41,8 +41,7 @@ void printBootInfo() {
         Serial.println(crashlog_get_reset_reason_string(reason));
         Serial.println("===================\n");
         Serial.flush();
-
-        Serial.end();
+        // No Serial.end(): it would drop the USB COM port on the PC
         vTaskDelay(pdMS_TO_TICKS(50));
 #else
         // MiniKit/WROOM - output to UART0 (CP2104 USB-Serial)
@@ -123,6 +122,7 @@ const char* getDevice5RoleName(uint8_t role) {
     case D5_NONE: return "Disabled";
     case D5_BT_BRIDGE: return "Bluetooth Bridge";
     case D5_BT_SBUS_TEXT: return "BT SBUS Text";
+    case D5_BT_CRSF_TEXT: return "BT CRSF Text";
     default: return "Unknown";
   }
 }
@@ -148,87 +148,10 @@ void runBridgeActivityLog() {
 
     const char* mode = (*g_bridgeContext->system.bridgeMode == BRIDGE_NET) ? "Network" : "Standalone";
 
-    if (*g_bridgeContext->diagnostics.totalDroppedBytes > 0) {
-        log_msg(LOG_DEBUG, "UART bridge alive [%s mode]: D1 RX=%lu TX=%lu bytes, dropped=%lu",
-                mode,
-                g_deviceStats.device1.rxBytes.load(std::memory_order_relaxed),
-                g_deviceStats.device1.txBytes.load(std::memory_order_relaxed),
-                *g_bridgeContext->diagnostics.totalDroppedBytes);
-    } else {
-        log_msg(LOG_DEBUG, "UART bridge alive [%s mode]: D1 RX=%lu TX=%lu bytes",
-                mode,
-                g_deviceStats.device1.rxBytes.load(std::memory_order_relaxed),
-                g_deviceStats.device1.txBytes.load(std::memory_order_relaxed));
-    }
-}
-
-void runStackDiagnostics() {
-    if (!g_bridgeContext) return;
-
-    UBaseType_t stackFree = uxTaskGetStackHighWaterMark(NULL);
-    size_t psramFree = heap_caps_get_free_size(MALLOC_CAP_SPIRAM);
-    size_t psramTotal = heap_caps_get_total_size(MALLOC_CAP_SPIRAM);
-
-    log_msg(LOG_DEBUG, "UART task: Stack free=%u bytes, Heap free=%u bytes, Largest block=%u bytes, PSRAM: %zu/%zu KB",
-            stackFree, ESP.getFreeHeap(), ESP.getMaxAllocHeap(), psramFree/1024, psramTotal/1024);
-
-    // Add DMA diagnostics if available
-    UartDMA* dma = static_cast<UartDMA*>(g_bridgeContext->interfaces.uartBridgeSerial);
-    if (dma && dma->isInitialized()) {
-        log_msg(LOG_DEBUG, "DMA stats: RX=%lu TX=%lu, Overruns=%lu",
-                dma->getRxBytesTotal(), dma->getTxBytesTotal(), dma->getOverrunCount());
-    }
-}
-
-void runDroppedDataStats() {
-    if (!g_bridgeContext) return;
-
-    // Only log if there's something to report
-    if (*g_bridgeContext->diagnostics.droppedBytes > 0) {
-        // For regular drops (buffer full)
-        if (*g_bridgeContext->diagnostics.maxDropSize > 0) {
-            log_msg(LOG_INFO, "USB buffer full: dropped %lu bytes in %lu events (total: %lu bytes), max packet: %d bytes",
-                    *g_bridgeContext->diagnostics.droppedBytes, *g_bridgeContext->diagnostics.dropEvents,
-                    *g_bridgeContext->diagnostics.totalDroppedBytes, *g_bridgeContext->diagnostics.maxDropSize);
-            *g_bridgeContext->diagnostics.maxDropSize = 0;  // Reset for next period
-        }
-
-        // For timeout drops
-        int* timeoutDropSizes = g_bridgeContext->diagnostics.timeoutDropSizes;
-        bool hasTimeoutDrops = false;
-        for (int i = 0; i < 10; i++) {
-            if (timeoutDropSizes[i] > 0) {
-                hasTimeoutDrops = true;
-                break;
-            }
-        }
-
-        if (hasTimeoutDrops) {
-            // Build string with last 10 timeout drop sizes
-            String sizes = "Sizes: ";
-            int sizeCount = 0;
-            for (int i = 0; i < 10; i++) {
-                if (timeoutDropSizes[i] > 0) {
-                    if (sizeCount > 0) sizes += ", ";
-                    sizes += String(timeoutDropSizes[i]);
-                    sizeCount++;
-                }
-            }
-
-            log_msg(LOG_INFO, "USB timeout: dropped %lu bytes in %lu events (total: %lu bytes). %s",
-                    *g_bridgeContext->diagnostics.droppedBytes, *g_bridgeContext->diagnostics.dropEvents,
-                    *g_bridgeContext->diagnostics.totalDroppedBytes, sizes.c_str());
-
-            // Clear timeout sizes for next period
-            for (int i = 0; i < 10; i++) {
-                timeoutDropSizes[i] = 0;
-            }
-        }
-
-        *g_bridgeContext->timing.lastDropLog = millis();
-        *g_bridgeContext->diagnostics.droppedBytes = 0;
-        *g_bridgeContext->diagnostics.dropEvents = 0;
-    }
+    log_msg(LOG_DEBUG, "UART bridge alive [%s mode]: D1 RX=%lu TX=%lu bytes",
+            mode,
+            g_deviceStats.device1.rxBytes.load(std::memory_order_relaxed),
+            g_deviceStats.device1.txBytes.load(std::memory_order_relaxed));
 }
 
 void runAllStacksDiagnostics() {
@@ -264,6 +187,28 @@ void runAllStacksDiagnostics() {
             offset += snprintf(msg + offset, sizeof(msg) - offset, " SysEvt=%dB",
                                (int)uxTaskGetStackHighWaterMark(sysEvtTask));
         }
+        // Web server callbacks run here
+        TaskHandle_t asyncTcpTask = xTaskGetHandle("async_tcp");
+        if (asyncTcpTask) {
+            offset += snprintf(msg + offset, sizeof(msg) - offset, " Web=%dB",
+                               (int)uxTaskGetStackHighWaterMark(asyncTcpTask));
+        }
+    }
+
+    TaskHandle_t senderTask = xTaskGetHandle("sender_task");
+    if (senderTask) {
+        offset += snprintf(msg + offset, sizeof(msg) - offset, " Send=%dB",
+                           (int)uxTaskGetStackHighWaterMark(senderTask));
+    }
+    TaskHandle_t uartEvtTask = xTaskGetHandle("uart_dma_event");
+    if (uartEvtTask) {
+        offset += snprintf(msg + offset, sizeof(msg) - offset, " UartEvt=%dB",
+                           (int)uxTaskGetStackHighWaterMark(uartEvtTask));
+    }
+    TaskHandle_t bleHostTask = xTaskGetHandle("nimble_host");
+    if (bleHostTask) {
+        offset += snprintf(msg + offset, sizeof(msg) - offset, " BLE=%dB",
+                           (int)uxTaskGetStackHighWaterMark(bleHostTask));
     }
 
     // Heap + PSRAM
@@ -278,24 +223,16 @@ void runAllStacksDiagnostics() {
     log_msg(logLevel, "%s", msg);
 }
 
-// Log DMA statistics for a UART interface
-void logDmaStatistics(UartInterface* uartSerial) {
-  UartDMA* dma = static_cast<UartDMA*>(uartSerial);
-  if (dma && dma->isInitialized()) {
-    log_msg(LOG_DEBUG, "DMA stats: RX=%lu TX=%lu, Overruns=%lu",
-            dma->getRxBytesTotal(), dma->getTxBytesTotal(), dma->getOverrunCount());
-  }
-}
-
 #ifdef DEBUG
 // Force output to serial for critical debugging
 // Useful when normal logging system is not available
 void forceSerialLog(const char* format, ...) {
-    static bool serialInited = false;
-    if (!serialInited) {
+    // Check the driver itself rather than a "begun once" flag: boot code
+    // (clearBootloaderSerialBuffer) calls Serial.end() in between, and a stale
+    // flag would silently drop every message until something re-begins UART0
+    if (!uart_is_driver_installed(UART_NUM_0)) {
         Serial.begin(115200);
         vTaskDelay(pdMS_TO_TICKS(100));
-        serialInited = true;
     }
 
     // Use stack buffer to avoid heap allocation

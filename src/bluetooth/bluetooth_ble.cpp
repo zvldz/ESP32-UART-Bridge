@@ -6,23 +6,46 @@
 #include "../diagnostics.h"
 #include "../circular_buffer.h"
 #include "../device_stats.h"
+#include "../config.h"
 #include "nvs_flash.h"
-
-// ESP32-S3: pioarduino 3.3.7+ requires explicit include to prevent BT memory release
-// Uncomment when upgrading from 3.3.5 to 3.3.7+
-// #if defined(CONFIG_IDF_TARGET_ESP32S3)
-// #include "esp32-hal-bt-mem.h"
-// #endif
-
-// ESP32 (WROOM) needs explicit BT controller init
-// Arduino framework releases BT memory at startup if btInUse() returns false
-#if defined(CONFIG_IDF_TARGET_ESP32)
 #include "esp_bt.h"
+#include <Preferences.h>
 
-// Override Arduino's weak btInUse() to prevent BT memory release in initArduino()
-// This tells Arduino that BT is in use, so it won't call esp_bt_controller_mem_release()
-extern "C" bool btInUse() { return true; }
+extern Config config;
+
+// initArduino() releases the BLE controller memory before setup() unless
+// bleInUse() returns true. The weak default is true only when the Arduino BLE
+// library is linked; this project uses NimBLE directly. Starting the controller
+// on released memory crashes the board ("HLI Magic mismatch", interrupt watchdog
+// reset at boot), so BluetoothBLE::init() refuses to start when it was released.
+// This runs before LittleFS is mounted: the Device 5 role comes from the copy
+// config_save() keeps in Preferences. BLE also runs in the quick-reset temporary
+// AP, so unlike btClassicInUse() there is no quick-reset exception.
+//
+// ESP32 (MiniKit): with BLE off the whole controller and host memory is
+// released here in one call. Releasing only the BLE mode (what the core does
+// when this returns false) frees just the BLE-only exchange memory: the shared
+// controller regions, the Bluetooth BSS/data and the Classic exchange memory
+// (released by nimble_port_init() only when BLE starts) stay reserved. The
+// core then sees true and releases nothing more.
+// Starts true: if the core never calls the hook, nothing was released
+static bool bleMemoryKept = true;
+
+extern "C" bool bleInUse() {
+    Preferences prefs;
+    prefs.begin("btconfig", true);  // read-only
+    uint8_t d5role = prefs.getUChar("d5_role", 0);  // D5_NONE = 0
+    prefs.end();
+
+    bleMemoryKept = (d5role != 0);
+#if defined(CONFIG_IDF_TARGET_ESP32)
+    if (!bleMemoryKept) {
+        esp_bt_mem_release(ESP_BT_MODE_BTDM);
+        return true;
+    }
 #endif
+    return bleMemoryKept;
+}
 
 // ESP-IDF NimBLE includes
 #include "nimble/nimble_port.h"
@@ -110,6 +133,21 @@ static int ble_gap_event_handler(struct ble_gap_event* event, void* arg) {
                     event->mtu.conn_handle, event->mtu.value);
             break;
 
+        case BLE_GAP_EVENT_DATA_LEN_CHG: {
+            // Link-layer packet length renegotiation: some phone / S3 controller
+            // pairs repeat it several times a second with the same values, so
+            // only a change is logged
+            static uint16_t lastTx = 0, lastRx = 0;
+            uint16_t tx = event->data_len_chg.max_tx_octets;
+            uint16_t rx = event->data_len_chg.max_rx_octets;
+            if (tx != lastTx || rx != lastRx) {
+                log_msg(LOG_DEBUG, "BLE: Data length, tx=%u rx=%u octets", tx, rx);
+                lastTx = tx;
+                lastRx = rx;
+            }
+            break;
+        }
+
         case BLE_GAP_EVENT_CONN_UPDATE: {
             struct ble_gap_conn_desc udesc;
             if (ble_gap_conn_find(event->conn_update.conn_handle, &udesc) == 0) {
@@ -133,13 +171,34 @@ static int ble_gap_event_handler(struct ble_gap_event* event, void* arg) {
             // Accept peer's parameters as-is
             break;
 
-        case BLE_GAP_EVENT_NOTIFY_TX:
-            log_msg(LOG_DEBUG, "BLE: Notify TX, status=%d, handle=%d",
-                    event->notify_tx.status, event->notify_tx.attr_handle);
+        case BLE_GAP_EVENT_NOTIFY_TX: {
+            // Fires for every notification: log failures only, once per second
+            // with the count (6 = BLE_HS_ENOMEM, host buffers exhausted)
+            if (event->notify_tx.status != 0) {
+                static uint32_t failCount = 0;
+                static uint32_t lastLog = 0;
+                failCount++;
+                uint32_t now = millis();
+                if (now - lastLog >= 1000) {
+                    log_msg(LOG_WARNING, "BLE: Notify TX failed, status=%d (%u since last log)",
+                            event->notify_tx.status, (unsigned)failCount);
+                    failCount = 0;
+                    lastLog = now;
+                }
+            }
             break;
+        }
 
         case BLE_GAP_EVENT_ENC_CHANGE:
             log_msg(LOG_INFO, "BLE: Encryption change, status=%d", event->enc_change.status);
+            break;
+
+        case BLE_GAP_EVENT_PARING_COMPLETE:
+            // Non-zero status: pairing failed and client writes (encryption
+            // required) are rejected. Status is an SM error code; 8 = unspecified
+            // (local failure, e.g. host buffers exhausted)
+            log_msg(event->pairing_complete.status ? LOG_WARNING : LOG_INFO,
+                    "BLE: Pairing complete, status=%d", event->pairing_complete.status);
             break;
 
         case BLE_GAP_EVENT_PASSKEY_ACTION: {
@@ -157,8 +216,11 @@ static int ble_gap_event_handler(struct ble_gap_event* event, void* arg) {
 
         case BLE_GAP_EVENT_REPEAT_PAIRING: {
             // Already bonded device wants to re-pair — delete old bond and allow
+            // (only when the connection still exists - desc is not filled otherwise)
             struct ble_gap_conn_desc desc;
-            ble_gap_conn_find(event->repeat_pairing.conn_handle, &desc);
+            if (ble_gap_conn_find(event->repeat_pairing.conn_handle, &desc) != 0) {
+                return BLE_GAP_REPEAT_PAIRING_IGNORE;
+            }
             ble_store_util_delete_peer(&desc.peer_id_addr);
             return BLE_GAP_REPEAT_PAIRING_RETRY;
         }
@@ -200,8 +262,12 @@ static void ble_advertise(void) {
     memset(&adv_params, 0, sizeof(adv_params));
     adv_params.conn_mode = BLE_GAP_CONN_MODE_UND;  // Undirected connectable
     adv_params.disc_mode = BLE_GAP_DISC_MODE_GEN;  // General discoverable
-    adv_params.itvl_min = 0x20;  // 20ms
-    adv_params.itvl_max = 0x40;  // 40ms
+    // Units of 0.625 ms. WiFi and BLE share one radio: advertising every
+    // 20-40 ms starved WiFi (large frames dropped in AP mode, web UI timeouts).
+    // Advertising runs only while no client is connected; 100-150 ms keeps
+    // discovery quick
+    adv_params.itvl_min = 0xA0;  // 100ms
+    adv_params.itvl_max = 0xF0;  // 150ms
 
     rc = ble_gap_adv_start(BLE_OWN_ADDR_PUBLIC, NULL, BLE_HS_FOREVER,
                            &adv_params, ble_gap_event_handler, NULL);
@@ -258,6 +324,19 @@ bool BluetoothBLE::init(const char* name) {
         return true;
     }
 
+    // Controller memory was released at boot: the Preferences copy of the role
+    // said BLE is off while config.json has it on (e.g. a config written by an
+    // older version). Starting now would crash the board; store the role so the
+    // next boot keeps the memory and BLE starts
+    if (!bleMemoryKept) {
+        Preferences prefs;
+        prefs.begin("btconfig", false);
+        prefs.putUChar("d5_role", config.device5_config.role);
+        prefs.end();
+        log_msg(LOG_WARNING, "BLE: controller memory was released at boot - reboot to start BLE");
+        return false;
+    }
+
     strncpy(deviceName, name, sizeof(deviceName) - 1);
     log_msg(LOG_INFO, "BLE: Initializing, name=%s", deviceName);
 
@@ -273,8 +352,8 @@ bool BluetoothBLE::init(const char* name) {
     }
     log_msg(LOG_INFO, "BLE: NVS ok, target=%s", CONFIG_IDF_TARGET);
 
-    // ESP32 (WROOM): btInUse() override above prevents Arduino from releasing BT memory
-    // nimble_port_init() will handle controller init internally
+    // The bleInUse() override above keeps the controller memory; nimble_port_init()
+    // initializes the controller itself
 
     // Initialize NimBLE (handles controller init internally)
     ret = nimble_port_init();
@@ -330,9 +409,6 @@ bool BluetoothBLE::init(const char* name) {
     nimble_port_freertos_init(ble_host_task);
     log_msg(LOG_DEBUG, "BLE: nimble_port_freertos_init done");
 
-    // Store TX handle for notifications (from C file)
-    txAttrHandle = g_nus_tx_attr_handle;
-
     initialized = true;
     log_msg(LOG_INFO, "BLE: init() completed");
 
@@ -378,8 +454,9 @@ void BluetoothBLE::onRxData(const uint8_t* data, size_t len) {
     if (externalInputBuffer) {
         size_t free = externalInputBuffer->freeSpace();
         if (free < len) {
-            // FIFO eviction - discard oldest data to make room
-            externalInputBuffer->consume(len - free);
+            // FIFO eviction - discard oldest data to make room (generation-bumping
+            // variant: the pipeline reader detects and discards a torn parse)
+            externalInputBuffer->evictOldest(len - free);
         }
         externalInputBuffer->write(data, len);
         return;
@@ -398,16 +475,81 @@ void BluetoothBLE::onRxData(const uint8_t* data, size_t len) {
     }
 }
 
+// Notification payload mbufs come from the larger pool (MSYS_2). The host takes
+// all of its own small packets (pairing, ATT responses) from MSYS_1, and
+// ble_hs_mbuf_from_flat() would put the payload there too, two MSYS_1 blocks per
+// notification with the ATT header the host adds. Pools are selected by
+// the requested size without fallback, so asking for more than an MSYS_1 block
+// gets an MSYS_2 one; when MSYS_2 is exhausted the caller retries later.
+static_assert(CONFIG_BT_NIMBLE_MSYS_2_BLOCK_SIZE > CONFIG_BT_NIMBLE_MSYS_1_BLOCK_SIZE,
+              "notifyMbuf() relies on MSYS_2 blocks being larger than MSYS_1 blocks");
+static struct os_mbuf* notifyMbuf(const uint8_t* data, size_t len) {
+    // Room for the headers the host prepends (HCI ACL, L2CAP, ATT, HCI packet
+    // type byte); more than ble_hs_mbuf_att_pkt() reserves, the block has space
+    static constexpr uint16_t LEADING_SPACE = 32;
+
+    struct os_mbuf* om = os_msys_get_pkthdr(CONFIG_BT_NIMBLE_MSYS_1_BLOCK_SIZE, 0);
+    if (om == NULL) {
+        return NULL;
+    }
+    if (OS_MBUF_TRAILINGSPACE(om) < LEADING_SPACE + len) {
+        os_mbuf_free_chain(om);
+        return NULL;
+    }
+    om->om_data += LEADING_SPACE;
+    if (os_mbuf_copyinto(om, 0, data, len) != 0) {
+        os_mbuf_free_chain(om);
+        return NULL;
+    }
+    return om;
+}
+
+// The host still adds one MSYS_1 block per notification (the ATT header mbuf
+// built in ble_att_clt_tx_notify()), held until the controller takes the
+// packet. Notifications stop while fewer than this many MSYS_1 blocks are
+// free, so pairing and ATT responses always find one.
+static constexpr uint16_t MSYS_1_RESERVE = 3;
+
+// MSYS_1 memory pool, found once from the pool an MSYS_1 mbuf comes from
+// (NimBLE has no lookup by name); NULL until found
+static struct os_mempool* msys1Pool() {
+    static struct os_mempool* pool = NULL;
+    if (pool == NULL) {
+        struct os_mbuf* om = os_msys_get_pkthdr(0, 0);
+        if (om != NULL) {
+            pool = om->om_omp->omp_pool;
+            os_mbuf_free_chain(om);
+        }
+    }
+    return pool;
+}
+
 size_t BluetoothBLE::write(const uint8_t* data, size_t len) {
+    // The TX attribute handle is assigned by ble_gatts_start() on the NimBLE
+    // host task: read it here rather than copying it once in init(), which
+    // would race the host task if it ever ran in parallel (another core)
+    uint16_t txAttrHandle = g_nus_tx_attr_handle;
     if (!initialized || !connected || txAttrHandle == 0) return 0;
+
+    // Chunk to the MTU negotiated for this connection: NimBLE silently
+    // truncates a notification longer than ATT_MTU-3 and still reports
+    // success. 23 (payload 20) if the client never exchanged MTU.
+    uint16_t mtu = ble_att_mtu(connHandle);
+    if (mtu <= 3) return 0;  // 0 = connection already gone
+    size_t maxChunk = min((size_t)(mtu - 3), (size_t)BLE_TX_MTU_SIZE);
 
     size_t totalSent = 0;
 
     // Send in chunks respecting MTU
     while (totalSent < len) {
-        size_t chunkSize = min(len - totalSent, (size_t)BLE_TX_MTU_SIZE);
+        size_t chunkSize = min(len - totalSent, maxChunk);
 
-        struct os_mbuf* om = ble_hs_mbuf_from_flat(data + totalSent, chunkSize);
+        struct os_mempool* small = msys1Pool();
+        if (small == NULL || small->mp_num_free < MSYS_1_RESERVE) {
+            break;
+        }
+
+        struct os_mbuf* om = notifyMbuf(data + totalSent, chunkSize);
         if (om == NULL) {
             // log_msg(LOG_ERROR, "BLE: Failed to allocate mbuf");
             break;

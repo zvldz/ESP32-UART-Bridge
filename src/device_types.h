@@ -60,7 +60,7 @@ enum Device3Role {
     D3_UART3_LOG = 3,
     D3_SBUS_IN = 4,    // SBUS input from RC receiver
     D3_SBUS_OUT = 5,   // SBUS output to servos
-    D3_CRSF_BRIDGE = 6 // CRSF/ELRS binary bridge via UART3 (bidirectional)
+    D3_CRSF_BRIDGE = 6 // CRSF/ELRS binary bridge via UART3
 };
 
 // Device 4 role
@@ -114,10 +114,15 @@ typedef struct {
 } DeviceConfig;
 
 // Device 4 Configuration
+// Max length of the target_ip string (multiple comma-separated IPs);
+// defined next to the array so every writer uses the same bound
+#define IP_BUFFER_SIZE 95
+
+// Note: the Device 4 role lives in Config.device4.role (DeviceConfig), like devices 1-3;
+// this struct carries only the network-specific settings
 struct Device4Config {
-    char target_ip[96];     // Multiple IPs comma-separated (ignored if auto_broadcast=true)
+    char target_ip[IP_BUFFER_SIZE + 1];  // Multiple IPs comma-separated (ignored if auto_broadcast=true)
     uint16_t port;
-    uint8_t role;
     bool auto_broadcast;    // Use dynamic broadcast from DHCP subnet (Client mode only)
     uint8_t sbusOutputFormat;  // SbusOutputFormat: BINARY, TEXT, or MAVLINK (only for D4_SBUS_UDP_TX)
     uint16_t udpSourceTimeout; // UDP source timeout in ms (100-5000, default 1000) for D4_SBUS_UDP_RX
@@ -137,9 +142,14 @@ struct Device5Config {
 #endif
 
 // WiFi network credentials for Client mode
+// Defined here (not in config.h) so the array dimension below uses the same constant;
+// config.h cannot be included from this header (circular include via types.h)
+#define MAX_WIFI_NETWORKS 5
+
 struct WiFiNetwork {
     String ssid;
     String password;
+    bool hidden = false;  // SSID not broadcast: try to connect without a scan hit
 };
 
 
@@ -162,7 +172,7 @@ typedef struct {
     
     // WiFi mode selection
     BridgeWiFiMode wifi_mode;
-    WiFiNetwork wifi_networks[5];  // Client mode networks (index 0 = primary/highest priority)
+    WiFiNetwork wifi_networks[MAX_WIFI_NETWORKS];  // Client mode networks (index 0 = primary/highest priority)
     uint8_t wifi_tx_power;  // WiFi TX power level (8-80, in 0.25dBm steps: 8=2dBm, 80=20dBm)
     uint8_t wifi_ap_channel;  // WiFi AP channel (1-13, 0 = auto/default to 1)
     String mdns_hostname;   // Custom mDNS hostname (empty = auto-generate on startup)
@@ -178,7 +188,7 @@ typedef struct {
     DeviceConfig device1;
     DeviceConfig device2;
     DeviceConfig device3;
-    DeviceConfig device4;
+    DeviceConfig device4;       // Only role is used for D4; sbusOutputFormat/outRate/crsfFilter live in device4_config
     Device4Config device4_config;
     
     // Log levels

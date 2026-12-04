@@ -4,24 +4,36 @@
 #include <LittleFS.h>
 #include <ArduinoJson.h>
 #include <Preferences.h>
-#include "esp_heap_caps.h"
 
 // Configuration constants
 #define DEFAULT_BAUDRATE        115200
 #define DEFAULT_UDP_PORT        14560
 #define JSON_PREVIEW_SIZE       200
-#define IP_BUFFER_SIZE          95  // Multiple IPs comma-separated
+// IP_BUFFER_SIZE is defined in device_types.h next to Device4Config::target_ip
 
-// Helper function to create optimized JsonDocument for config operations
+// Range-clamp helpers live in config_clamps.h (header-only) so the native
+// unit tests exercise exactly the code the firmware runs
+#include "config_clamps.h"
+
+// Enum-typed fields keep the full int value in the struct, so they can be
+// clamped after loading. Narrow integer fields (uint8_t/uint16_t) are validated
+// at the JSON read site instead (see clamp_u8 / clamp_int calls in
+// config_load_from_json). Shared by boot load and config import.
+static void config_clamp_ranges(Config* config) {
+    config->log_level_web = (LogLevel)clamp_int("log.web", config->log_level_web, LOG_OFF, LOG_DEBUG, LOG_WARNING);
+    config->log_level_uart = (LogLevel)clamp_int("log.uart", config->log_level_uart, LOG_OFF, LOG_DEBUG, LOG_WARNING);
+    config->log_level_network = (LogLevel)clamp_int("log.network", config->log_level_network, LOG_OFF, LOG_DEBUG, LOG_OFF);
+
+    config->wifi_mode = (BridgeWiFiMode)clamp_int("wifi.mode", config->wifi_mode,
+        BRIDGE_WIFI_MODE_AP, BRIDGE_WIFI_MODE_AP_STA, BRIDGE_WIFI_MODE_AP);
+    config->wifi_ap_mode = (WifiApMode)clamp_int("wifi.ap_mode", config->wifi_ap_mode,
+        WIFI_AP_DISABLED, WIFI_AP_ALWAYS_ON, WIFI_AP_TEMPORARY);
+}
+
+// Helper function to create JsonDocument for config operations
+// Uses the default allocator (internal heap): config JSON is small enough,
+// PSRAM brings no benefit here
 static JsonDocument createConfigJsonDocument() {
-    // For large config JSON, try to use PSRAM if available
-    size_t psramFree = heap_caps_get_free_size(MALLOC_CAP_SPIRAM);
-    if (psramFree > 2048) {
-        log_msg(LOG_DEBUG, "Config JSON: PSRAM available (%zu KB free)", psramFree/1024);
-    } else {
-        log_msg(LOG_DEBUG, "Config JSON: Using internal RAM (PSRAM: %zu bytes free)", psramFree);
-    }
-
     return JsonDocument();
 }
 
@@ -85,6 +97,7 @@ static void setDeviceDefaults(Config* config) {
     config->device2.crsfFilter = CRSF_FILTER_ALL;
     config->device3.role = D3_NONE;
     config->device3.sbusOutputFormat = SBUS_FMT_BINARY;
+    config->device3.outRate = 50;
     config->device3.crsfFilter = CRSF_FILTER_ALL;
     config->device4.role = D4_NONE;
 }
@@ -110,6 +123,7 @@ void config_init(Config* config) {
     for (int i = 0; i < MAX_WIFI_NETWORKS; i++) {
         config->wifi_networks[i].ssid = "";
         config->wifi_networks[i].password = "";
+        config->wifi_networks[i].hidden = false;
     }
     config->wifi_tx_power = DEFAULT_WIFI_TX_POWER;
     config->wifi_ap_channel = 1;  // Default AP channel
@@ -124,7 +138,6 @@ void config_init(Config* config) {
     // Device 4 defaults
     strcpy(config->device4_config.target_ip, "");
     config->device4_config.port = DEFAULT_UDP_PORT;
-    config->device4_config.role = D4_NONE;
     config->device4_config.auto_broadcast = false;
     config->device4_config.sbusOutputFormat = SBUS_FMT_BINARY;
     config->device4_config.udpSourceTimeout = 1000;  // Default 1 second
@@ -166,6 +179,7 @@ void config_reset_wifi(Config* config) {
     for (int i = 0; i < MAX_WIFI_NETWORKS; i++) {
         config->wifi_networks[i].ssid = "";
         config->wifi_networks[i].password = "";
+        config->wifi_networks[i].hidden = false;
     }
     config->mdns_hostname = "";  // Empty = auto-generate on startup
     config->wifi_tx_power = DEFAULT_WIFI_TX_POWER;
@@ -190,9 +204,27 @@ void config_migrate(Config* config) {
     }
 }
 
+// Restore config.json from backup.json (last known-good copy made by config_save)
+// Returns true if the backup was moved into place
+static bool config_restore_backup() {
+    if (!LittleFS.exists("/backup.json")) {
+        return false;
+    }
+    if (LittleFS.exists("/config.json")) {
+        LittleFS.remove("/config.json");
+    }
+    if (!LittleFS.rename("/backup.json", "/config.json")) {
+        return false;
+    }
+    log_msg(LOG_WARNING, "Config restored from backup.json");
+    return true;
+}
+
 // Load configuration from LittleFS
 void config_load(Config* config) {
-    if (!LittleFS.exists("/config.json")) {
+    // Missing config.json (e.g. power loss between backup-rename and write):
+    // bring the backup into place before falling back to defaults
+    if (!LittleFS.exists("/config.json") && !config_restore_backup()) {
         config_save(config);  // Create default config file
         return;
     }
@@ -205,18 +237,37 @@ void config_load(Config* config) {
     String jsonString = file.readString();
     file.close();
 
-    uint16_t oldVersion = config->config_version;
-    config_load_from_json(config, jsonString);
+    uint16_t fileVersion = CURRENT_CONFIG_VERSION;
+    bool loaded = config_load_from_json(config, jsonString, &fileVersion);
 
-    // Save config if migration occurred (version changed)
-    if (config->config_version != oldVersion) {
-        log_msg(LOG_INFO, "Config migrated from v%d to v%d, saving...", oldVersion, config->config_version);
+    // Corrupt or empty config.json: retry once from the backup copy
+    if (!loaded && config_restore_backup()) {
+        file = LittleFS.open("/config.json", "r");
+        if (file) {
+            jsonString = file.readString();
+            file.close();
+            loaded = config_load_from_json(config, jsonString, &fileVersion);
+        }
+    }
+    if (!loaded) {
+        return;  // keep defaults in RAM; files left as-is
+    }
+
+    if (fileVersion < CURRENT_CONFIG_VERSION) {
+        // Persist the migrated config so migration runs once, not on every boot
+        log_msg(LOG_INFO, "Config migrated from v%d to v%d, saving...", fileVersion, config->config_version);
         config_save(config);
+    } else if (fileVersion > CURRENT_CONFIG_VERSION) {
+        // Firmware downgrade: leave the newer file untouched on flash so a
+        // future firmware upgrade still sees its full config (rewriting it
+        // here would silently drop every key this firmware doesn't know)
+        log_msg(LOG_WARNING, "Config file v%d is newer than firmware config v%d, not rewriting it",
+                fileVersion, CURRENT_CONFIG_VERSION);
     }
 }
 
 // Load configuration from JSON string
-bool config_load_from_json(Config* config, const String& jsonString) {
+bool config_load_from_json(Config* config, const String& jsonString, uint16_t* fileVersion) {
     log_msg(LOG_DEBUG, "Parsing JSON config, length: %zu", jsonString.length());
 
     JsonDocument doc = createConfigJsonDocument();
@@ -238,9 +289,15 @@ bool config_load_from_json(Config* config, const String& jsonString) {
         config->config_version = doc["config_version"] | CURRENT_CONFIG_VERSION;
     }
 
+    // Report the pre-migration file version to the caller
+    if (fileVersion) {
+        *fileVersion = config->config_version;
+    }
+
     // Load UART settings
     if (doc["uart"].is<JsonObject>()) {
-        config->baudrate = doc["uart"]["baudrate"] | DEFAULT_BAUDRATE;
+        config->baudrate = clamp_int("uart.baudrate", doc["uart"]["baudrate"] | DEFAULT_BAUDRATE,
+            UART_BAUDRATE_MIN, UART_BAUDRATE_MAX, DEFAULT_BAUDRATE);
 
         // Load string values (current format)
         String databits = doc["uart"]["databits"] | "8";
@@ -283,26 +340,39 @@ bool config_load_from_json(Config* config, const String& jsonString) {
                 if (i >= MAX_WIFI_NETWORKS) break;
                 config->wifi_networks[i].ssid = net["ssid"] | "";
                 config->wifi_networks[i].password = net["password"] | "";
+                config->wifi_networks[i].hidden = net["hidden"] | false;  // Absent in older configs
                 i++;
             }
             // Clear remaining slots
             for (; i < MAX_WIFI_NETWORKS; i++) {
                 config->wifi_networks[i].ssid = "";
                 config->wifi_networks[i].password = "";
+                config->wifi_networks[i].hidden = false;
             }
         } else {
             // Migration from old format: client_ssid/client_password → networks[0]
             config->wifi_networks[0].ssid = doc["wifi"]["client_ssid"] | "";
             config->wifi_networks[0].password = doc["wifi"]["client_password"] | "";
+            config->wifi_networks[0].hidden = false;
             for (int i = 1; i < MAX_WIFI_NETWORKS; i++) {
                 config->wifi_networks[i].ssid = "";
                 config->wifi_networks[i].password = "";
+                config->wifi_networks[i].hidden = false;
             }
         }
 
-        config->wifi_tx_power = doc["wifi"]["tx_power"] | DEFAULT_WIFI_TX_POWER;
-        config->wifi_ap_channel = doc["wifi"]["ap_channel"] | 1;
+        config->wifi_tx_power = clamp_u8("wifi.tx_power", doc["wifi"]["tx_power"] | (int)DEFAULT_WIFI_TX_POWER,
+            8, 80, DEFAULT_WIFI_TX_POWER);
+        // 0 = auto (resolved to channel 1 at AP start)
+        config->wifi_ap_channel = clamp_u8("wifi.ap_channel", doc["wifi"]["ap_channel"] | 1, 0, 13, 1);
         config->mdns_hostname = doc["wifi"]["mdns_hostname"] | "";
+        // Same rule as /save: an imported or hand-edited name feeds the mDNS
+        // name, AP SSID, BT name and the export file header
+        if (!hostname_is_valid(config->mdns_hostname.c_str(), config->mdns_hostname.length())) {
+            log_msg(LOG_WARNING, "Config: invalid mdns_hostname '%s', using auto-generated name",
+                    config->mdns_hostname.c_str());
+            config->mdns_hostname = "";
+        }
 
         // Safety check: AP SSID should not match any client network
         // (could happen due to config corruption or old migration bugs)
@@ -319,11 +389,11 @@ bool config_load_from_json(Config* config, const String& jsonString) {
     // Load USB settings
     if (doc["usb"].is<JsonObject>()) {
         String mode = doc["usb"]["mode"] | "device";
-#if defined(BOARD_MINIKIT_ESP32)
-        // MiniKit has no USB Host support (no native USB peripheral)
+#if defined(BOARD_MINIKIT_ESP32) || defined(BOARD_ESP32_S3_SUPER_MINI)
+        // No USB Host on this board (MiniKit: no native USB; Super Mini: Device only)
         config->usb_mode = USB_MODE_DEVICE;
         if (mode == "host") {
-            log_msg(LOG_WARNING, "USB Host mode not supported on MiniKit, using Device mode");
+            log_msg(LOG_WARNING, "USB Host mode not supported on this board, using Device mode");
         }
 #else
         if (mode == "host") {
@@ -336,25 +406,36 @@ bool config_load_from_json(Config* config, const String& jsonString) {
 
     // Load device roles (new in v2)
     if (doc["devices"].is<JsonObject>()) {
-        config->device1.role = doc["devices"]["device1"] | D1_UART1;
-        config->device2.role = doc["devices"]["device2"] | D2_USB;
+        config->device1.role = clamp_u8("device1.role", doc["devices"]["device1"] | (int)D1_UART1,
+            D1_UART1, D1_CRSF_IN, D1_UART1);
+        config->device2.role = clamp_u8("device2.role", doc["devices"]["device2"] | (int)D2_USB,
+            D2_NONE, D2_USB_CRSF_BRIDGE, D2_USB);
         // Load new format, migrate from old bool format if exists
         if (doc["devices"]["device2_sbus_format"].is<int>()) {
-            config->device2.sbusOutputFormat = doc["devices"]["device2_sbus_format"] | SBUS_FMT_BINARY;
+            config->device2.sbusOutputFormat = clamp_u8("device2.sbus_format",
+                doc["devices"]["device2_sbus_format"] | (int)SBUS_FMT_BINARY, 0, 2, SBUS_FMT_BINARY);
         } else {
             // Migration: old bool format -> new enum (true -> TEXT, false -> BINARY)
             config->device2.sbusOutputFormat = doc["devices"]["device2_sbus_text"] | false ? SBUS_FMT_TEXT : SBUS_FMT_BINARY;
         }
         // Read new key first, fall back to old key for backwards compatibility
-        config->device2.outRate = doc["devices"]["device2_out_rate"] | doc["devices"]["device2_sbus_rate"] | 50;
-        config->device2.crsfFilter = doc["devices"]["device2_crsf_filter"] | CRSF_FILTER_ALL;
-        config->device3.role = doc["devices"]["device3"] | D3_NONE;
+        config->device2.outRate = clamp_u8("device2.out_rate",
+            doc["devices"]["device2_out_rate"] | doc["devices"]["device2_sbus_rate"] | 50, 10, 70, 50);
+        config->device2.crsfFilter = clamp_crsf_filter("device2.crsf_filter",
+            doc["devices"]["device2_crsf_filter"] | (int)CRSF_FILTER_ALL);
+        config->device3.role = clamp_u8("device3.role", doc["devices"]["device3"] | (int)D3_NONE,
+            D3_NONE, D3_CRSF_BRIDGE, D3_NONE);
         if (doc["devices"]["device3_sbus_format"].is<int>()) {
-            config->device3.sbusOutputFormat = doc["devices"]["device3_sbus_format"] | SBUS_FMT_BINARY;
+            config->device3.sbusOutputFormat = clamp_u8("device3.sbus_format",
+                doc["devices"]["device3_sbus_format"] | (int)SBUS_FMT_BINARY, 0, 2, SBUS_FMT_BINARY);
         } else {
             config->device3.sbusOutputFormat = doc["devices"]["device3_sbus_text"] | false ? SBUS_FMT_TEXT : SBUS_FMT_BINARY;
         }
-        config->device4.role = doc["devices"]["device4"] | D4_NONE;
+        config->device3.outRate = clamp_u8("device3.out_rate", doc["devices"]["device3_out_rate"] | 50, 10, 70, 50);
+        config->device3.crsfFilter = clamp_crsf_filter("device3.crsf_filter",
+            doc["devices"]["device3_crsf_filter"] | (int)CRSF_FILTER_ALL);
+        config->device4.role = clamp_u8("device4.role", doc["devices"]["device4"] | (int)D4_NONE,
+            D4_NONE, D4_CRSF_TEXT, D4_NONE);
     }
 
     // Load Device 4 configuration (new in v5)
@@ -362,27 +443,34 @@ bool config_load_from_json(Config* config, const String& jsonString) {
         const char* ip = doc["device4"]["target_ip"] | "";
         strncpy(config->device4_config.target_ip, ip, IP_BUFFER_SIZE);
         config->device4_config.target_ip[IP_BUFFER_SIZE] = '\0';
-        config->device4_config.port = doc["device4"]["port"] | DEFAULT_UDP_PORT;
-        config->device4_config.role = doc["device4"]["role"] | D4_NONE;
+        config->device4_config.port = (uint16_t)clamp_int("device4.port",
+            doc["device4"]["port"] | (int)DEFAULT_UDP_PORT, 1, 65535, DEFAULT_UDP_PORT);
+        // device4.role JSON key is ignored on load: the authoritative role comes
+        // from devices.device4 (the key is still written on save for compatibility)
         config->device4_config.auto_broadcast = doc["device4"]["auto_broadcast"] | false;
         // Load new format, migrate from old bool format if exists
         if (doc["device4"]["sbus_format"].is<int>()) {
-            config->device4_config.sbusOutputFormat = doc["device4"]["sbus_format"] | SBUS_FMT_BINARY;
+            config->device4_config.sbusOutputFormat = clamp_u8("device4.sbus_format",
+                doc["device4"]["sbus_format"] | (int)SBUS_FMT_BINARY, 0, 2, SBUS_FMT_BINARY);
         } else {
             config->device4_config.sbusOutputFormat = doc["device4"]["sbus_text"] | false ? SBUS_FMT_TEXT : SBUS_FMT_BINARY;
         }
-        config->device4_config.udpSourceTimeout = doc["device4"]["udp_timeout"] | 1000;
-        config->device4_config.udpSendRate = doc["device4"]["send_rate"] | 50;
-        config->device4_config.crsfFilter = doc["device4"]["crsf_filter"] | CRSF_FILTER_ALL;
+        config->device4_config.udpSourceTimeout = (uint16_t)clamp_int("device4.udp_timeout",
+            doc["device4"]["udp_timeout"] | 1000, 100, 5000, 1000);
+        config->device4_config.udpSendRate = clamp_u8("device4.send_rate", doc["device4"]["send_rate"] | 50, 10, 70, 50);
+        config->device4_config.crsfFilter = clamp_crsf_filter("device4.crsf_filter",
+            doc["device4"]["crsf_filter"] | (int)CRSF_FILTER_ALL);
     }
 
 #if defined(MINIKIT_BT_ENABLED) || defined(BLE_ENABLED)
     // Load Device 5 (Bluetooth) configuration
     // Note: BT name uses mdns_hostname, "Just Works" pairing
     if (doc["device5"].is<JsonObject>()) {
-        config->device5_config.role = doc["device5"]["role"] | D5_NONE;
-        config->device5_config.btSendRate = doc["device5"]["btSendRate"] | 50;
-        config->device5_config.crsfFilter = doc["device5"]["crsf_filter"] | CRSF_FILTER_ALL;
+        config->device5_config.role = clamp_u8("device5.role", doc["device5"]["role"] | (int)D5_NONE,
+            D5_NONE, D5_BT_CRSF_TEXT, D5_NONE);
+        config->device5_config.btSendRate = clamp_u8("device5.bt_rate", doc["device5"]["btSendRate"] | 50, 10, 70, 50);
+        config->device5_config.crsfFilter = clamp_crsf_filter("device5.crsf_filter",
+            doc["device5"]["crsf_filter"] | (int)CRSF_FILTER_ALL);
     }
 #endif
 
@@ -395,7 +483,8 @@ bool config_load_from_json(Config* config, const String& jsonString) {
 
     // Load protocol optimization (new in v7)
     if (doc["protocol"].is<JsonObject>()) {
-        config->protocolOptimization = doc["protocol"]["optimization"] | PROTOCOL_NONE;
+        config->protocolOptimization = clamp_u8("protocol.optimization",
+            doc["protocol"]["optimization"] | (int)PROTOCOL_NONE, PROTOCOL_RAW, PROTOCOL_TERMINAL, PROTOCOL_NONE);
         config->udpBatchingEnabled = doc["protocol"]["udp_batching"] | true;
         config->mavlinkRouting = doc["protocol"]["mavlink_routing"] | false;
         config->sbusTimingKeeper = doc["protocol"]["sbus_timing_keeper"] | false;
@@ -406,14 +495,24 @@ bool config_load_from_json(Config* config, const String& jsonString) {
     config->device_version = DEVICE_VERSION;
     config->device_name = DEVICE_NAME;
 
+    // Clamp loaded values to the same ranges the web form enforces
+    config_clamp_ranges(config);
+
     // Migrate if needed
     config_migrate(config);
 
     // Board-specific role validation
 #ifdef DEVICE2_UART_NOT_AVAILABLE
+    // Device 2 UART pins do not exist here (MiniKit: GPIO8/9 are SPI flash
+    // lines) - e.g. a config imported from an S3 board. The UART bridge maps
+    // to the USB bridge (same data, other port); SBUS roles have no
+    // equivalent and are disabled
     if (config->device2.role == D2_UART2) {
         log_msg(LOG_WARNING, "D2_UART2 not available on this board, switching to D2_USB");
         config->device2.role = D2_USB;
+    } else if (config->device2.role == D2_SBUS_IN || config->device2.role == D2_SBUS_OUT) {
+        log_msg(LOG_WARNING, "Device 2 SBUS role not available on this board (no UART2 pins), disabling Device 2");
+        config->device2.role = D2_NONE;
     }
 #endif
 
@@ -446,6 +545,9 @@ static void populateConfigExportJson(JsonDocument& doc, const Config* config) {
             JsonObject net = networks.add<JsonObject>();
             net["ssid"] = config->wifi_networks[i].ssid;
             net["password"] = config->wifi_networks[i].password;
+            if (config->wifi_networks[i].hidden) {
+                net["hidden"] = true;  // Written only when set (keeps the file small)
+            }
         }
     }
     doc["wifi"]["tx_power"] = config->wifi_tx_power;
@@ -471,12 +573,14 @@ static void populateConfigExportJson(JsonDocument& doc, const Config* config) {
     doc["devices"]["device2_crsf_filter"] = config->device2.crsfFilter;
     doc["devices"]["device3"] = config->device3.role;
     doc["devices"]["device3_sbus_format"] = config->device3.sbusOutputFormat;
+    doc["devices"]["device3_out_rate"] = config->device3.outRate;
+    doc["devices"]["device3_crsf_filter"] = config->device3.crsfFilter;
     doc["devices"]["device4"] = config->device4.role;
 
     // Save Device 4 configuration
     doc["device4"]["target_ip"] = config->device4_config.target_ip;
     doc["device4"]["port"] = config->device4_config.port;
-    doc["device4"]["role"] = config->device4_config.role;
+    doc["device4"]["role"] = config->device4.role;
     doc["device4"]["auto_broadcast"] = config->device4_config.auto_broadcast;
     doc["device4"]["sbus_format"] = config->device4_config.sbusOutputFormat;
     doc["device4"]["udp_timeout"] = config->device4_config.udpSourceTimeout;
@@ -523,7 +627,7 @@ void config_to_json_stream(Print& output, const Config* config) {
 }
 
 // Save configuration to LittleFS
-void config_save(Config* config) {
+bool config_save(Config* config) {
     log_msg(LOG_INFO, "Saving configuration to LittleFS...");
 
     // Create backup of current config
@@ -540,24 +644,37 @@ void config_save(Config* config) {
     File file = LittleFS.open("/config.json", "w");
     if (!file) {
         log_msg(LOG_ERROR, "Failed to create config file");
-        return;
+        // Roll back: keep the last known-good config on flash
+        config_restore_backup();
+        return false;
     }
 
-    if (file.print(jsonString) == 0) {
-        log_msg(LOG_ERROR, "Failed to write config file");
-    } else {
-        log_msg(LOG_INFO, "Configuration saved successfully");
-    }
-
+    // A short write (e.g. flash full) returns a non-zero count, so compare
+    // against the full length
+    size_t written = file.print(jsonString);
     file.close();
+
+    if (written != jsonString.length()) {
+        log_msg(LOG_ERROR, "Failed to write config file (%u of %u bytes)",
+                (unsigned)written, (unsigned)jsonString.length());
+        // Roll back: drop the partial file, put the last known-good config back
+        if (!config_restore_backup()) {
+            LittleFS.remove("/config.json");
+        }
+        return false;
+    }
+
+    log_msg(LOG_INFO, "Configuration saved successfully");
 
 #if defined(MINIKIT_BT_ENABLED) || defined(BLE_ENABLED)
     // Duplicate D5 config to Preferences for btInUse()/bleInUse() early access
-    // Called by Arduino before LittleFS is mounted
+    // Called by Arduino before LittleFS is mounted. Written only after a
+    // successful save so it never disagrees with config.json on flash.
     Preferences prefs;
     prefs.begin("btconfig", false);
     prefs.putUChar("d5_role", config->device5_config.role);
     prefs.putUChar("d5_rate", config->device5_config.btSendRate);
     prefs.end();
 #endif
+    return true;
 }

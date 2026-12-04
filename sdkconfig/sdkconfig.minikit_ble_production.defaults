@@ -41,7 +41,8 @@ CONFIG_ESP_SYSTEM_EVENT_TASK_STACK_SIZE=3072
 
 # WiFi (disabled when BLE active, enabled for temp AP)
 CONFIG_ESP32_WIFI_ENABLED=y
-CONFIG_ESP32_WIFI_STATIC_RX_BUFFER_NUM=10
+# v2.30.0: static RX buffers 10 -> 6 (always allocated, ~1.6 KB each)
+CONFIG_ESP32_WIFI_STATIC_RX_BUFFER_NUM=6
 CONFIG_ESP32_WIFI_DYNAMIC_RX_BUFFER_NUM=16
 CONFIG_ESP32_WIFI_STATIC_TX_BUFFER_NUM=8
 CONFIG_ESP32_WIFI_DYNAMIC_TX_BUFFER_NUM=8
@@ -53,7 +54,8 @@ CONFIG_ESP32_WIFI_PS_MIN_MODEM=n
 CONFIG_ESP32_WIFI_PS_MAX_MODEM=n
 CONFIG_ESP32_WIFI_AMPDU_TX_ENABLED=y
 CONFIG_ESP32_WIFI_AMPDU_RX_ENABLED=y
-CONFIG_ESP32_WIFI_RX_BA_WIN=16
+# v2.30.0: RX block-ack window 16 -> 6 (not larger than the static RX buffers)
+CONFIG_ESP32_WIFI_RX_BA_WIN=6
 CONFIG_ESP32_WIFI_IRAM_OPT=y
 CONFIG_ESP32_WIFI_RX_IRAM_OPT=y
 
@@ -80,8 +82,9 @@ CONFIG_LWIP_MLDV6_TMR_INTERVAL=0
 CONFIG_LWIP_MAX_SOCKETS=6
 CONFIG_LWIP_MAX_ACTIVE_TCP=4
 CONFIG_LWIP_MAX_LISTENING_TCP=2
-CONFIG_LWIP_TCP_SND_BUF_DEFAULT=1460
-CONFIG_LWIP_TCP_WND_DEFAULT=1460
+# v2.30.0: 2 * MSS; values below 2440 are out of the Kconfig range and silently fall back to 5760
+CONFIG_LWIP_TCP_SND_BUF_DEFAULT=2920
+CONFIG_LWIP_TCP_WND_DEFAULT=2920
 CONFIG_LWIP_TCPIP_RECVMBOX_SIZE=16
 
 # LittleFS
@@ -98,9 +101,6 @@ CONFIG_ZB_ENABLED=n
 CONFIG_OPENTHREAD_ENABLED=n
 CONFIG_IEEE802154_ENABLED=n
 
-# mbedTLS required for WiFi WPA2
-CONFIG_MBEDTLS_ENABLED=y
-
 # BLE using ESP-IDF NimBLE (lightweight BLE stack)
 CONFIG_BT_ENABLED=y
 CONFIG_BT_NIMBLE_ENABLED=y
@@ -112,17 +112,33 @@ CONFIG_BT_NIMBLE_ROLE_BROADCASTER=y
 CONFIG_BT_NIMBLE_ROLE_OBSERVER=n
 # BLE connection settings
 CONFIG_BT_NIMBLE_MAX_CONNECTIONS=1
-CONFIG_BT_NIMBLE_MAX_BONDS=10
+# v2.30.0: remembered phones 10 -> 4 (a fifth pairing replaces the oldest bond)
+CONFIG_BT_NIMBLE_MAX_BONDS=4
 CONFIG_BT_NIMBLE_NVS_PERSIST=y
-CONFIG_BT_NIMBLE_MAX_CCCDS=8
+# v2.30.0: stored notification subscriptions 8 -> 4 (NUS has one notify characteristic)
+CONFIG_BT_NIMBLE_MAX_CCCDS=4
 CONFIG_BT_NIMBLE_L2CAP_COC_MAX_NUM=0
 # Buffer sizes (optimized for NUS)
 CONFIG_BT_NIMBLE_ATT_PREFERRED_MTU=256
-CONFIG_BT_NIMBLE_ACL_BUF_COUNT=12
+# v2.30.0: ACL buffers from the controller 12 -> 8 (phone -> bridge traffic is small)
+CONFIG_BT_NIMBLE_ACL_BUF_COUNT=8
 CONFIG_BT_NIMBLE_ACL_BUF_SIZE=255
 CONFIG_BT_NIMBLE_HCI_EVT_BUF_SIZE=70
-CONFIG_BT_NIMBLE_HCI_EVT_HI_BUF_COUNT=8
-CONFIG_BT_NIMBLE_HCI_EVT_LO_BUF_COUNT=8
+# v2.30.0: HCI event buffers 8 / 8 -> 4 / 4 (one connection, no scanning)
+CONFIG_BT_NIMBLE_HCI_EVT_HI_BUF_COUNT=4
+CONFIG_BT_NIMBLE_HCI_EVT_LO_BUF_COUNT=4
+# v2.30.0: prepared (long) write entries 64 -> 8 (enough for a write of ~2 KB)
+CONFIG_BT_NIMBLE_ATT_MAX_PREP_ENTRIES=8
+# v2.30.0: small mbuf pool (256 B blocks) 12 -> 8 (BLE drop rate under a parameter
+# download is the same with 12 - notify throughput is limited by the link, not this pool).
+# Notification payloads use MSYS_2 blocks and BluetoothBLE::write() keeps 3 blocks of
+# this pool free, so a telemetry stream never takes the blocks pairing and ATT
+# responses need (12 / 24 alone did not help)
+CONFIG_BT_NIMBLE_MSYS_1_BLOCK_COUNT=8
+# v2.30.0: data buffer pool (320 B blocks) 24 -> 12 - one connection only
+CONFIG_BT_NIMBLE_MSYS_2_BLOCK_COUNT=12
+# v2.30.0: controller connection slots 3 -> 1 (NimBLE allows one connection)
+CONFIG_BTDM_CTRL_BLE_MAX_CONN=1
 # GAP settings
 CONFIG_BT_NIMBLE_SVC_GAP_DEVICE_NAME="ESP-Bridge"
 CONFIG_BT_NIMBLE_GAP_DEVICE_NAME_MAX_LEN=31
@@ -149,6 +165,11 @@ CONFIG_ESP_COEX_SW_COEXIST_ENABLE=y
 CONFIG_BTDM_CTRL_MODE_BLE_ONLY=y
 CONFIG_BTDM_CTRL_MODE_BR_EDR_ONLY=n
 CONFIG_BTDM_CTRL_MODE_BTDM=n
+# v2.30.0: scanning support off in the controller - the bridge is a peripheral
+# and never scans (duplicate filter cache, advertising report flow control)
+CONFIG_BTDM_BLE_SCAN_DUPL=n
+CONFIG_BTDM_CTRL_FULL_SCAN_SUPPORTED=n
+CONFIG_BTDM_BLE_ADV_REPORT_FLOW_CTRL_SUPP=n
 
 # Disable security features
 CONFIG_SECURE_FLASH_ENC_ENABLED=n
@@ -166,3 +187,23 @@ CONFIG_ESP_HTTP_SERVER_ENABLE=n
 CONFIG_ESP_WEBSOCKET_CLIENT_ENABLE=n
 CONFIG_MQTT_ENABLED=n
 CONFIG_COAP_ENABLED=n
+
+# Arduino libraries: compile only what the project can reach. Verified by an
+# include-graph audit of our sources and the lib_deps (FastLED, ESPAsyncWebServer,
+# AsyncTCP, ArduinoJson, TaskScheduler), transitive closure included. Libraries not
+# listed here stay enabled (their default is y); Arduino BLE/BluetoothSerial are not
+# used - BT/BLE go through IDF/NimBLE APIs directly.
+CONFIG_ARDUINO_SELECTIVE_COMPILATION=y
+CONFIG_ARDUINO_SELECTIVE_BLE=n
+CONFIG_ARDUINO_SELECTIVE_BluetoothSerial=n
+CONFIG_ARDUINO_SELECTIVE_ESP_SR=n
+CONFIG_ARDUINO_SELECTIVE_Ethernet=n
+CONFIG_ARDUINO_SELECTIVE_Insights=n
+CONFIG_ARDUINO_SELECTIVE_Matter=n
+CONFIG_ARDUINO_SELECTIVE_NetBIOS=n
+CONFIG_ARDUINO_SELECTIVE_OpenThread=n
+CONFIG_ARDUINO_SELECTIVE_PPP=n
+CONFIG_ARDUINO_SELECTIVE_RainMaker=n
+CONFIG_ARDUINO_SELECTIVE_SimpleBLE=n
+CONFIG_ARDUINO_SELECTIVE_WiFiProv=n
+CONFIG_ARDUINO_SELECTIVE_Zigbee=n

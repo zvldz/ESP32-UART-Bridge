@@ -20,8 +20,7 @@ private:
     uint32_t lastSendAttempt;
     uint32_t backoffDelay;
     uint32_t sendRateIntervalMs = 0;  // 0 = disabled (no rate limit)
-    uint32_t lastRateSendMs = 0;
-    SemaphoreHandle_t queueMutex;  // Protect queue from concurrent access
+    uint32_t nextRateSendMs = 0;  // Rate limiter schedule (rateLimitAllow)
 
     void applyBackoff(uint32_t delayUs = 1000) {
         lastSendAttempt = micros();
@@ -57,15 +56,8 @@ public:
         PacketSender(BLE_MAX_PACKETS, BLE_MAX_BYTES),
         lastSendAttempt(0),
         backoffDelay(0) {
-        queueMutex = xSemaphoreCreateMutex();
         log_msg(LOG_DEBUG, "BluetoothBLESender initialized (queue: %d pkts, %d bytes)",
                 BLE_MAX_PACKETS, BLE_MAX_BYTES);
-    }
-
-    ~BluetoothBLESender() {
-        if (queueMutex) {
-            vSemaphoreDelete(queueMutex);
-        }
     }
 
     // Direct send without queue (for fast path - SBUS text)
@@ -73,12 +65,8 @@ public:
         if (!bluetoothBLE || !bluetoothBLE->hasClient()) return 0;
 
         // Rate limiting check (if enabled via setSendRate)
-        if (sendRateIntervalMs > 0) {
-            uint32_t now = millis();
-            if ((now - lastRateSendMs) < sendRateIntervalMs) {
-                return 0;  // Skip frame (rate limited)
-            }
-            lastRateSendMs = now;
+        if (!rateLimitAllow(nextRateSendMs, sendRateIntervalMs, millis())) {
+            return 0;  // Skip frame (rate limited)
         }
 
         const uint8_t* sendData = data;
@@ -104,8 +92,17 @@ public:
     void processSendQueue(bool bulkMode = false) override {
         (void)bulkMode;  // BLE doesn't use bulk mode
 
+        if (!isReady()) {
+            // No client: release everything still queued. Stale packets would reach
+            // the next client late (a partly sent head as a headerless fragment),
+            // and held pool blocks starve the other senders
+            if (xSemaphoreTake(queueMutex, pdMS_TO_TICKS(5)) == pdTRUE) {
+                while (dropOldestPacket()) {}
+                xSemaphoreGive(queueMutex);
+            }
+            return;
+        }
         if (inBackoff()) return;
-        if (!isReady()) return;
 
         // Lock queue for entire operation
         if (xSemaphoreTake(queueMutex, pdMS_TO_TICKS(5)) != pdTRUE) {
@@ -132,16 +129,24 @@ public:
             return;
         }
 
-        // Send packet while holding lock
-        size_t sent = bluetoothBLE->write(item->packet.data, item->packet.size);
+        // Send the unsent remainder while holding lock. A packet longer than
+        // one notification can go out partially (mbuf pool exhausted); the
+        // sent part is already on the air, so the rest is continued from
+        // sendOffset - resending from the start would duplicate bytes
+        size_t remaining = item->packet.size - item->sendOffset;
+        size_t sent = bluetoothBLE->write(item->packet.data + item->sendOffset, remaining);
 
         if (sent > 0) {
-            resetBackoff();
             g_deviceStats.device5.txBytes.fetch_add(sent, std::memory_order_relaxed);
             g_deviceStats.lastGlobalActivity.store(millis(), std::memory_order_relaxed);
+            item->sendOffset += sent;
+        }
+
+        if (item->sendOffset >= item->packet.size) {
+            resetBackoff();
             commitPackets(1);
         } else {
-            applyBackoff();
+            applyBackoff();  // Stack out of buffers - continue on a later pass
         }
 
         xSemaphoreGive(queueMutex);
@@ -155,22 +160,18 @@ public:
         return "BLE";
     }
 
-    // Override enqueue with mutex protection
+    // Override enqueue with packet validation (locking is in the base)
     bool enqueue(const ParsedPacket& packet) override {
         // Reject invalid packets early
         if (!packet.data || packet.size == 0 || packet.size > 512) {
             return false;
         }
-
-        // Lock queue for thread-safe access
-        if (xSemaphoreTake(queueMutex, pdMS_TO_TICKS(5)) != pdTRUE) {
-            totalDropped++;
+        // No client - nothing would read it; do not hold memory for it
+        if (!isReady()) {
             return false;
         }
 
-        bool result = PacketSender::enqueue(packet);
-        xSemaphoreGive(queueMutex);
-        return result;
+        return PacketSender::enqueue(packet);
     }
 
     // Set send rate limit for SBUS text mode

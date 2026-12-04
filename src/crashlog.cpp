@@ -1,6 +1,7 @@
 #include "crashlog.h"
 #include "logging.h"
 #include "defines.h"
+#include "reset_reason.h"
 #include <LittleFS.h>
 #include <ArduinoJson.h>
 
@@ -48,6 +49,10 @@ RTC_NOINIT_ATTR uint32_t g_min_heap;
 RTC_NOINIT_ATTR uint32_t g_last_timestamp;  // Unix epoch at last update (0 = no sync)
 RTC_NOINIT_ATTR char g_last_version[16];    // Store version string at crash time
 
+// Crash total for the status API: -1 = not read yet. Changes only at boot (new
+// crash) and on clear, so the file is not parsed on every status poll
+static int s_crashTotal = -1;
+
 // Browser time sync state (RAM only, lost on reboot)
 static uint32_t s_time_epoch = 0;        // Browser epoch at sync moment
 static uint32_t s_time_sync_millis = 0;  // millis() at sync moment
@@ -58,8 +63,7 @@ void crashlog_check_and_save() {
     esp_reset_reason_t reason = esp_reset_reason();
 
     // Only log abnormal resets
-    if (reason == ESP_RST_PANIC || reason == ESP_RST_TASK_WDT ||
-        reason == ESP_RST_INT_WDT || reason == ESP_RST_WDT) {
+    if (isAbnormalReset(reason)) {
 
         log_msg(LOG_ERROR, "System recovered from crash: %s", crashlog_get_reset_reason_string(reason).c_str());
 
@@ -113,7 +117,7 @@ void crashlog_check_and_save() {
             entries = doc["entries"].to<JsonArray>();
         }
 
-        // Create new entry at the beginning
+        // Append new entry (array order: oldest first, newest last)
         JsonObject newEntry = entries.add<JsonObject>();
         newEntry["num"] = totalCrashes;
         newEntry["reason"] = crashlog_get_reset_reason_string(reason);
@@ -173,13 +177,16 @@ void crashlog_check_and_save() {
 
             // Erase coredump after successful read
             esp_core_dump_image_erase();
-            log_msg(LOG_INFO, "Coredump captured: PC=%s, Task=%s", pc_buf, summary.exc_task);
+            log_msg(LOG_INFO, "Coredump captured: PC=%s, Task=%s", pc_buf,
+                    isValidAsciiString(summary.exc_task, sizeof(summary.exc_task)) ? summary.exc_task : "?");
         }
 
         // Keep only last CRASHLOG_MAX_ENTRIES
         while (entries.size() > CRASHLOG_MAX_ENTRIES) {
-            entries.remove(entries.size() - 1);  // Remove oldest
+            entries.remove(0);  // Remove oldest (front of the array)
         }
+
+        s_crashTotal = totalCrashes;
 
         // Save updated log
         if (writeJsonToFile(doc)) {
@@ -194,6 +201,13 @@ void crashlog_check_and_save() {
         // Normal startup - just reset min heap tracking
         g_min_heap = 0xFFFFFFFF;
     }
+
+    // RTC values still describe the previous session (or are garbage after
+    // power-on). Refresh them now so a crash before the first periodic update
+    // is not logged with the old uptime/heap; wall-clock time stays unknown
+    // until a browser syncs it in this boot
+    g_last_timestamp = 0;
+    crashlog_update_variables();
 }
 
 // Get crash log as JSON string
@@ -214,9 +228,10 @@ String crashlog_get_json() {
     file.close();
 
     if (error) {
-        // File is corrupted - delete it and return empty
-        LittleFS.remove(CRASHLOG_FILE_PATH);
-        log_msg(LOG_WARNING, "Crashlog file corrupted, deleted: %s", error.c_str());
+        // Keep the file: a read can fail without the file being damaged (out of
+        // memory under web load reads as EmptyInput / NoMemory). A really corrupted
+        // file is reinitialized when the next crash is recorded
+        log_msg(LOG_WARNING, "Crashlog read failed: %s", error.c_str());
         return getFallbackJson();
     }
 
@@ -238,6 +253,22 @@ void crashlog_clear() {
     createEmptyLog(doc);
 
     writeJsonToFile(doc);
+    s_crashTotal = 0;
+}
+
+int crashlog_get_total() {
+    if (s_crashTotal < 0) {
+        s_crashTotal = 0;
+        File file = LittleFS.open(CRASHLOG_FILE_PATH, "r");
+        if (file) {
+            JsonDocument doc;
+            if (!deserializeJson(doc, file)) {
+                s_crashTotal = doc["total"] | 0;
+            }
+            file.close();
+        }
+    }
+    return s_crashTotal;
 }
 
 // Convert reset reason to string

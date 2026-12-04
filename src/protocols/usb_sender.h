@@ -18,7 +18,7 @@ private:
 
     // Rate limiting for SBUS output
     uint32_t sendRateIntervalMs = 0;  // 0 = disabled (no rate limit)
-    uint32_t lastRateSendMs = 0;
+    uint32_t nextRateSendMs = 0;  // Rate limiter schedule (rateLimitAllow)
     
     // Batch buffer (keep existing)
     static constexpr size_t BATCH_BUFFER_SIZE = 2048;
@@ -71,6 +71,7 @@ private:
     }
 
     void clearAllQueues() {
+        // Caller must hold queueMutex (called from processSendQueue)
         // Clear main queue with proper memory deallocation
         while (!packetQueue.empty()) {
             packetQueue.front().packet.free();
@@ -125,12 +126,8 @@ public:
         if (!usbInterface) return 0;
 
         // Rate limiting check (if enabled via setSendRate)
-        if (sendRateIntervalMs > 0) {
-            uint32_t now = millis();
-            if ((now - lastRateSendMs) < sendRateIntervalMs) {
-                return 0;  // Skip frame (rate limited)
-            }
-            lastRateSendMs = now;
+        if (!rateLimitAllow(nextRateSendMs, sendRateIntervalMs, millis())) {
+            return 0;  // Skip frame (rate limited)
         }
 
         const uint8_t* sendData = data;
@@ -145,6 +142,15 @@ public:
             sendData = (const uint8_t*)buf;
         }
 
+        // Called from the bridge task: never block on USB. A frame that does
+        // not fit whole is skipped (a fresh one follows) - same policy as the
+        // queue path and the USB logger. Writing anyway would wait for a host
+        // that stopped reading (HWCDC up to 100 ms) and could tear the frame.
+        if (usbInterface->availableForWrite() < (int)sendSize) {
+            totalDropped++;
+            return 0;
+        }
+
         size_t sent = usbInterface->write(sendData, sendSize);
         if (sent > 0) {
             g_deviceStats.device2.txBytes.fetch_add(sent, std::memory_order_relaxed);
@@ -155,6 +161,11 @@ public:
 
     void processSendQueue(bool bulkMode = false) override {
         uint32_t now = millis();
+
+        // Queue is shared with the bridge task (enqueue) - hold the lock for
+        // the whole pass (USB writes are non-blocking, space-checked)
+        QueueLock lock(queueMutex, pdMS_TO_TICKS(5));
+        if (!lock.locked()) return;  // Try again next cycle
 
 #if !defined(BOARD_MINIKIT_ESP32)
         // USB block detection - only for USB CDC (S3 boards)
@@ -356,7 +367,9 @@ public:
     }
 
     bool enqueue(const ParsedPacket& packet) override {
-        // When USB is blocked, keep only 1 packet for testing
+        // When USB is blocked, keep only 1 packet for testing.
+        // empty() here is a lock-free heuristic read (memory-safe, may be
+        // stale); the real queue work happens under the lock in the base.
         if (usbBlocked) {
             if (packetQueue.empty()) {
                 // Accept this packet as test packet

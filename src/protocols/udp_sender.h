@@ -23,7 +23,10 @@ private:
     uint8_t targetCount = 0;
 
     // Batch buffer constants
-    static constexpr size_t MTU_SIZE = 1400;
+    // Datagram payload cap for batching: 1200 B is the safe size for UDP under
+    // any tunnel (WireGuard, OpenVPN, IPSec, PPPoE; RFC 8085). Larger datagrams
+    // fragment there, and one lost fragment drops every frame batched into it
+    static constexpr size_t MTU_SIZE = 1200;
     static constexpr size_t MAX_BATCH_PACKETS = 10;
 
     // Atomic packet batch state (for packets with keepWhole=true)
@@ -65,14 +68,36 @@ private:
     static constexpr uint32_t ATOMIC_BATCH_TIMEOUT_MS_BULK = 20;
     static constexpr uint32_t RAW_BATCH_TIMEOUT_MS = 5;
 
-    // Batching thresholds for SBUS (fast path via sendDirect)
+    // Batching thresholds for SBUS (fast path via sendDirect). Batching applies
+    // only at the native SBUS frame rate (send rate unlimited or >= ~70 Hz);
+    // rate-limited frames are already spaced out and go out one per datagram
     static constexpr size_t SBUS_BATCH_FRAMES = 3;
-    static constexpr uint32_t SBUS_BATCH_STALE_MS = 50;  // Discard stale batch
+    static constexpr uint32_t SBUS_BATCH_STALE_MS = 50;  // Gap since the LAST frame
+    bool sbusBatchActive = false;     // Atomic batch currently holds SBUS frames
+    uint32_t sbusLastFrameMs = 0;     // Arrival of the newest frame in the batch
 
     // Rate limiting for SBUS output (configurable via Web UI)
     // Only active for SBUS Output roles (D4_SBUS_UDP_TX, D4_SBUS_MULTICAST)
     uint32_t sendRateIntervalMs = 0;  // 0 = disabled (no rate limit)
-    uint32_t lastSendMs = 0;
+    uint32_t nextRateSendMs = 0;  // Rate limiter schedule (rateLimitAllow)
+
+    // Packets whose datagram was not sent. Written without the queue lock by the
+    // task that sends; folded into totalDropped only under the lock
+    uint32_t pendingSendFailures = 0;
+
+    void foldSendFailures() {
+        totalDropped += pendingSendFailures;
+        pendingSendFailures = 0;
+    }
+
+    // Send one packet as one datagram and count the outcome
+    void sendCounted(const uint8_t* data, size_t size) {
+        if (sendUdpDatagram(data, size)) {
+            totalSent++;
+        } else {
+            pendingSendFailures++;
+        }
+    }
 
     void flushBatch() {
         if (atomicBatchSize > 0) {
@@ -90,13 +115,17 @@ private:
 
             // === DIAGNOSTIC END ===
 
-            sendUdpDatagram(atomicBatchBuffer, atomicBatchSize);
-            totalSent += atomicBatchPackets;  // Count packets sent
+            if (sendUdpDatagram(atomicBatchBuffer, atomicBatchSize)) {
+                totalSent += atomicBatchPackets;  // Count packets sent
+            } else {
+                pendingSendFailures += atomicBatchPackets;
+            }
 
             // Reset batch
             atomicBatchSize = 0;
             atomicBatchPackets = 0;
             atomicBatchStartMs = 0;
+            sbusBatchActive = false;
         }
     }
     
@@ -106,8 +135,8 @@ private:
             log_msg(LOG_DEBUG, "[UDP-DIAG] Flush RAW batch: %zu bytes", rawBatchSize);
             // === DIAGNOSTIC END ===
             
-            sendUdpDatagram(rawBatchBuffer, rawBatchSize);
-            totalSent++;  // RAW: one chunk = one "packet"
+            // RAW: one chunk = one "packet"
+            sendCounted(rawBatchBuffer, rawBatchSize);
             rawBatchSize = 0;
         }
     }
@@ -122,8 +151,7 @@ private:
         if (!enableAtomicBatching) {
             // Legacy mode - one packet per datagram
             flushBatch();
-            sendUdpDatagram(item->packet.data, item->packet.size);
-            totalSent++;
+            sendCounted(item->packet.data, item->packet.size);
             return;
         }
 
@@ -180,14 +208,15 @@ private:
         } else {
             // Single packet too big - send alone
             flushRawBatch();
-            sendUdpDatagram(item->packet.data, item->packet.size);
-            totalSent++;
+            sendCounted(item->packet.data, item->packet.size);
         }
     }
     
     void checkBatchTimeouts(bool bulkMode, uint32_t now) {
-        // Check atomic packet batch timeout
-        if (atomicBatchSize > 0) {
+        // Check atomic packet batch timeout. An SBUS batch is managed by
+        // sendDirect itself: the MAVLink 5 ms timeout would flush it after
+        // every frame and defeat SBUS batching whenever the sender task runs
+        if (atomicBatchSize > 0 && !sbusBatchActive) {
             uint32_t timeout = bulkMode ? ATOMIC_BATCH_TIMEOUT_MS_BULK : ATOMIC_BATCH_TIMEOUT_MS_NORMAL;
             if ((now - atomicBatchStartMs) >= timeout) {
                 flushBatch();
@@ -207,23 +236,31 @@ public:
     size_t sendDirect(const uint8_t* data, size_t size) override {
         if (!udpTransport || !wifiIsReady()) return 0;
 
+        // A sender fed through sendDirect may get no queue processing (SBUS), so
+        // failures from previous frames are folded here too - under the lock,
+        // since a CRSF sender is also processed by the sender task
+        {
+            QueueLock lock(queueMutex, 0);
+            if (lock.locked()) foldSendFailures();
+        }
+
         // Rate limiting (SBUS output roles only, disabled for CRSF)
-        if (sendRateIntervalMs > 0) {
-            uint32_t now = millis();
-            if ((now - lastSendMs) < sendRateIntervalMs) {
-                return 0;
-            }
-            lastSendMs = now;
+        if (!rateLimitAllow(nextRateSendMs, sendRateIntervalMs, millis())) {
+            return 0;
         }
 
         // Generic path: send immediately (CRSF text, future binary streams, etc.)
         if (!(size == SBUS_FRAME_SIZE && data[0] == SBUS_START_BYTE)) {
-            sendUdpDatagram((uint8_t*)data, size);
-            totalSent++;
+            sendCounted(data, size);
             return size;
         }
 
         // --- SBUS-specific path: format conversion + batching ---
+        // The atomicBatch* / sbusBatch* state is used here on the bridge task
+        // WITHOUT a lock. That is safe only because processSendQueue() never
+        // runs for a sender fed this way (ProtocolPipeline::processSenders skips
+        // D4_SBUS_UDP_TX). A role that feeds SBUS frames here AND gets queue
+        // processing needs that skip or a lock around this state
         const uint8_t* sendData = data;
         size_t sendSize = size;
 
@@ -246,14 +283,25 @@ public:
 
         uint32_t now = millis();
 
-        // Check if batch is stale (no new frames for 50ms) - discard it
-        if (atomicBatchSize > 0 && (now - atomicBatchStartMs) >= SBUS_BATCH_STALE_MS) {
-            // Stale batch - discard without sending (SBUS is state-based)
-            log_msg(LOG_WARNING, "[SBUS-UDP] Discarded stale batch: %zu frames, %zu bytes, age %lums",
-                atomicBatchPackets, atomicBatchSize, (now - atomicBatchStartMs));
+        // Rate-limited output (below the native SBUS frame rate): frames are
+        // already spaced by the rate, so batching would only add latency and
+        // let the batch go stale before it fills - send each frame at once
+        if (sendRateIntervalMs > SBUS_UPDATE_RATE_MS) {
+            sendCounted(sendData, sendSize);
+            return size;
+        }
+
+        // Native rate: batch SBUS_BATCH_FRAMES frames per datagram. A batch with
+        // no new frame for SBUS_BATCH_STALE_MS (source gap) is discarded - SBUS
+        // is state-based, old positions are worthless once newer ones exist
+        if (sbusBatchActive && atomicBatchSize > 0 &&
+            (now - sbusLastFrameMs) >= SBUS_BATCH_STALE_MS) {
+            log_msg(LOG_WARNING, "[SBUS-UDP] Discarded stale batch: %zu frames, %zu bytes, gap %lums",
+                atomicBatchPackets, atomicBatchSize, (now - sbusLastFrameMs));
             atomicBatchSize = 0;
             atomicBatchPackets = 0;
             atomicBatchStartMs = 0;
+            sbusBatchActive = false;
         }
 
         // Check if batch buffer overflows
@@ -266,6 +314,8 @@ public:
         memcpy(atomicBatchBuffer + atomicBatchSize, sendData, sendSize);
         atomicBatchSize += sendSize;
         atomicBatchPackets++;
+        sbusBatchActive = true;
+        sbusLastFrameMs = now;
 
         if (atomicBatchStartMs == 0) {
             atomicBatchStartMs = now;
@@ -324,7 +374,7 @@ public:
     }
 
     explicit UdpSender(AsyncUDP* udp) :
-        PacketSender(DEFAULT_MAX_PACKETS, DEFAULT_MAX_BYTES),
+        PacketSender(UDP_MAX_PACKETS, UDP_MAX_BYTES),
         udpTransport(udp),
         rawBatchSize(0),
         lastBatchTime(0),
@@ -359,25 +409,36 @@ public:
     }
     
     void processSendQueue(bool bulkMode = false) override {
-        // Check WiFi readiness for data transmission (works for both Client and AP modes)
-        if (!wifiIsReady()) {
-            // Clear queue silently (not counted as drops)
-            while (!packetQueue.empty()) {
-                currentQueueBytes -= packetQueue.front().packet.size;
-                packetQueue.front().packet.free();
-                packetQueue.pop_front();
+        // Queue is shared with the bridge task (enqueue). The lock is held only
+        // to take packets out: UDP writes (AsyncUDP::writeTo) wait for the tcpip
+        // thread, and holding the lock across them makes enqueue time out and drop
+        {
+            QueueLock lock(queueMutex, pdMS_TO_TICKS(5));
+            if (!lock.locked()) return;  // Try again next cycle
+
+            foldSendFailures();
+
+            // Check WiFi readiness for data transmission (works for both Client and AP modes)
+            if (!wifiIsReady()) {
+                // Clear queue silently (not counted as drops)
+                while (!packetQueue.empty()) {
+                    currentQueueBytes -= packetQueue.front().packet.size;
+                    packetQueue.front().packet.free();
+                    packetQueue.pop_front();
+                }
+
+                // Reset batch buffers for slow path only (MAVLink/Log)
+                // NOTE: Do NOT reset atomicBatchPackets here - it's used by sendDirect() fast path.
+                // This runs on the sender task; it never meets the SBUS fast path
+                // only because processSenders() skips SBUS UDP senders (see sendDirect)
+                atomicBatchSize = 0;
+                rawBatchSize = 0;
+                atomicBatchStartMs = 0;
+
+                return;
             }
-
-            // Reset batch buffers for slow path only (MAVLink/Log)
-            // NOTE: Do NOT reset atomicBatchPackets here - it's used by sendDirect() fast path
-            atomicBatchSize = 0;
-            rawBatchSize = 0;
-            atomicBatchStartMs = 0;
-
-            return;
         }
-        
-        // Existing processing code continues here...
+
         uint32_t now = millis();
 
         // Flush batches on bulk mode transition (functional, not diagnostic)
@@ -386,7 +447,7 @@ public:
             static uint32_t bulkStartMs = 0;
             if (bulkMode) {
                 bulkStartMs = now;
-                log_msg(LOG_DEBUG, "[UDP] Bulk mode ON (queue=%zu)", packetQueue.size());
+                log_msg(LOG_DEBUG, "[UDP] Bulk mode ON");
             } else {
                 log_msg(LOG_DEBUG, "[UDP] Bulk mode OFF after %ums", now - bulkStartMs);
             }
@@ -399,35 +460,40 @@ public:
             lastBulkMode = bulkMode;
         }
 
-        // Process queue
-        while (!packetQueue.empty()) {
-            QueuedPacket* item = &packetQueue.front();
-            
+        // Process queue: take one packet under the lock, send it without the lock.
+        // Packets enqueued meanwhile are picked up in the same pass
+        while (true) {
+            QueuedPacket item;
+            {
+                QueueLock lock(queueMutex, pdMS_TO_TICKS(5));
+                if (!lock.locked() || packetQueue.empty()) break;
+                item = packetQueue.front();
+                packetQueue.pop_front();
+                currentQueueBytes -= item.packet.size;
+            }
+
             // === DIAGNOSTIC START ===
             // Log SBUS frames being sent via UDP
-            if (item->packet.format == DataFormat::FORMAT_SBUS) {
+            if (item.packet.format == DataFormat::FORMAT_SBUS) {
                 static uint32_t sbusUdpCount = 0;
                 if (++sbusUdpCount % 100 == 0) {
                     log_msg(LOG_DEBUG, "UDP: Sent %u SBUS frames", sbusUdpCount);
                 }
             }
             // === DIAGNOSTIC END ===
-            
+
             // Route packet based on protocol type (using keepWhole flag)
-            if (item->packet.hints.keepWhole) {
+            if (item.packet.hints.keepWhole) {
                 // Atomic packet (MAVLink, logs, etc)
-                processAtomicPacket(item, bulkMode, now);
+                processAtomicPacket(&item, bulkMode, now);
             } else {
                 // RAW data packet (can be fragmented)
-                processRawPacket(item, bulkMode, now);
+                processRawPacket(&item, bulkMode, now);
             }
-            
-            // Remove from queue
-            currentQueueBytes -= item->packet.size;
-            item->packet.free();
-            packetQueue.pop_front();
+
+            item.packet.free();
         }
-        
+
         // Check timeouts for batches
         checkBatchTimeouts(bulkMode, now);
     }
@@ -463,8 +529,10 @@ public:
         }
     }
     
-    void sendUdpDatagram(uint8_t* data, size_t size) {
-        if (!udpTransport || size == 0 || targetCount == 0) return;
+    // Returns true when at least one target accepted the datagram
+    bool sendUdpDatagram(const uint8_t* data, size_t size) {
+        if (size == 0) return true;
+        if (!udpTransport || targetCount == 0) return false;
 
         extern Config config;
         uint16_t port = config.device4_config.port;
@@ -491,6 +559,7 @@ public:
             g_deviceStats.device4.txPackets.fetch_add(sentCount, std::memory_order_relaxed);
             g_deviceStats.lastGlobalActivity.store(millis(), std::memory_order_relaxed);
         }
+        return sentCount > 0;
     }
 };
 

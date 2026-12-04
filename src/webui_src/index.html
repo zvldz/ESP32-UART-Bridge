@@ -99,6 +99,9 @@
                 <span class="section-arrow" x-text="$store.ui.terminal ? '▼' : '▶'"></span>
             </h4>
             <div x-show="$store.ui.terminal || $store.app.termFullscreen" x-collapse>
+                <small class="hint" x-show="!$store.app.termEndpointAvailable" style="color: #856404;">
+                    ⚠️ Save the configuration with protocol Terminal to activate the terminal
+                </small>
                 <div :style="'position: relative; background: #1e1e1e; border-radius: 4px; overflow: hidden;' + ($store.app.termFullscreen ? 'height: calc(100vh - 10px); display: flex; flex-direction: column;' : '')">
                     <!-- Terminal toolbar (inside dark area) -->
                     <div style="display: flex; justify-content: flex-end; gap: 3px; padding: 5px 5px 0 5px;">
@@ -261,7 +264,7 @@
                     <span style="user-select: none; font-size: 18px;" x-text="$store.ui.crash ? '▼' : '▶'"></span>
                 </span>
             </h4>
-            <div x-show="$store.ui.crash" x-collapse x-effect="if ($store.ui.crash && !$store.crash.loaded) $store.crash.fetchAll()" style="overflow: hidden; margin-top: 10px;">
+            <div x-show="$store.ui.crash" x-collapse x-effect="if ($store.ui.crash && (!$store.crash.loaded || $store.crash.entriesTotal !== $store.crash.count)) $store.crash.fetchAll()" style="overflow: hidden; margin-top: 10px;">
                 <!-- Crash table (Alpine x-for reactive) -->
                 <div class="log-container" style="height: auto; max-height: 400px;">
                     <table style="width: 100%; font-size: 12px;">
@@ -310,6 +313,7 @@
         <div class="section">
             <h4 class="section-header" @click="$store.ui.toggle('systemStatus')">
                 📊 System Status
+                <span x-show="!$store.status.online" x-cloak style="color: #f44336; font-size: 13px;">⚠️ No connection to device</span>
                 <span class="section-arrow" x-text="$store.ui.systemStatus ? '▼' : '▶'"></span>
             </h4>
             <div x-show="$store.ui.systemStatus" x-collapse>
@@ -320,6 +324,12 @@
                         <tr>
                             <td><strong>Version:</strong></td>
                             <td x-text="$store.app.version ? 'v' + $store.app.version + ' / ' + $store.app.arduinoVersion + ' / ' + $store.app.idfVersion : '-'"></td>
+                        </tr>
+                        <tr x-show="$store.app.oldFlashLayout" x-cloak>
+                            <td><strong>Flash layout:</strong></td>
+                            <td style="color: #e65100;">old (1600 KB firmware slots) - reflash once with the
+                                <a href="https://zvldz.github.io/ESP32-UART-Bridge/" target="_blank" rel="noopener">web flasher</a>
+                                to get the current layout (export the config first)</td>
                         </tr>
                         <tr>
                             <td><strong>Board:</strong></td>
@@ -336,7 +346,7 @@
                         <tr>
                             <td><strong>UART Config:</strong></td>
                             <td>
-                                <span x-text="$store.status.uartConfig"></span><template x-if="$store.app.device1Role === '0'">,
+                                <span x-text="$store.status.uartConfig"></span><template x-if="($store.app._original || $store.app).device1Role === '0'">,
                                 <template x-if="$store.status.flowControl === 'Disabled'"><s>RTS/CTS</s></template>
                                 <template x-if="$store.status.flowControl !== 'Disabled'"><span>RTS/CTS</span></template></template>
                             </td>
@@ -346,7 +356,7 @@
                             <td>
                                 <span x-text="$store.status.wifiModeText"></span>
                                 <!-- Signal bars for connected client mode -->
-                                <template x-if="$store.app.wifiMode === 1 && $store.status.wifiClientConnected">
+                                <template x-if="($store.app._original || $store.app).wifiMode === '1' && $store.status.wifiClientConnected">
                                     <span>
                                         <span class="wifi-signal" :class="$store.status.wifiSignalClass" x-text="$store.status.wifiSignalBars"></span>
                                         <span x-text="$store.status.rssiPercent + '%'"></span>
@@ -526,7 +536,7 @@
                         <template x-if="$store.status.protocolType === 0">
                             <div class="protocol-stats-grid">
                                 <div class="protocol-stats-card">
-                                    <h5>Data Processing</h5>
+                                    <h5>Summary: Data Processing</h5>
                                     <div class="stats-grid-2col">
                                         <div>Chunks Created:</div><div><strong x-text="$store.status.protocolStats.parser?.chunksCreated || 0"></strong></div>
                                         <div>Bytes Processed:</div><div><strong x-text="$store.status.formatBytes($store.status.protocolStats.parser?.bytesProcessed || 0)"></strong></div>
@@ -541,7 +551,7 @@
                         <template x-if="$store.status.protocolType === 1">
                             <div class="protocol-stats-grid">
                                 <div class="protocol-stats-card">
-                                    <h5>Packet Statistics</h5>
+                                    <h5>Summary: Packet Statistics</h5>
                                     <div class="stats-grid-2col">
                                         <div>Parsed:</div><div><strong x-text="$store.status.protocolStats.parser?.packetsParsed || 0"></strong></div>
                                         <div>Sent:</div><div><strong x-text="$store.status.protocolStats.parser?.packetsSent || 0"></strong></div>
@@ -550,7 +560,7 @@
                                     </div>
                                 </div>
                                 <div class="protocol-stats-card">
-                                    <h5>Packet Analysis</h5>
+                                    <h5>Summary: Packet Analysis</h5>
                                     <div class="stats-grid-2col">
                                         <div>Average Size:</div><div><strong x-text="($store.status.protocolStats.parser?.avgPacketSize || 0) + ' bytes'"></strong></div>
                                         <div>Size Range:</div><div><strong x-text="($store.status.protocolStats.parser?.minPacketSize || 0) + '-' + ($store.status.protocolStats.parser?.maxPacketSize || 0) + 'B'"></strong></div>
@@ -670,7 +680,7 @@
                                         class="w-full">
                                     <template x-for="opt in $store.app.device2Options" :key="opt.value">
                                         <option :value="opt.value" :disabled="opt.disabled"
-                                                x-text="opt.label + (opt.disabled && !$store.app.uart2Available ? ' (not available)' : '')"></option>
+                                                x-text="opt.label + (opt.uart2 && !$store.app.uart2Available ? ' (not available)' : '')"></option>
                                     </template>
                                 </select>
                             </td>
@@ -725,7 +735,7 @@
                             <td>
                                 <select name="device4_role" id="device4_role"
                                         x-model="$store.app.device4Role"
-                                        @change="$store.app._checkAutoSbusIn()"
+                                        @change="$store.app.onDevice4RoleChange($event.target.value, $store.app._d4RolePrev)"
                                         class="w-full">
                                     <template x-for="opt in $store.app.device4Options" :key="opt.value">
                                         <option :value="opt.value" :disabled="opt.disabled" x-text="opt.label"></option>
@@ -812,7 +822,8 @@
                         <div style="display: flex; align-items: center; gap: 15px; flex-wrap: wrap; margin-bottom: 15px;">
                             <div style="display: flex; align-items: center; gap: 8px;">
                                 <label for="wifi_mode" style="margin: 0; white-space: nowrap;">WiFi Mode:</label>
-                                <select name="wifi_mode" id="wifi_mode" x-model="$store.app.wifiMode" style="width: 200px;">
+                                <select name="wifi_mode" id="wifi_mode" x-model="$store.app.wifiMode" style="width: 200px;"
+                                        @change="$store.app.onWifiModeChange()">
                                     <option value="0">Access Point</option>
                                     <option value="1">Client (Connect to Network)</option>
                                 </select>
@@ -820,7 +831,7 @@
                             <div style="display: flex; align-items: center; gap: 8px;">
                                 <label for="wifi_ap_mode" style="margin: 0; white-space: nowrap;">At Boot:</label>
                                 <select name="wifi_ap_mode" id="wifi_ap_mode" x-model="$store.app.wifiApMode"
-                                        title="Disabled: WiFi only via button. Temporary: WiFi on for 5 min then off. Always On: WiFi always active.">
+                                        title="Disabled: WiFi only via button. Temporary: WiFi on at boot, off after 5 min without clients (AP) or web access (Client). Always On: WiFi always active.">
                                     <option value="0">Disabled</option>
                                     <option value="1">Temporary (5 min)</option>
                                     <option value="2">Always On</option>
@@ -838,7 +849,7 @@
                             <label for="password">AP Password:</label>
                             <div class="section-content" x-data="{ show: false }">
                                 <input :type="show ? 'text' : 'password'" name="password" id="password" maxlength="64" class="section-content-padded"
-                                       x-model="$store.app.password">
+                                       x-model="$store.app.password" placeholder="Empty = keep current password">
                                 <span @click="show = !show" class="section-close-btn">
                                     <svg x-show="!show" width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="#666" stroke-width="1.5"><path d="M1 10s3-6 9-6 9 6 9 6-3 6-9 6-9-6-9-6z"></path><circle cx="10" cy="10" r="3"></circle></svg>
                                     <svg x-show="show" x-cloak width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="#666" stroke-width="1.5"><path d="M13.875 13.875A8.5 8.5 0 016.125 6.125m-3.27.73A9.98 9.98 0 001 10s3 6 9 6a9.98 9.98 0 003.145-.855M8.29 4.21A4.95 4.95 0 0110 4c6 0 9 6 9 6a17.46 17.46 0 01-2.145 2.855M1 1l18 18"></path></svg>
@@ -862,6 +873,11 @@
                                         <svg x-show="show" x-cloak width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="#666" stroke-width="1.5"><path d="M13.875 13.875A8.5 8.5 0 016.125 6.125m-3.27.73A9.98 9.98 0 001 10s3 6 9 6a9.98 9.98 0 003.145-.855M8.29 4.21A4.95 4.95 0 0110 4c6 0 9 6 9 6a17.46 17.46 0 01-2.145 2.855M1 1l18 18"></path></svg>
                                     </span>
                                 </div>
+                                <label class="checkbox-label" title="The network does not broadcast its name: connect without waiting for it to appear in a scan">
+                                    <input type="checkbox" name="wifi_network_hidden_0" id="wifi_network_hidden_0"
+                                           x-model="$store.app.wifiNetwork0Hidden">
+                                    <span>Hidden network</span>
+                                </label>
                             </div>
 
                             <!-- Additional Networks (collapsible) -->
@@ -888,6 +904,11 @@
                                                 <svg x-show="show" x-cloak width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="#666" stroke-width="1.5"><path d="M13.875 13.875A8.5 8.5 0 016.125 6.125m-3.27.73A9.98 9.98 0 001 10s3 6 9 6a9.98 9.98 0 003.145-.855M8.29 4.21A4.95 4.95 0 0110 4c6 0 9 6 9 6a17.46 17.46 0 01-2.145 2.855M1 1l18 18"></path></svg>
                                             </span>
                                         </div>
+                                        <label class="checkbox-label" title="The network does not broadcast its name: connect without waiting for it to appear in a scan">
+                                            <input type="checkbox" name="wifi_network_hidden_1" id="wifi_network_hidden_1"
+                                                   x-model="$store.app.wifiNetwork1Hidden">
+                                            <span>Hidden network</span>
+                                        </label>
                                     </div>
 
                                     <!-- Network 3 -->
@@ -903,6 +924,11 @@
                                                 <svg x-show="show" x-cloak width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="#666" stroke-width="1.5"><path d="M13.875 13.875A8.5 8.5 0 016.125 6.125m-3.27.73A9.98 9.98 0 001 10s3 6 9 6a9.98 9.98 0 003.145-.855M8.29 4.21A4.95 4.95 0 0110 4c6 0 9 6 9 6a17.46 17.46 0 01-2.145 2.855M1 1l18 18"></path></svg>
                                             </span>
                                         </div>
+                                        <label class="checkbox-label" title="The network does not broadcast its name: connect without waiting for it to appear in a scan">
+                                            <input type="checkbox" name="wifi_network_hidden_2" id="wifi_network_hidden_2"
+                                                   x-model="$store.app.wifiNetwork2Hidden">
+                                            <span>Hidden network</span>
+                                        </label>
                                     </div>
 
                                     <!-- Network 4 -->
@@ -918,6 +944,11 @@
                                                 <svg x-show="show" x-cloak width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="#666" stroke-width="1.5"><path d="M13.875 13.875A8.5 8.5 0 016.125 6.125m-3.27.73A9.98 9.98 0 001 10s3 6 9 6a9.98 9.98 0 003.145-.855M8.29 4.21A4.95 4.95 0 0110 4c6 0 9 6 9 6a17.46 17.46 0 01-2.145 2.855M1 1l18 18"></path></svg>
                                             </span>
                                         </div>
+                                        <label class="checkbox-label" title="The network does not broadcast its name: connect without waiting for it to appear in a scan">
+                                            <input type="checkbox" name="wifi_network_hidden_3" id="wifi_network_hidden_3"
+                                                   x-model="$store.app.wifiNetwork3Hidden">
+                                            <span>Hidden network</span>
+                                        </label>
                                     </div>
 
                                     <!-- Network 5 -->
@@ -933,6 +964,11 @@
                                                 <svg x-show="show" x-cloak width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="#666" stroke-width="1.5"><path d="M13.875 13.875A8.5 8.5 0 016.125 6.125m-3.27.73A9.98 9.98 0 001 10s3 6 9 6a9.98 9.98 0 003.145-.855M8.29 4.21A4.95 4.95 0 0110 4c6 0 9 6 9 6a17.46 17.46 0 01-2.145 2.855M1 1l18 18"></path></svg>
                                             </span>
                                         </div>
+                                        <label class="checkbox-label" title="The network does not broadcast its name: connect without waiting for it to appear in a scan">
+                                            <input type="checkbox" name="wifi_network_hidden_4" id="wifi_network_hidden_4"
+                                                   x-model="$store.app.wifiNetwork4Hidden">
+                                            <span>Hidden network</span>
+                                        </label>
                                     </div>
                                 </div>
                             </div>
@@ -981,10 +1017,9 @@
                             <label for="mdns_hostname">Device Name:</label>
                             <input type="text" name="mdns_hostname" id="mdns_hostname" maxlength="32"
                                    x-model="$store.app.mdnsHostname"
-                                   pattern="[a-z0-9][a-z0-9\-]*[a-z0-9]|[a-z0-9]"
-                                   style="text-transform: lowercase;"
-                                   placeholder="esp-bridge-xxxx">
-                            <small class="hint">ℹ️ Access via <strong><span x-text="$store.app.mdnsHostname || 'hostname'"></span>.local</strong> (a-z, 0-9, - only)</small>
+                                   pattern="[a-zA-Z0-9][a-zA-Z0-9\-]*[a-zA-Z0-9]|[a-zA-Z0-9]"
+                                   placeholder="ESP-Bridge-xxxx">
+                            <small class="hint">ℹ️ Access via <strong><span x-text="$store.app.mdnsHostname || 'hostname'"></span>.local</strong> (letters, digits, - only)</small>
                             <small class="hint" style="margin-top: 0;">📡 Also used as AP SSID<span x-show="$store.app.btSupported || $store.app.bleSupported"> and <span x-text="$store.app.bleSupported ? 'BLE' : 'Bluetooth'"></span> device name</span></small>
                             <small class="hint" style="margin-top: 0;">⚠️ Windows: mDNS may not work on Public networks</small>
                         </div>
@@ -1022,9 +1057,9 @@
                                 <div style="display: flex; flex-direction: column; gap: 2px; align-self: flex-end; align-items: flex-start; margin-bottom: 5px;">
                                     <label class="checkbox-label" title="Disable only if your GCS doesn't support batched packets">
                                         <input type="checkbox" name="udp_batching" id="udp_batching"
-                                               :checked="$store.app.device4Role === '3' ? true : $store.app.device4Role === '5' ? false : $store.app.udpBatching"
+                                               :checked="$store.app.device4Role.startsWith('3') ? true : $store.app.device4Role === '5' ? false : $store.app.udpBatching"
                                                @change="$store.app.udpBatching = $event.target.checked"
-                                               :disabled="$store.app.device4Role === '3' || $store.app.device4Role === '5'">
+                                               :disabled="$store.app.device4Role.startsWith('3') || $store.app.device4Role === '5'">
                                         <span>Batching</span>
                                     </label>
                                     <label id="device4_auto_broadcast_group" class="checkbox-label"
@@ -1036,7 +1071,7 @@
                                     </label>
                                 </div>
                             </div>
-                            <small class="hint">ℹ️ Multiple IPs: comma-separated (max 4). Use .255 suffix for subnet broadcast.</small>
+                            <small class="hint">ℹ️ Multiple IPs: comma-separated (max 4). Subnet broadcast: .255 on a typical /24 network (iPhone hotspot: 172.20.10.15).</small>
                             <div id="device4_udp_timeout_group"
                                  x-show="$store.app.showSbusTimingKeeper"
                                  style="margin-top: 10px;">
@@ -1164,7 +1199,8 @@
                                 <select name="usbmode" id="usbmode" style="width: 200px;"
                                         x-model="$store.app.usbMode">
                                     <option value="device">Device</option>
-                                    <option value="host">Host</option>
+                                    <option value="host" :disabled="!$store.app.usbHostSupported"
+                                            x-text="$store.app.usbHostSupported ? 'Host' : 'Host (Not supported on this board)'">Host</option>
                                 </select>
                                 <small class="hint">ℹ️ Used for Device 2 in USB role</small>
                             </div>
@@ -1218,7 +1254,7 @@
                      x-data="{ saving: false, error: null, noChanges: false, reconnecting: false }">
                     <button id="saveButton" type="button" class="btn-large"
                             x-show="!reconnecting"
-                            :disabled="saving"
+                            :disabled="saving || $store.backup.configReplaced"
                             :style="{ backgroundColor: error ? '#f44336' : noChanges ? '#ff9800' : '' }"
                             @click="
                                 const validationError = $store.app.validate();
@@ -1236,12 +1272,25 @@
                                 error = null;
                                 noChanges = false;
                                 $store.app.save()
-                                    .then(() => {
+                                    .then((result) => {
                                         saving = false;
+                                        if (result && result.unchanged) {
+                                            // Device kept its config and does not reboot
+                                            noChanges = true;
+                                            setTimeout(() => noChanges = false, 3000);
+                                            return;
+                                        }
                                         reconnecting = true;
+                                        const noWifi = $store.app.noWifiAfterRebootMessage(false);
+                                        if (noWifi) {
+                                            // Device restarts without WiFi: no reconnect attempts
+                                            $refs.saveStatus.textContent = 'Saved. ' + noWifi;
+                                            $refs.saveStatus.style.color = '#ff9800';
+                                            return;
+                                        }
                                         if (window.location.hostname.endsWith('.local')) {
                                             // Browsing via mDNS - reconnect to (possibly new) hostname
-                                            const mdns = $store.app.mdnsHostname;
+                                            const mdns = $store.app.mdnsHostname.trim();  // Server trims too
                                             const target = mdns ? `http://${mdns}.local/` : null;
                                             Utils.startReconnect({ targetUrl: target, statusText: $refs.saveStatus });
                                         } else {
@@ -1289,7 +1338,7 @@
                         <button type="button" class="btn-red btn-small"
                                 :disabled="$store.backup.resetInProgress"
                                 @click="$store.backup.factoryReset()"
-                                x-text="$store.backup.resetInProgress ? 'Resetting...' : 'Factory Reset'">Factory Reset</button>
+                                x-text="$store.backup.resetInProgress ? ($store.backup.configReplaced ? 'Reset done - reload page' : 'Resetting...') : 'Factory Reset'">Factory Reset</button>
                         <br><small class="text-small-muted">Reset all settings to defaults</small>
                     </div>
                 </div>

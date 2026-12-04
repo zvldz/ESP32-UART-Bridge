@@ -16,9 +16,6 @@ extern Scheduler taskScheduler;
 // LED monitor task - can be controlled from other modules
 extern Task tLedMonitor;
 
-// SBUS Router tick task
-extern Task tSbusRouterTick;
-
 // Initialize the task scheduler
 void initializeScheduler();
 
@@ -30,9 +27,11 @@ void disableNetworkTasks();           // Disable network-only tasks before WiFi 
 // WiFi timeout control
 void startWiFiTimeout();
 void cancelWiFiTimeout();
-void resetWiFiTimeout();  // Reset timeout on web activity (Client mode)
+void resetWiFiTimeout();  // Restart the timeout of a temporary network (Client-mode activity)
 
 // Scheduled reboot
 void scheduleReboot(unsigned long delayMs = 3000);
+// Deferred like scheduleReboot so a web handler can return and its response go out
+void scheduleTestCrash(unsigned long delayMs);
 
 #endif // SCHEDULER_TASKS_H

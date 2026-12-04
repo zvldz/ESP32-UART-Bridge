@@ -102,7 +102,7 @@ static inline void processDevice3UART(BridgeContext* ctx) {
             size_t free = ctx->buffers.uart3InputBuffer->freeSpace();
             if (free < actual) {
                 // Drop oldest data to make room
-                ctx->buffers.uart3InputBuffer->consume(actual - free);
+                ctx->buffers.uart3InputBuffer->evictOldest(actual - free);
             }
 
             ctx->buffers.uart3InputBuffer->write(buffer, actual);
@@ -150,7 +150,7 @@ static inline void processDevice2USB(BridgeContext* ctx) {
             size_t free = ctx->buffers.usbInputBuffer->freeSpace();
             if (free < (size_t)actual) {
                 // Drop oldest data to make room
-                ctx->buffers.usbInputBuffer->consume(actual - free);
+                ctx->buffers.usbInputBuffer->evictOldest(actual - free);
             }
             
             ctx->buffers.usbInputBuffer->write(buffer, actual);
@@ -204,7 +204,7 @@ static inline void processDevice2UART(BridgeContext* ctx) {
             size_t free = ctx->buffers.uart2InputBuffer->freeSpace();
             if (free < actualRead) {
                 // Drop oldest data to make room
-                ctx->buffers.uart2InputBuffer->consume(actualRead - free);
+                ctx->buffers.uart2InputBuffer->evictOldest(actualRead - free);
             }
             
             ctx->buffers.uart2InputBuffer->write(buffer, actualRead);
@@ -234,7 +234,7 @@ static inline void processDevice4UDP(BridgeContext* ctx) {
         size_t free = ctx->buffers.udpInputBuffer->freeSpace();
         if (free < toWrite) {
             // Drop oldest data to make room
-            ctx->buffers.udpInputBuffer->consume(toWrite - free);
+            ctx->buffers.udpInputBuffer->evictOldest(toWrite - free);
         }
 
         ctx->buffers.udpInputBuffer->write(segments.first.data, toWrite);
@@ -251,7 +251,7 @@ static inline void processDevice4UDP(BridgeContext* ctx) {
         size_t free = ctx->buffers.udpInputBuffer->freeSpace();
         if (free < toWrite) {
             // Drop oldest data to make room
-            ctx->buffers.udpInputBuffer->consume(toWrite - free);
+            ctx->buffers.udpInputBuffer->evictOldest(toWrite - free);
         }
 
         ctx->buffers.udpInputBuffer->write(segments.second.data, toWrite);

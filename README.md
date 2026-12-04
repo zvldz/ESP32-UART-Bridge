@@ -1,6 +1,6 @@
 # ESP32 UART Bridge
 
-[![PlatformIO](https://img.shields.io/badge/PlatformIO-5.0%2B-blue)](https://platformio.org/)
+[![PlatformIO](https://img.shields.io/badge/PlatformIO-6.2%2B-blue)](https://platformio.org/)
 [![ESP32](https://img.shields.io/badge/ESP32-S3-green)](https://www.espressif.com/en/products/socs/esp32-s3)
 [![Board](https://img.shields.io/badge/Board-Waveshare_S3_Zero-blue)](https://www.waveshare.com/wiki/ESP32-S3-Zero)
 [![Version](https://img.shields.io/badge/Version-2.20.2-brightgreen)]()
@@ -17,6 +17,18 @@ Universal UART to USB bridge with web configuration interface for any serial com
 <a href="https://zvldz.github.io/ESP32-UART-Bridge/" target="_blank"><img src="https://img.shields.io/badge/Web_Flasher-Flash_from_Browser-blue?style=for-the-badge" alt="Web Flasher" height="36"></a>
 
 Flash firmware directly from your browser — no tools required (Chrome/Edge only).
+
+### ⚠️ Upgrading to v2.30 from an older version: flash once with the web flasher
+
+v2.30 changes the flash layout of all 4 MB boards (ESP32-S3-Zero, Super Mini, XIAO ESP32-S3, MiniKit): the firmware slots grow from 1600 KB to 1920 KB and the file system (configuration and crash log) moves and shrinks to 128 KB. The ESP32-S3-Zero N8R8 (8 MB) is not affected.
+
+An OTA update (Firmware Update in the web interface) replaces only the firmware, never the partition table. It may still install v2.30, but the device keeps the old 1600 KB slots, and a later, larger version will be refused with "Not Enough Space". The web interface shows "Flash layout: old" under Device Info on such a device. To get the new layout:
+
+1. In the web interface, open **Configuration Backup** and click **Export Config** (the file system starts empty after the upgrade)
+2. Flash v2.30 with the [web flasher](https://zvldz.github.io/ESP32-UART-Bridge/) over USB
+3. Open the web interface again and restore the settings with **Import Config**
+
+This is needed only once; later versions update over the air as before.
 
 ## Features
 
@@ -186,16 +198,20 @@ The device supports two WiFi connection modes with configurable "At Boot" behavi
 - **Configuration**: Set networks via web interface (primary + 4 additional in collapsible section)
 - **Intelligent Connection Logic**:
   - Scans for configured networks every 15 seconds when not found
-  - Up to 5 password retries, then tries next SSID (if configured)
+  - Up to 5 attempts per network, then the next visible SSID; when all have used their attempts, a new round starts from the highest priority
   - Distinguishes between authentication failures and network unavailability
   - Unlimited reconnection attempts after successful initial connection
   - Automatic recovery from temporary network outages
+- **Hidden Networks**: Tick "Hidden network" for an SSID that is not broadcast
+  - A hidden network never appears in a scan: the device tries it directly in its priority turn
+  - If it is out of range, its attempts fail quickly and the next network gets its turn
+  - Untick it for normal networks: they are tried only when the scan sees them
 
 ### WiFi "At Boot" Options
 
 **Disabled**
 - WiFi does not start automatically at boot
-- Activate via triple-click BOOT button when needed
+- Activate via triple-click BOOT button when needed (MiniKit: triple RESET)
 - Returns to standalone mode after timeout or manual disable
 
 **Temporary (Default)**
@@ -212,6 +228,9 @@ The device supports two WiFi connection modes with configurable "At Boot" behavi
 - **From Standalone**: Activates saved WiFi mode (AP or Client)
 - **From WiFi Client**: Forces temporary AP mode for reconfiguration
 - Useful when can't access current network or need to change settings
+- WiFi activated this way (or by MiniKit triple RESET) is always temporary: it auto-disables after
+  20 minutes without activity (AP: no clients connected, Client: no web access); 5 minutes when
+  "At Boot" is Temporary
 
 ### Mode Switching
 - **Standalone → Network**: Triple-click BOOT button (uses saved WiFi mode)
@@ -233,9 +252,10 @@ The device implements intelligent connection management with different behaviors
 1. **Network Scanning**: Scans for configured SSID every 15 seconds
    - **LED**: Orange slow blink (2 second intervals)
    - Continues until network is found or mode is changed
-2. **Connection Attempts**: When network found, up to 5 password retries
+2. **Connection Attempts**: When network found, up to 5 attempts
    - **LED**: Orange slow blink continues during attempts
-   - On failure, tries next configured SSID (if available)
+   - On failure, tries the next visible configured SSID (if available)
+   - When every visible network has used its attempts, a new round starts from the highest priority
 3. **Success**: Connection established and IP address obtained
    - **LED**: Green solid (connected)
    - Device ready for remote access
@@ -243,6 +263,7 @@ The device implements intelligent connection management with different behaviors
    - **LED**: Red fast blink (500ms intervals)
    - **Recovery**: Requires device restart or mode change
    - Only occurs after trying all SSIDs (5 retries each)
+   - A network that has connected once since boot is never marked as wrong password
 
 #### Network Loss Recovery
 1. **Connection Monitoring**: Detects when established connection is lost
@@ -397,11 +418,12 @@ Device name matches mDNS hostname. Modes:
 - **Disabled**: Bluetooth off
 - **Bridge**: MAVLink/Raw telemetry to Android apps (QGC, Tower, Mission Planner)
 - **SBUS Text Output**: Text format `RC 1500,...\r\n` for Mission Planner RC Override plugin or [RC-Connector](https://github.com/zvldz/RC-Connector)
+- **CRSF Text Output**: CRSF channels + telemetry as text (requires Device 1 CRSF Input)
 
 ### Network Configuration for Device 4
 When Device 4 is enabled, additional settings appear:
 - **Target IP**: Destination for UDP packets (supports up to 4 comma-separated IPs)
-  - Use x.x.x.255 for broadcast (reaches all devices on network)
+  - Use the subnet broadcast address to reach all devices on the network (x.x.x.255 on a typical /24 network; iPhone hotspot: 172.20.10.15)
   - Use specific IP for unicast (single destination)
   - Multiple targets: `192.168.1.10,192.168.1.20` sends to both
 - **Port**: UDP port number (1-65535)
@@ -419,8 +441,8 @@ SBUS is a digital RC protocol used by FrSky, Futaba, and compatible receivers. S
 ### SBUS Features
 - **Multi-source Failover**: Automatic switching between up to 4 SBUS sources (Device1, Device2, Device3, UDP)
 - **Priority System**: Device1 > Device2 > Device3 > UDP (configurable to Auto or Manual mode)
-- **WiFi Transport**: Send/receive SBUS over UDP with 3-frame batching (~85% packet reduction)
-- **Timing Keeper**: Repeats last frame every 20ms when WiFi source lags (configurable)
+- **WiFi Transport**: Send/receive SBUS over UDP. At the native 70 Hz send rate frames are batched 3 per datagram (~67% fewer packets); at lower send rates (10-50 Hz) each frame is sent immediately, one per datagram
+- **Timing Keeper**: Repeats last frame every 20ms when WiFi source lags (configurable); after 100 ms without a new frame the repeated frames carry the SBUS failsafe and frame-lost flags
 - **Web Monitoring**: Real-time source quality, failsafe state, and switching statistics
 
 ### Common Configurations
@@ -433,28 +455,27 @@ SBUS is a digital RC protocol used by FrSky, Futaba, and compatible receivers. S
 **WiFi Link** (Wireless SBUS between ESP32 units):
 - ESP1: Device 1 SBUS Input, Device 4 SBUS UDP TX
 - ESP2: Device 4 SBUS UDP RX, Device 2/3 SBUS Output
-- SBUS transmitted wirelessly with automatic batching
+- SBUS transmitted wirelessly (3-frame batching at 70 Hz, one frame per datagram at lower send rates)
 
 **Multi-source Failover** (Redundant SBUS inputs):
 - Device 1: SBUS Input (primary source)
 - Device 2: SBUS Input (secondary source)
 - Device 3: SBUS Input (tertiary source)
 - Device 4: SBUS UDP RX (WiFi backup)
-- Automatic failover based on signal quality and priority
+- Automatic failover based on signal quality and priority; a source that keeps streaming with the SBUS failsafe flag (receiver alive, radio link lost) yields to a healthy backup
 
 ### CRSF/ELRS Features
 - **Device 1 CRSF Input**: 420000 baud, 8N1, single RX wire from ELRS receiver
 - **RC Channels + Telemetry**: Parses RC (16ch), Link Quality, Battery, GPS, Attitude, Flight Mode, Altitude
 - **Text Output**: Human-readable CRSF data via USB, UART3, UDP, or BLE
-- **Binary Bridge**: Raw CRSF frame forwarding via USB or UART3 (for external FC tools)
-- **Bidirectional**: Reverse channel from USB/UART3 back to ELRS RX (telemetry injection)
+- **Binary Bridge**: Raw CRSF frame forwarding via USB or UART3 (for external FC tools, one-directional)
 - **Web Monitoring**: Real-time CRSF statistics (valid/invalid frames, CRC errors, last activity)
 
 ### Common CRSF Configurations
 
 **ELRS Telemetry to GCS** (ELRS RX → ESP32 → GCS):
 - Device 1: CRSF Input (from ELRS receiver)
-- Device 4: CRSF Text Output (UDP) and/or Device 5: CRSF Text Output (BLE)
+- Device 4: CRSF Text Output (UDP) and/or Device 5: CRSF Text Output (Bluetooth)
 - RC Override plugin or [RC-Connector](https://github.com/zvldz/RC-Connector) reads channel + telemetry data
 
 **ELRS via USB** (ELRS RX → ESP32 → PC):
@@ -462,10 +483,10 @@ SBUS is a digital RC protocol used by FrSky, Futaba, and compatible receivers. S
 - Device 2: USB CRSF Text Output (human-readable) or USB CRSF Bridge (binary)
 - [RC-Connector](https://github.com/zvldz/RC-Connector) reads channel + telemetry data via USB
 
-**ELRS Bidirectional Bridge** (FC ↔ ESP32 ↔ ELRS RX):
-- Device 1: CRSF Input (bidirectional with RX)
-- Device 3: CRSF Bridge (bidirectional UART3 to FC)
-- Full CRSF passthrough between FC and ELRS receiver
+**ELRS to FC Bridge** (ELRS RX → ESP32 → FC):
+- Device 1: CRSF Input (from ELRS receiver)
+- Device 3: CRSF Bridge (binary frames to FC via UART3)
+- One-directional forwarding; a reverse telemetry channel back to the ELRS receiver is planned (see TODO)
 
 ## LED Indicators
 
@@ -537,8 +558,9 @@ SBUS is a digital RC protocol used by FrSky, Futaba, and compatible receivers. S
 ## Building from Source
 
 ### Requirements
-- VSCode with PlatformIO extension
+- VSCode with the PlatformIO or pioarduino IDE extension; PlatformIO Core 6.2.0 or newer (the platform, pioarduino 61.04.00 = Arduino core 4.0 / ESP-IDF 6.1, refuses older Core)
 - ESP32 platform support (automatically installed)
+- Windows command line: run `pio` from cmd or PowerShell; the ESP-IDF tools installer refuses MSYS/Git Bash
 
 ### Build Instructions
 1. Clone repository
@@ -571,18 +593,20 @@ Each board has multiple build variants:
 ## Application Compatibility Notes
 
 ### USB Reset Behavior
-The ESP32-S3's native USB implementation outputs bootloader messages when DTR/RTS lines are toggled. This can cause issues with some applications that interpret these messages as data.
+The ESP32-S3's native USB port resets the chip when the DTR/RTS lines are toggled — this is how flashing tools enter the bootloader without buttons. It is built into the chip's USB hardware and cannot be turned off in firmware. A terminal program that changes DTR/RTS while opening or **closing** the port can therefore restart the bridge, or put it into the ROM bootloader. MiniKit behaves the same through the auto-reset circuit of its USB-serial chip.
 
 **Common symptoms:**
 - Connection resets repeatedly
 - Application fails to establish stable connection
-- Unexpected data appears in terminal
+- Unexpected data (bootloader messages) appears in terminal
+- **The bridge stops completely after the port is closed**: no WiFi, no web interface, no data, while the COM port is still there. The chip is waiting in the bootloader; press RESET (or power-cycle) to start the firmware again, and stop the application from driving DTR/RTS
 
 **Known affected applications and solutions:**
 - **Mission Planner**: Enable "Disable RTS resets on ESP32 SerialUSB" in connection settings
 - **QGroundControl**: Usually works without modification
 - **Arduino IDE**: May require manual reset timing during upload
 - **PuTTY/Terminal programs**: Disable "DTR/RTS flow control" in serial settings
+- **RealTerm**: on the Pins tab clear DTR and RTS before closing the port
 - **ModbusPoll and similar**: Turn off hardware handshaking
 
 **General fix:** Look for options to disable DTR/RTS control, hardware flow control, or "serial handshaking" in your application's connection settings.
@@ -591,7 +615,7 @@ The ESP32-S3's native USB implementation outputs bootloader messages when DTR/RT
 - **SBUS devices**: Enable Protocol Optimization → SBUS for native frame parsing
   - 100000 baud, 8E2, inverted signal (handled by ESP32 UART)
   - Multi-source failover with automatic quality-based switching
-  - WiFi transport with 3-frame UDP batching for efficiency
+  - WiFi transport with 3-frame UDP batching at the native 70 Hz rate
 - **MAVLink devices**: Enable Protocol Optimization → MAVLink for zero-latency packet forwarding
   - Supports v1/v2 protocols at any baud rate with perfect packet boundaries
   - Memory pool optimization prevents heap fragmentation during intensive communication
@@ -670,11 +694,13 @@ The bridge provides real-time protocol statistics through the web interface:
 - **Output Device Monitoring**: Real-time statistics for all active senders (USB, UART, UDP) with queue depths and drop analysis
 - **Performance Metrics**: Buffer usage, transmission rates, and last activity timing
 
+The RAW and MAVLink cards titled "Summary" combine the counters of all active inputs, so they do not describe a single input.
+
 Access protocol statistics via the web interface Status tab to monitor data flow and diagnose communication issues.
 
 ### Crash Diagnostics
 The device automatically logs system crashes including:
-- Reset reason (panic, watchdog, etc.)
+- Reset reason (panic, watchdog, supply brownout)
 - Uptime before crash
 - Free heap memory
 - Minimum heap during session

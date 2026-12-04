@@ -7,6 +7,7 @@
 #include "diagnostics.h"
 #include "scheduler_tasks.h"
 #include "../web/web_interface.h"
+#include "wifi_network_select.h"
 
 // ESP-IDF headers
 #include "esp_wifi.h"
@@ -37,19 +38,22 @@ static unsigned long lastScanTime = 0;
 static unsigned long lastConnectAttempt = 0;
 static bool scanInProgress = false;
 static bool connectInProgress = false;
-static bool wasConnectedBefore = false;
 static bool targetNetworkFound = false;
 static int scanFailureCount = 0;
 
 // Multi-network support
 static int currentNetworkIndex = -1;                      // Which network we're trying (-1 = none)
 static bool networkAuthFailed[MAX_WIFI_NETWORKS] = {};    // Auth failed flags (session only)
-static int perNetworkRetryCount[MAX_WIFI_NETWORKS] = {};  // Retry count per network
+static int perNetworkRetryCount[MAX_WIFI_NETWORKS] = {};  // Consecutive failed attempts per network
+static bool networkProven[MAX_WIFI_NETWORKS] = {};        // Connected at least once (session only)
 
 // Internal state for client mode
 static String targetSSID;
 static String targetPassword;
-static bool mdnsInitNeeded = false;
+// mDNS is started and freed only on the loop task (wifiProcess); the WiFi
+// event handler (sys_evt) just requests it
+static volatile bool mdnsInitNeeded = false;
+static volatile bool mdnsFreeNeeded = false;
 static String clientIP;
 
 // Deferred WiFi reconnect (avoid blocking event handler)
@@ -67,6 +71,7 @@ void wifiResetAuthFlags() {
     for (int i = 0; i < MAX_WIFI_NETWORKS; i++) {
         networkAuthFailed[i] = false;
         perNetworkRetryCount[i] = 0;
+        networkProven[i] = false;
     }
     currentNetworkIndex = -1;
 }
@@ -123,6 +128,11 @@ static void setWifiCredentials(wifi_config_t* config, bool isAP, const String& s
     char* passPtr = isAP ? reinterpret_cast<char*>(config->ap.password) : reinterpret_cast<char*>(config->sta.password);
     strncpy(ssidPtr, ssid.c_str(), WIFI_SSID_MAX_LEN);
     strncpy(passPtr, password.c_str(), WIFI_PASSWORD_MAX_LEN);
+    if (isAP) {
+        // A 32-character SSID fills the field without a terminator: give the
+        // length explicitly instead of letting the driver strlen() it
+        config->ap.ssid_len = (uint8_t)min((size_t)ssid.length(), (size_t)WIFI_SSID_MAX_LEN);
+    }
 }
 
 // Generate unique device hostname (lowercase, DNS-compatible)
@@ -260,8 +270,12 @@ static void wifi_event_handler(void* arg, esp_event_base_t event_base,
                                     currentNetworkIndex + 1, targetSSID.c_str(),
                                     perNetworkRetryCount[currentNetworkIndex]);
 
-                            // Check if this network has reached max retries for auth errors
-                            if (isAuthError && perNetworkRetryCount[currentNetworkIndex] >= WIFI_CLIENT_MAX_RETRIES) {
+                            // Check if this network has reached max retries for auth errors.
+                            // A network that has connected in this session has proven its
+                            // credentials: auth-class reasons there (handshake timeouts on a
+                            // weak link) never mark it - it keeps being retried in rotation
+                            if (isAuthError && !networkProven[currentNetworkIndex] &&
+                                perNetworkRetryCount[currentNetworkIndex] >= WIFI_CLIENT_MAX_RETRIES) {
                                 // Mark this network as auth failed
                                 networkAuthFailed[currentNetworkIndex] = true;
                                 log_msg(LOG_WARNING, "Network #%d '%s' marked as auth failed",
@@ -315,10 +329,10 @@ static void wifi_event_handler(void* arg, esp_event_base_t event_base,
                     systemState.wifiClientConnected = false;
                     xEventGroupClearBits(networkEventGroup, NETWORK_CONNECTED_BIT);
 
-                    // Clean up mDNS when disconnected
-                    mdns_free();
-                    mdnsInitialized = false;
-                    log_msg(LOG_DEBUG, "mDNS freed on disconnect");
+                    // Clean up mDNS when disconnected - deferred to wifiProcess(),
+                    // which may be running initMdnsService() right now
+                    mdnsInitNeeded = false;
+                    mdnsFreeNeeded = true;
                 }
                 break;
 
@@ -329,23 +343,27 @@ static void wifi_event_handler(void* arg, esp_event_base_t event_base,
                     esp_wifi_scan_get_ap_num(&networksFound);
                     log_msg(LOG_DEBUG, "WiFi scan complete, found %d networks", networksFound);
 
-                    // Find first available network from our list (by priority)
-                    int foundNetworkIndex = -1;
+                    // Mark which configured networks are in the scan results. A hidden
+                    // network never appears there by name: it counts as visible and is
+                    // tried directly (esp_wifi_connect probes for its SSID)
+                    bool configured[MAX_WIFI_NETWORKS] = {};
+                    bool visible[MAX_WIFI_NETWORKS] = {};
+                    for (int cfgIdx = 0; cfgIdx < MAX_WIFI_NETWORKS; cfgIdx++) {
+                        if (config.wifi_networks[cfgIdx].ssid.isEmpty()) continue;
+                        configured[cfgIdx] = true;
+                        visible[cfgIdx] = config.wifi_networks[cfgIdx].hidden;
+                    }
                     if (networksFound > 0) {
                         wifi_ap_record_t* ap_records = static_cast<wifi_ap_record_t*>(malloc(networksFound * sizeof(wifi_ap_record_t)));
                         if (ap_records) {
                             esp_wifi_scan_get_ap_records(&networksFound, ap_records);
 
-                            // Check each configured network in priority order
-                            for (int cfgIdx = 0; cfgIdx < MAX_WIFI_NETWORKS && foundNetworkIndex < 0; cfgIdx++) {
-                                if (config.wifi_networks[cfgIdx].ssid.isEmpty()) continue;
-                                if (networkAuthFailed[cfgIdx]) continue;  // Skip networks with auth failures
-
-                                // Check if this network is in scan results
+                            for (int cfgIdx = 0; cfgIdx < MAX_WIFI_NETWORKS; cfgIdx++) {
+                                if (!configured[cfgIdx] || visible[cfgIdx]) continue;
                                 for (int scanIdx = 0; scanIdx < networksFound; scanIdx++) {
                                     if (strcmp(reinterpret_cast<char*>(ap_records[scanIdx].ssid),
                                                config.wifi_networks[cfgIdx].ssid.c_str()) == 0) {
-                                        foundNetworkIndex = cfgIdx;
+                                        visible[cfgIdx] = true;
                                         break;
                                     }
                                 }
@@ -354,6 +372,11 @@ static void wifi_event_handler(void* arg, esp_event_base_t event_base,
                             free(ap_records);
                         }
                     }
+
+                    // Priority order, rotating past networks that used up their attempts
+                    int foundNetworkIndex = wifiSelectNetwork(configured, visible, networkAuthFailed,
+                                                              perNetworkRetryCount, MAX_WIFI_NETWORKS,
+                                                              WIFI_CLIENT_MAX_RETRIES);
 
                     if (foundNetworkIndex >= 0 && !connectInProgress &&
                         systemState.wifiClientState != CLIENT_WRONG_PASSWORD) {
@@ -419,8 +442,9 @@ static void wifi_event_handler(void* arg, esp_event_base_t event_base,
                             event->mac[0], event->mac[1], event->mac[2],
                             event->mac[3], event->mac[4], event->mac[5]);
 
-                    // Restart auto-disable timer if no clients left (TEMPORARY mode)
-                    if (config.wifi_ap_mode == WIFI_AP_TEMPORARY) {
+                    // Restart auto-disable timer if no clients left (any temporary
+                    // network: connecting a client cancelled it unconditionally)
+                    if (systemState.isTemporaryNetwork) {
                         wifi_sta_list_t sta_list;
                         esp_wifi_ap_get_sta_list(&sta_list);
                         if (sta_list.num == 0) {
@@ -445,8 +469,17 @@ static void wifi_event_handler(void* arg, esp_event_base_t event_base,
                     systemState.wifiClientConnected = true;
                     systemState.wifiRetryCount = 0;
                     scanFailureCount = 0;
-                    wasConnectedBefore = true;
                     targetNetworkFound = true;
+
+                    // A successful connection ends the rotation round: only
+                    // consecutive failures count, and the next outage starts
+                    // again from the highest-priority network
+                    for (int i = 0; i < MAX_WIFI_NETWORKS; i++) {
+                        perNetworkRetryCount[i] = 0;
+                    }
+                    if (currentNetworkIndex >= 0 && currentNetworkIndex < MAX_WIFI_NETWORKS) {
+                        networkProven[currentNetworkIndex] = true;
+                    }
                     connectInProgress = false;
 
                     // Set flag and IP to initialize mDNS outside of event handler
@@ -581,7 +614,6 @@ esp_err_t wifiStartClient() {
 
     // Reset multi-network state
     wifiResetAuthFlags();
-    wasConnectedBefore = false;
 
     // Use first network for initial config (will be updated on scan)
     targetSSID = config.wifi_networks[0].ssid;
@@ -687,7 +719,7 @@ void wifiStop() {
     // 1. Disable network tasks (prevents race conditions with senders/listeners)
     disableNetworkTasks();
 
-    // 2. Stop web server and free memory (~15-30 KB)
+    // 2. Stop the web server (object kept alive for its open connections)
     webserver_stop();
 
     // 3. Close UDP transport (stop listener, UdpSender has wifiIsReady() guard)
@@ -703,9 +735,11 @@ void wifiStop() {
         dnsServer = nullptr;
     }
 
-    // 5. Clean up mDNS
+    // 5. Clean up mDNS (and drop pending requests: they belong to this session)
     mdns_free();
     mdnsInitialized = false;
+    mdnsFreeNeeded = false;
+    mdnsInitNeeded = false;
 
     // 6. Stop WiFi radio
     esp_err_t ret = esp_wifi_stop();
@@ -762,7 +796,14 @@ void wifiProcess() {
     // Skip if WiFi is not running
     if (!wifi_initialized || wifiStopping) return;
 
-    // Initialize mDNS if needed (safely outside event handler)
+    // Free / initialize mDNS if requested (safely outside event handler;
+    // free first so a quick disconnect + reconnect restarts it cleanly)
+    if (mdnsFreeNeeded) {
+        mdnsFreeNeeded = false;
+        mdns_free();
+        mdnsInitialized = false;
+        log_msg(LOG_DEBUG, "mDNS freed on disconnect");
+    }
     initMdnsService();
 
     // Only process in client mode, skip when connected or inactive
@@ -855,10 +896,12 @@ String wifiGetBroadcastIP() {
 
     esp_netif_ip_info_t ip_info;
     if (esp_netif_get_ip_info(sta_netif, &ip_info) == ESP_OK && ip_info.ip.addr != 0) {
-        // Take local IP and set last octet to 255
+        // Subnet broadcast: host bits of the local address set to 1
+        // (not always x.x.x.255 - e.g. iPhone hotspot is /28)
+        uint32_t bcast = ip_info.ip.addr | ~ip_info.netmask.addr;
         char ip_str[16];
-        uint8_t* ip = (uint8_t*)&ip_info.ip.addr;
-        sprintf(ip_str, "%d.%d.%d.255", ip[0], ip[1], ip[2]);
+        uint8_t* ip = (uint8_t*)&bcast;
+        sprintf(ip_str, "%d.%d.%d.%d", ip[0], ip[1], ip[2], ip[3]);
         return String(ip_str);
     }
     return "0.0.0.0";

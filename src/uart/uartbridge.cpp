@@ -90,15 +90,6 @@ void uartBridgeTask(void* parameter) {
     // Timing variables
     unsigned long lastWifiYield = 0;
 
-    // Diagnostic counters
-    unsigned long droppedBytes = 0;
-    unsigned long totalDroppedBytes = 0;
-    unsigned long lastDropLog = 0;
-    unsigned long dropEvents = 0;
-    int maxDropSize = 0;
-    int timeoutDropSizes[10] = {0};
-    int timeoutDropIndex = 0;
-
     // Cache device roles at start to avoid repeated checks
     bool device3Active = (config.device3.role == D3_UART3_MIRROR ||
                           config.device3.role == D3_UART3_BRIDGE ||
@@ -121,15 +112,11 @@ void uartBridgeTask(void* parameter) {
         &lastByteTime, &bufferStartTime,
         // Device flags
         device2IsUSB, device2IsUART2, device3Active, device3IsBridge,
-        // Diagnostics
-        &droppedBytes, &totalDroppedBytes,
-        &dropEvents, &maxDropSize,
-        timeoutDropSizes, &timeoutDropIndex,
         // Interfaces
         uartBridgeSerial, g_usbInterface,
         device2Serial, device3Serial,
         // Timing
-        &lastWifiYield, &lastDropLog,
+        &lastWifiYield,
         // System
         &bridgeMode, &config
     );
@@ -169,6 +156,10 @@ void uartBridgeTask(void* parameter) {
     static uint32_t loopCounter = 0;
     static uint32_t lastReport = 0;
 
+    // SBUS Router tick (failsafe state machine while the source is silent,
+    // Timing Keeper repeats of the last UDP frame) is driven from this loop - the
+    // same task that calls routeFrame() - so the router's shared state
+    // (lastValidFrame, output senders) has a single owner and needs no locking
     while (1) {
         loopCounter++;
 
@@ -219,6 +210,12 @@ void uartBridgeTask(void* parameter) {
         // Process Device 4 input (UDP Bridge mode only)
         if (ctx.buffers.udpRxBuffer) {
             processDevice4UDP(&ctx);
+        }
+
+        // SBUS router tick (a no-op until an SBUS source has delivered a frame;
+        // the Timing Keeper part rate-limits itself to its own interval)
+        if (SbusRouter* sbusRouter = SbusRouter::peekInstance()) {
+            sbusRouter->tick();
         }
 
         // Process input flows through bidirectional pipeline
@@ -291,7 +288,4 @@ void uartBridgeTask(void* parameter) {
 
     // Cleanup protocol buffers
     freeProtocolBuffers(&ctx);
-
-    // Cleanup adaptive buffer timing
-    cleanupAdaptiveBuffer(&ctx);
 }

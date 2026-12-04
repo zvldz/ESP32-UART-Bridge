@@ -3,6 +3,19 @@
 #include "defines.h"  // For RTS_PIN, CTS_PIN
 #include "config.h"   // For conversion functions
 #include <cstring>
+#include "esp_heap_caps.h"
+
+// The application ring and the event task's read buffer are touched only by
+// tasks (no ISR, no DMA - the UART driver keeps its own internal buffers), so
+// they go to PSRAM where there is one, keeping internal RAM for WiFi/BLE;
+// boards without PSRAM get internal RAM as before
+static uint8_t* allocCpuBuffer(size_t size) {
+    void* p = heap_caps_malloc(size, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (!p) {
+        p = heap_caps_malloc(size, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+    }
+    return static_cast<uint8_t*>(p);
+}
 
 // Constructor with DMA configuration
 UartDMA::UartDMA(uart_port_t uart, const DmaConfig& cfg)
@@ -17,22 +30,23 @@ UartDMA::UartDMA(uart_port_t uart, const DmaConfig& cfg)
       rx_ring_buf(nullptr),
       rx_head(0),
       rx_tail(0),
-      packet_timeout_flag(false),
       overrun_flag(false),
+      stop_event_task(false),
       dmaConfig(cfg),
       rx_pin(-1),
       tx_pin(-1),
       rx_bytes_total(0),
       tx_bytes_total(0),
-      overrun_count(0) {
+      overrun_count(0),
+      rx_dropped_bytes(0) {
     
     // Initialize as not ready
     initialized = false;
     
     // Allocate ring buffer with configured size
-    rx_ring_buf = static_cast<uint8_t*>(heap_caps_malloc(RING_BUF_SIZE, MALLOC_CAP_DMA));
+    rx_ring_buf = allocCpuBuffer(RING_BUF_SIZE);
     if (!rx_ring_buf) {
-        log_msg(LOG_ERROR, "Failed to allocate DMA ring buffer of size %d", RING_BUF_SIZE);
+        log_msg(LOG_ERROR, "Failed to allocate UART ring buffer of size %d", RING_BUF_SIZE);
         return;  // Critical error - cannot continue without buffer
     }
     
@@ -204,21 +218,33 @@ void UartDMA::begin(uint32_t baudrate, int8_t rxPin, int8_t txPin) {
 void UartDMA::uartEventTask(void* pvParameters) {
     UartDMA* uart = static_cast<UartDMA*>(pvParameters);
     uart_event_t event;
-    uint8_t* dtmp = static_cast<uint8_t*>(heap_caps_malloc(uart->DMA_RX_BUF_SIZE, MALLOC_CAP_DMA));
-    
+#if defined(BOARD_MINIKIT_ESP32)
+    // A UART_DATA event carries at most one hardware FIFO (128 bytes); no PSRAM
+    // here, so keep this internal buffer small
+    const size_t dtmpSize = 1024;
+#else
+    const size_t dtmpSize = uart->DMA_RX_BUF_SIZE;
+#endif
+    uint8_t* dtmp = allocCpuBuffer(dtmpSize);
+
     if (!dtmp) {
-        log_msg(LOG_ERROR, "Failed to allocate DMA event buffer");
+        log_msg(LOG_ERROR, "Failed to allocate UART event buffer");
+        uart->event_task_handle = nullptr;  // end() must not delete a task that is gone
         vTaskDelete(nullptr);
         return;
     }
     
-    while (true) {
-        // Wait for UART event
-        if (xQueueReceive(uart->uart_queue, &event, portMAX_DELAY)) {
+    // Bounded queue wait so the stop flag is checked periodically: end()
+    // requests shutdown instead of vTaskDelete, which could kill the task
+    // while it holds rx_mutex (deadlock) and always leaked dtmp
+    while (!uart->stop_event_task) {
+        if (xQueueReceive(uart->uart_queue, &event, pdMS_TO_TICKS(100))) {
             switch (event.type) {
                 case UART_DATA: {
-                    // Read data from DMA buffer
-                    int len = uart_read_bytes(uart->uart_num, dtmp, event.size, 0);
+                    // Read data from DMA buffer; a larger event leaves the rest in
+                    // the driver buffer for the next event
+                    size_t toRead = (event.size < dtmpSize) ? event.size : dtmpSize;
+                    int len = uart_read_bytes(uart->uart_num, dtmp, toRead, 0);
                     if (len > 0) {
                         uart->processRxData(dtmp, len);
                     }
@@ -266,19 +292,18 @@ void UartDMA::uartEventTask(void* pvParameters) {
                     log_msg(LOG_WARNING, "UART frame error");
                     break;
                     
-                case UART_DATA_BREAK:
-                    // RX timeout - indicates packet boundary
-                    uart->packet_timeout_flag = true;
-                    break;
-                    
                 default:
+                    // Note: UART_DATA_BREAK is a TX-break-completion event,
+                    // not an RX idle timeout - RX gaps arrive as UART_DATA
                     log_msg(LOG_DEBUG, "UART event type: %d", event.type);
                     break;
             }
         }
     }
-    
+
+    // Shutdown requested by end(): release resources and report exit
     heap_caps_free(dtmp);
+    uart->event_task_handle = nullptr;  // Aligned pointer store - atomic on Xtensa
     vTaskDelete(nullptr);
 }
 
@@ -288,29 +313,33 @@ void UartDMA::pollEvents() {
         return;  // Only poll if initialized and not using event task
     }
     
-    // Static buffer to avoid allocation on each call
+    // Static buffer shared by all polling instances (every pollEvents call runs on
+    // the bridge task, so no concurrent use). Fixed size: data is drained in chunks
+    // of this size, so instances with larger DMA buffers never overflow it.
+    static constexpr size_t POLL_CHUNK_SIZE = 512;
     static uint8_t* poll_buffer = nullptr;
     if (!poll_buffer) {
-        poll_buffer = static_cast<uint8_t*>(heap_caps_malloc(DMA_RX_BUF_SIZE, MALLOC_CAP_DMA));
+        poll_buffer = static_cast<uint8_t*>(heap_caps_malloc(POLL_CHUNK_SIZE, MALLOC_CAP_DMA));
         if (!poll_buffer) {
             log_msg(LOG_ERROR, "Failed to allocate poll buffer");
             return;
         }
     }
-    
+
     // Process all pending events without blocking
     uart_event_t event;
     while (xQueueReceive(uart_queue, &event, 0) == pdTRUE) {
         switch (event.type) {
             case UART_DATA: {
-                // Read available data from UART
+                // Drain available data in chunks bounded by the shared buffer size
                 size_t buffered_len = 0;
                 uart_get_buffered_data_len(uart_num, &buffered_len);
-                if (buffered_len > 0) {
-                    int len = uart_read_bytes(uart_num, poll_buffer, buffered_len, 0);
-                    if (len > 0) {
-                        processRxData(poll_buffer, len);
-                    }
+                while (buffered_len > 0) {
+                    size_t toRead = (buffered_len > POLL_CHUNK_SIZE) ? POLL_CHUNK_SIZE : buffered_len;
+                    int len = uart_read_bytes(uart_num, poll_buffer, toRead, 0);
+                    if (len <= 0) break;
+                    processRxData(poll_buffer, len);
+                    buffered_len -= len;
                 }
                 break;
             }
@@ -322,13 +351,10 @@ void UartDMA::pollEvents() {
                 uart_flush_input(uart_num);
                 break;
                 
-            case UART_DATA_BREAK:
-                // RX timeout - indicates packet boundary
-                packet_timeout_flag = true;
-                break;
-                
             default:
-                // Other events handled same as event task
+                // Other events handled same as event task.
+                // Note: UART_DATA_BREAK is a TX-break-completion event,
+                // not an RX idle timeout - RX gaps arrive as UART_DATA
                 break;
         }
     }
@@ -336,35 +362,40 @@ void UartDMA::pollEvents() {
     // Also check if there's data available even without event
     size_t buffered_len = 0;
     uart_get_buffered_data_len(uart_num, &buffered_len);
-    if (buffered_len > 0) {
-        int len = uart_read_bytes(uart_num, poll_buffer,
-                                 (buffered_len > DMA_RX_BUF_SIZE) ? DMA_RX_BUF_SIZE : buffered_len, 0);
-        if (len > 0) {
-            processRxData(poll_buffer, len);
-        }
+    while (buffered_len > 0) {
+        size_t toRead = (buffered_len > POLL_CHUNK_SIZE) ? POLL_CHUNK_SIZE : buffered_len;
+        int len = uart_read_bytes(uart_num, poll_buffer, toRead, 0);
+        if (len <= 0) break;
+        processRxData(poll_buffer, len);
+        buffered_len -= len;
     }
 }
 
 // Process received data into ring buffer
 void UartDMA::processRxData(const uint8_t* data, size_t len) {
     if (xSemaphoreTake(rx_mutex, portMAX_DELAY) == pdTRUE) {
-        rx_bytes_total = rx_bytes_total + len;
+        size_t written = 0;
 
         for (size_t i = 0; i < len; i++) {
             size_t next_head = (rx_head + 1) % RING_BUF_SIZE;
-            
+
             if (next_head == rx_tail) {
-                // Buffer overflow
+                // Buffer overflow - the rest of the chunk is dropped
                 overrun_flag = true;
                 overrun_count = overrun_count + 1;
+                rx_dropped_bytes = rx_dropped_bytes + (len - written);
                 log_msg(LOG_WARNING, "UART RX ring buffer overflow");
                 break;
             }
-            
+
             rx_ring_buf[rx_head] = data[i];
             rx_head = next_head;
+            written++;
         }
-        
+
+        // Count only delivered bytes, not the dropped tail
+        rx_bytes_total = rx_bytes_total + written;
+
         xSemaphoreGive(rx_mutex);
     }
 }
@@ -486,31 +517,37 @@ void UartDMA::flush() {
 // Close UART
 void UartDMA::end() {
     initialized = false;
-    
-    // Stop event task if it exists
+
+    // Ask the event task to stop and wait for it to exit: a blind
+    // vTaskDelete could kill it inside processRxData (rx_mutex stays
+    // taken forever) and always leaked its dtmp buffer
     if (event_task_handle) {
-        vTaskDelete(event_task_handle);
-        event_task_handle = nullptr;
+        stop_event_task = true;
+        // The task polls its queue with a 100 ms timeout
+        for (int i = 0; i < 50 && event_task_handle; i++) {
+            vTaskDelay(pdMS_TO_TICKS(10));
+        }
+        if (event_task_handle) {
+            // Should not happen - forced delete avoids a hang but leaks dtmp
+            log_msg(LOG_ERROR, "UART event task did not stop - forcing delete");
+            vTaskDelete(event_task_handle);
+            event_task_handle = nullptr;
+        }
+        stop_event_task = false;
     }
-    
+
     // Uninstall driver
     uart_driver_delete(uart_num);
-    
+
     // Reset state
     rx_head = 0;
     rx_tail = 0;
-    packet_timeout_flag = false;
     overrun_flag = false;
 }
 
 // Set RX buffer size (no-op for DMA as size is fixed at creation)
 void UartDMA::setRxBufferSize(size_t size) {
     log_msg(LOG_DEBUG, "UART DMA RX buffer size is fixed at %d (configured at creation)", RING_BUF_SIZE);
-}
-
-// Check if packet timeout occurred
-bool UartDMA::hasPacketTimeout() {
-    return packet_timeout_flag.exchange(false);
 }
 
 // Check if overrun occurred

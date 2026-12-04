@@ -100,7 +100,7 @@ struct BridgeContext {
         CircularBuffer* udpInputBuffer;    // UDP input (after udpRxBuffer)
         CircularBuffer* uart2InputBuffer;  // UART2 input
         CircularBuffer* uart3InputBuffer;  // UART3 input
-        CircularBuffer* btInputBuffer;     // Bluetooth SPP input (MiniKit only)
+        CircularBuffer* btInputBuffer;     // Bluetooth input (SPP on MiniKit, BLE)
     } buffers;
     
     // Cached device flags (for performance)
@@ -110,16 +110,6 @@ struct BridgeContext {
         bool device3Active;
         bool device3IsBridge;
     } devices;
-    
-    // Diagnostics counters
-    struct {
-        unsigned long* droppedBytes;
-        unsigned long* totalDroppedBytes;
-        unsigned long* dropEvents;
-        int* maxDropSize;
-        int* timeoutDropSizes;      // Array [10]
-        int* timeoutDropIndex;
-    } diagnostics;
     
     // External interfaces
     struct {
@@ -132,7 +122,6 @@ struct BridgeContext {
     // Timing controls
     struct {
         unsigned long* lastWifiYield;
-        unsigned long* lastDropLog;
     } timing;
     
     // Current mode and configuration
@@ -178,15 +167,11 @@ inline void initBridgeContext(BridgeContext* ctx,
     unsigned long* lastByteTime, unsigned long* bufferStartTime,
     // Device flags
     bool device2IsUSB, bool device2IsUART2, bool device3Active, bool device3IsBridge,
-    // Diagnostics
-    unsigned long* droppedBytes, unsigned long* totalDroppedBytes,
-    unsigned long* dropEvents, int* maxDropSize,
-    int* timeoutDropSizes, int* timeoutDropIndex,
     // Interfaces
     UartInterface* uartBridgeSerial, UsbInterface* usbInterface,
     UartInterface* device2Serial, UartInterface* device3Serial,
     // Timing
-    unsigned long* lastWifiYield, unsigned long* lastDropLog,
+    unsigned long* lastWifiYield,
     // System
     BridgeMode* bridgeMode, Config* config)
 {
@@ -213,14 +198,6 @@ inline void initBridgeContext(BridgeContext* ctx,
     ctx->devices.device3Active = device3Active;
     ctx->devices.device3IsBridge = device3IsBridge;
     
-    // Diagnostics
-    ctx->diagnostics.droppedBytes = droppedBytes;
-    ctx->diagnostics.totalDroppedBytes = totalDroppedBytes;
-    ctx->diagnostics.dropEvents = dropEvents;
-    ctx->diagnostics.maxDropSize = maxDropSize;
-    ctx->diagnostics.timeoutDropSizes = timeoutDropSizes;
-    ctx->diagnostics.timeoutDropIndex = timeoutDropIndex;
-    
     // Interfaces
     ctx->interfaces.uartBridgeSerial = uartBridgeSerial;
     ctx->interfaces.usbInterface = usbInterface;
@@ -229,7 +206,6 @@ inline void initBridgeContext(BridgeContext* ctx,
     
     // Timing
     ctx->timing.lastWifiYield = lastWifiYield;
-    ctx->timing.lastDropLog = lastDropLog;
     
     // System
     ctx->system.bridgeMode = bridgeMode;

@@ -58,6 +58,36 @@ void webserver_init(Config* config, SystemState* state) {
     // Create async web server
     server = new AsyncWebServer(HTTP_PORT);
 
+    // Low-memory guard: the library creates responses with plain new, which
+    // reboots the board when the heap is exhausted. Parallel browser requests
+    // can drain the heap, so a GET arriving with too little internal RAM is
+    // dropped without a response - the page polls again shortly. POST is
+    // exempt: its body (OTA image, config) has already been processed by now
+    server->addMiddleware([](AsyncWebServerRequest* request, ArMiddlewareNext next) {
+        static constexpr size_t MIN_FREE_HEAP = 10240;
+        static constexpr size_t MIN_FREE_BLOCK = 4096;
+        static uint32_t droppedSinceLog = 0;
+        static uint32_t lastLogMs = 0;
+
+        if (request->method() == HTTP_GET) {
+            size_t freeHeap = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
+            size_t freeBlock = heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL);
+            if (freeHeap < MIN_FREE_HEAP || freeBlock < MIN_FREE_BLOCK) {
+                droppedSinceLog++;
+                uint32_t now = millis();
+                if (now - lastLogMs >= 1000) {
+                    log_msg(LOG_WARNING, "Web: low memory (heap=%u blk=%u), %u requests dropped",
+                            (unsigned)freeHeap, (unsigned)freeBlock, (unsigned)droppedSinceLog);
+                    droppedSinceLog = 0;
+                    lastLogMs = now;
+                }
+                request->abort();
+                return;
+            }
+        }
+        next();
+    });
+
     // Setup main page with gzip compression
     server->on("/", HTTP_GET, [](AsyncWebServerRequest *request){
         AsyncWebServerResponse *response = request->beginResponse_P(200, "text/html", HTML_INDEX_GZ, HTML_INDEX_GZ_LEN);
@@ -74,15 +104,23 @@ void webserver_init(Config* config, SystemState* state) {
         },
         nullptr,  // No file upload handler
         [](AsyncWebServerRequest *request, uint8_t *data, size_t len, size_t index, size_t total) {
-            // Body handler - accumulate JSON data
+            // Body handler - accumulate JSON data. `total` is the client's
+            // Content-Length: it is 0 for chunked transfer encoding and
+            // otherwise unbounded, so it must be validated before it sizes
+            // the buffer (the UI sends ~1.5 KB; 8 KB leaves ample margin)
+            static constexpr size_t MAX_SAVE_BODY = 8192;
             if (index == 0) {
-                // Allocate buffer for JSON (max 4KB should be plenty)
+                if (total == 0 || total > MAX_SAVE_BODY) {
+                    request->send(413, "application/json",
+                        "{\"status\":\"error\",\"message\":\"Request body missing Content-Length or too large\"}");
+                    return;  // No buffer: handleSaveJson answers 400 if it is still reached
+                }
                 request->_tempObject = malloc(total + 1);
                 if (!request->_tempObject) {
                     return;
                 }
             }
-            if (request->_tempObject) {
+            if (request->_tempObject && index + len <= total) {
                 memcpy(static_cast<char*>(request->_tempObject) + index, data, len);
                 if (index + len == total) {
                     static_cast<char*>(request->_tempObject)[total] = '\0';
@@ -92,12 +130,15 @@ void webserver_init(Config* config, SystemState* state) {
     );
     // Note: /status removed - use /api/status instead
     server->on("/logs", HTTP_GET, handleLogs);
+    // /reboot and /test_crash stay GET on purpose: typed into the browser by hand.
+    // Actions used only by UI buttons are POST, so a plain link, <img> or link
+    // preview on another page cannot trigger them
     server->on("/reboot", HTTP_GET, handleReboot);
-    server->on("/reset_stats", HTTP_GET, handleResetStats);
+    server->on("/reset_stats", HTTP_POST, handleResetStats);
     server->on("/help", HTTP_GET, handleHelp);
     server->on("/success", HTTP_GET, handleSuccess);
     server->on("/crashlog_json", HTTP_GET, handleCrashLogJson);
-    server->on("/clear_crashlog", HTTP_GET, handleClearCrashLog);
+    server->on("/clear_crashlog", HTTP_POST, handleClearCrashLog);
     server->on("/test_crash", HTTP_GET, handleTestCrash);
     server->on("/api/time", HTTP_GET, handleTimeSync);
     server->on("/config/export", HTTP_GET, handleExportConfig);
@@ -109,69 +150,65 @@ void webserver_init(Config* config, SystemState* state) {
             handleImportConfig(request);
         },
         [](AsyncWebServerRequest *request, const String& filename, size_t index, uint8_t *data, size_t len, bool final) {
-            // Handle file upload data with PSRAM buffer
-            static char* g_importBuf = nullptr;
-            static size_t g_importLen = 0;
+            // Per-request upload state; errors are only recorded here and
+            // answered once by handleImportConfig() (each send() would replace
+            // the previous, still unsent response)
+            ImportData* importData = static_cast<ImportData*>(request->_tempObject);
 
-            if (index == 0) {
-                // Clean up any previous buffer
-                if (g_importBuf) {
-                    free(g_importBuf);
-                    g_importBuf = nullptr;
-                }
+            if (index == 0 && !importData) {
+                importData = static_cast<ImportData*>(calloc(1, sizeof(ImportData)));
+                if (!importData) return;  // Completion reports "No file uploaded"
+                request->_tempObject = importData;
 
-                // Try PSRAM first, fallback to internal RAM
-                g_importBuf = static_cast<char*>(heap_caps_malloc(MAX_IMPORT + 1, MALLOC_CAP_SPIRAM));
-                if (!g_importBuf) {
-                    // PSRAM not available (e.g., MiniKit), try internal RAM
-                    g_importBuf = static_cast<char*>(malloc(MAX_IMPORT + 1));
+                // An aborted upload never reaches the completion handler:
+                // release the buffer here, the library frees the struct
+                request->onDisconnect([request]() {
+                    ImportData* d = static_cast<ImportData*>(request->_tempObject);
+                    if (d && d->ptr) {
+                        heap_caps_free(d->ptr);
+                        d->ptr = nullptr;
+                    }
+                });
+
+                // Try PSRAM first, fallback to internal RAM (e.g., MiniKit)
+                importData->ptr = static_cast<char*>(heap_caps_malloc(MAX_IMPORT + 1, MALLOC_CAP_SPIRAM));
+                if (!importData->ptr) {
+                    importData->ptr = static_cast<char*>(malloc(MAX_IMPORT + 1));
                 }
-                if (!g_importBuf) {
-                    request->send(507, "application/json", "{\"status\":\"error\",\"message\":\"Memory allocation failed\"}");
+                if (!importData->ptr) {
+                    importData->allocFailed = true;
                     return;
                 }
-                g_importLen = 0;
             }
 
-            if (!g_importBuf) {
-                request->send(500, "application/json", "{\"status\":\"error\",\"message\":\"import buffer not initialized\"}");
-                return;
-            }
+            if (!importData || !importData->ptr) return;  // Failed earlier, reported at completion
 
-            // ASCII filter and bounds check
-            for (size_t i = 0; i < len && g_importLen < MAX_IMPORT; i++) {
+            // Strip control characters (except tab / CR / LF) and bound the size.
+            // char is unsigned on Xtensa: bytes >= 0x80 (UTF-8) pass the check
+            for (size_t i = 0; i < len && importData->len < MAX_IMPORT; i++) {
                 char c = (char)data[i];
                 if (c >= ASCII_PRINTABLE_THRESHOLD || c == '\n' || c == '\r' || c == '\t') {
-                    g_importBuf[g_importLen++] = c;
+                    importData->ptr[importData->len++] = c;
                 }
             }
 
             // Hard limit check
-            if (g_importLen >= MAX_IMPORT) {
-                free(g_importBuf);
-                g_importBuf = nullptr;
-                request->send(413, "application/json", "{\"status\":\"error\",\"message\":\"config too large\"}");
+            if (importData->len >= MAX_IMPORT) {
+                heap_caps_free(importData->ptr);
+                importData->ptr = nullptr;
+                importData->tooLarge = true;
                 return;
             }
 
             if (final) {
-                // Null-terminate and pass to handler
-                g_importBuf[g_importLen] = '\0';
-
-                ImportData* importData = new ImportData;
-                importData->ptr = g_importBuf;
-                importData->len = g_importLen;
-                request->_tempObject = importData;
-
-                // Reset static variables (buffer ownership transferred)
-                g_importBuf = nullptr;
-                g_importLen = 0;
+                importData->ptr[importData->len] = '\0';
+                importData->complete = true;
             }
         }
     );
     server->on("/client-ip", HTTP_GET, handleClientIP);
-    server->on("/sbus/set_source", HTTP_GET, handleSbusSetSource);
-    server->on("/sbus/set_mode", HTTP_GET, handleSbusSetMode);
+    server->on("/sbus/set_source", HTTP_POST, handleSbusSetSource);
+    server->on("/sbus/set_mode", HTTP_POST, handleSbusSetMode);
     server->on("/sbus/status", HTTP_GET, handleSbusStatus);
 
     // Split API endpoints for Alpine.js refactoring
@@ -248,7 +285,7 @@ void webserver_init(Config* config, SystemState* state) {
             }
         });
         server->addHandler(terminalWs);
-        server->on("/terminal_clear", HTTP_GET, handleTerminalClear);
+        server->on("/terminal_clear", HTTP_POST, handleTerminalClear);
         log_msg(LOG_INFO, "Terminal WebSocket endpoint created: /ws/terminal");
     }
 
@@ -268,11 +305,13 @@ void webserver_stop() {
     log_msg(LOG_INFO, "Stopping web server");
     if (terminalWs) {
         terminalWs->closeAll();
-        terminalWs = nullptr;  // Owned by server, deleted with it
+        terminalWs = nullptr;  // Owned by server; no more pushes after this
     }
+    // Stop listening but keep the server object: open requests and WebSocket
+    // clients still have TCP callbacks bound to it and its handlers, and they
+    // fire later (peer close, or the network teardown that follows in
+    // wifiStop). WiFi is not restarted without a reboot, so it is never reused
     server->end();
-    delete server;
-    server = nullptr;
     webServerInitialized = false;
 }
 
@@ -286,6 +325,12 @@ void terminal_ws_poll() {
     // Clean dead clients first so we never touch stale pointers via binaryAll()
     terminalWs->cleanupClients();
     if (terminalWs->count() == 0) return;
+
+    // A full client queue would discard the chunk after it was taken from the
+    // ring (gaps in the view and in binary recordings): leave the data in the
+    // ring until the clients catch up; only a lag beyond the whole ring drops
+    // the oldest bytes (TerminalBuffer::write)
+    if (!terminalWs->availableForWriteAll()) return;
 
     TerminalBuffer* termBuf = TerminalBuffer::getInstance();
     size_t avail = termBuf->available();
@@ -339,6 +384,6 @@ void handleNotFound(AsyncWebServerRequest *request) {
 void handleReboot(AsyncWebServerRequest *request) {
     log_msg(LOG_INFO, "Device reboot requested via web interface");
     request->send(200, "text/html", "<h1>Rebooting...</h1>");
-    vTaskDelay(pdMS_TO_TICKS(1000));
-    ESP.restart();
+    // The response goes out only after this handler returns
+    scheduleReboot(1000);
 }
