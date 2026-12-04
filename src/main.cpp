@@ -935,7 +935,8 @@ void createTasks() {
         config.device3.role == D3_SBUS_IN ||        // SBUS input
         config.device3.role == D3_SBUS_OUT ||       // SBUS output
         config.device4.role == D4_NETWORK_BRIDGE || // UDP bridge
-        config.device4.role == D4_LOG_NETWORK) {    // UDP logger
+        config.device4.role == D4_LOG_NETWORK ||    // UDP logger
+        config.device4.role == D4_NMEA_TCP) {       // NMEA TCP server (queued sentences)
         needSenderTask = true;
     }
 
