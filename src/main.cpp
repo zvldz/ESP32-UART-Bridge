@@ -533,6 +533,7 @@ void initCommonDevices() {
 #if !defined(BOARD_MINIKIT_ESP32)
                 case USB_MODE_HOST:
                     log_msg(LOG_INFO, "Creating USB Host interface");
+                    releaseUsbSerialJtag();  // Serial/JTAG kept the USB pad up during boot
                     usbInterface = createUsbHost(config.baudrate);
                     break;
 #endif

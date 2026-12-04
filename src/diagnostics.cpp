@@ -41,8 +41,7 @@ void printBootInfo() {
         Serial.println(crashlog_get_reset_reason_string(reason));
         Serial.println("===================\n");
         Serial.flush();
-
-        Serial.end();
+        // No Serial.end(): it would drop the USB COM port on the PC
         vTaskDelay(pdMS_TO_TICKS(50));
 #else
         // MiniKit/WROOM - output to UART0 (CP2104 USB-Serial)
