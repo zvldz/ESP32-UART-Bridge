@@ -48,6 +48,16 @@ UsbMode usbMode = USB_MODE_DEVICE;
 // Task handles
 TaskHandle_t uartBridgeTaskHandle = NULL;
 
+// Task stacks. MiniKit (no PSRAM): the free stack logged every 10 s showed
+// ~2 KB used by loop() and ~3 KB by the bridge task (MAVLink parameter
+// download), so both keep ~3 KB of margin and the rest goes to the heap
+#if defined(BOARD_MINIKIT_ESP32)
+SET_LOOP_TASK_STACK_SIZE(6 * 1024);
+static constexpr uint32_t BRIDGE_TASK_STACK = 6 * 1024;
+#else
+static constexpr uint32_t BRIDGE_TASK_STACK = 10 * 1024;
+#endif
+
 // USB interface
 UsbInterface* usbInterface = NULL;
 
@@ -835,7 +845,7 @@ void createTasks() {
     BaseType_t bridgeTaskCreated = xTaskCreatePinnedToCore(
         uartBridgeTask,        // Task function
         "UART_Bridge_Task",    // Task name
-        10240,                 // Stack size (measured peak ~2.7 KB in UART bridge + MAVLink mode)
+        BRIDGE_TASK_STACK,     // Stack size (measured peak ~2.7 KB in UART bridge + MAVLink mode)
         NULL,                  // Parameters
         UART_TASK_PRIORITY,    // Priority
         &uartBridgeTaskHandle, // Task handle
@@ -848,7 +858,8 @@ void createTasks() {
         // No bridge task = nothing is forwarded, so don't look healthy: log the
         // failure and show the red fault blink. No restart — a persistent
         // low-heap condition would only turn into a reboot loop
-        log_msg(LOG_ERROR, "Failed to create UART Bridge task (16384 B stack) - bridge is NOT running");
+        log_msg(LOG_ERROR, "Failed to create UART Bridge task (%u B stack) - bridge is NOT running",
+                (unsigned)BRIDGE_TASK_STACK);
         led_set_mode(LED_MODE_SAFE_MODE);
     }
 

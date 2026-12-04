@@ -188,6 +188,28 @@ void runAllStacksDiagnostics() {
             offset += snprintf(msg + offset, sizeof(msg) - offset, " SysEvt=%dB",
                                (int)uxTaskGetStackHighWaterMark(sysEvtTask));
         }
+        // Web server callbacks run here
+        TaskHandle_t asyncTcpTask = xTaskGetHandle("async_tcp");
+        if (asyncTcpTask) {
+            offset += snprintf(msg + offset, sizeof(msg) - offset, " Web=%dB",
+                               (int)uxTaskGetStackHighWaterMark(asyncTcpTask));
+        }
+    }
+
+    TaskHandle_t senderTask = xTaskGetHandle("sender_task");
+    if (senderTask) {
+        offset += snprintf(msg + offset, sizeof(msg) - offset, " Send=%dB",
+                           (int)uxTaskGetStackHighWaterMark(senderTask));
+    }
+    TaskHandle_t uartEvtTask = xTaskGetHandle("uart_dma_event");
+    if (uartEvtTask) {
+        offset += snprintf(msg + offset, sizeof(msg) - offset, " UartEvt=%dB",
+                           (int)uxTaskGetStackHighWaterMark(uartEvtTask));
+    }
+    TaskHandle_t bleHostTask = xTaskGetHandle("nimble_host");
+    if (bleHostTask) {
+        offset += snprintf(msg + offset, sizeof(msg) - offset, " BLE=%dB",
+                           (int)uxTaskGetStackHighWaterMark(bleHostTask));
     }
 
     // Heap + PSRAM
