@@ -15,10 +15,13 @@ public:
     struct DmaConfig {
         bool useEventTask = true;         // Create event task for interrupt-driven operation
 #if defined(BOARD_MINIKIT_ESP32)
-        // MiniKit: no PSRAM, limited heap (~160KB) - reduced buffers (2x smaller)
+        // MiniKit: no PSRAM, limited heap (~160KB) - reduced buffers.
+        // TX: Uart1TxService queues in its own ring and writes only what
+        // availableForWrite() reports, so the driver buffer needs no depth.
+        // Ring: drained by the bridge task about every 1 ms; 4 KB is ~44 ms at 921600
         size_t dmaRxBufSize = 4096;       // DMA RX buffer size (4KB)
-        size_t dmaTxBufSize = 4096;       // DMA TX buffer size (4KB)
-        size_t ringBufSize = 8192;        // Application ring buffer size (8KB)
+        size_t dmaTxBufSize = 1024;       // DMA TX buffer size (1KB)
+        size_t ringBufSize = 4096;        // Application ring buffer size (4KB)
 #elif defined(BLE_ENABLED)
         // S3 with BLE: the driver buffers are internal RAM, which BLE + WiFi leave
         // short in UART bridge mode - same driver sizes as MiniKit. The ring
