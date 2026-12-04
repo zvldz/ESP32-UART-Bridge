@@ -153,7 +153,8 @@ void handleUpdateEnd(AsyncWebServerRequest *request) {
         otaAbortAndRecover("upload incomplete");
     }
 
-    String errorMsg = "{\"status\":\"error\",\"message\":\"Update failed: ";
+    // The web UI adds the "Update failed: " prefix itself
+    String errorMsg = "{\"status\":\"error\",\"message\":\"";
     errorMsg += otaError ? otaError : "no firmware data received";
     errorMsg += "\"}";
     request->send(400, "application/json", errorMsg);

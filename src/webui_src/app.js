@@ -2297,7 +2297,7 @@ document.addEventListener('alpine:init', () => {
                         }
                         this._reconnect();
                     } else {
-                        throw new Error(response.message || 'Update failed');
+                        throw new Error(response.message || 'unknown error');
                     }
                 } catch (error) {
                     this.setError('Update failed: ' + error.message);
