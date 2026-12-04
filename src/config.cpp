@@ -440,7 +440,7 @@ bool config_load_from_json(Config* config, const String& jsonString, uint16_t* f
         config->device3.crsfFilter = clamp_crsf_filter("device3.crsf_filter",
             doc["devices"]["device3_crsf_filter"] | (int)CRSF_FILTER_ALL);
         config->device4.role = clamp_u8("device4.role", doc["devices"]["device4"] | (int)D4_NONE,
-            D4_NONE, D4_CRSF_TEXT, D4_NONE);
+            D4_NONE, D4_NMEA_TCP, D4_NONE);
     }
 
     // Load Device 4 configuration (new in v5)

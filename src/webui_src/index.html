@@ -430,7 +430,9 @@
 
                         <!-- Device 4 (if role != 0) - Network stats with packets -->
                         <tr x-show="$store.status.device4Role">
-                            <td><strong>Device 4 (<span x-text="$store.status.device4RoleName"></span>):</strong></td>
+                            <td><strong>Device 4 (<span x-text="$store.status.device4RoleName"></span>):</strong>
+                                <span x-show="$store.status.device4Role === 6" style="color: #6c757d; font-size: 0.85em;"
+                                      x-text="$store.status.device4TcpClients + ($store.status.device4TcpClients === 1 ? ' client' : ' clients')"></span></td>
                             <td>
                                 <div style="display: flex; justify-content: space-between; align-items: center; width: 100%; font-size: 0.9em;">
                                     <span>
@@ -477,7 +479,7 @@
                     </table>
 
                     <!-- UDP Batching Info (only when Device 4 active) -->
-                    <div x-show="$store.status.device4Role" class="udp-batching-info">
+                    <div x-show="$store.status.device4Role && $store.status.device4Role !== 6" class="udp-batching-info">
                         <template x-if="!$store.status.udpBatchingEnabled">
                             <span>ℹ️ UDP Batching: <span class="text-muted">DISABLED</span> - Single packet per datagram</span>
                         </template>
@@ -1067,11 +1069,11 @@
                             <h5 class="section-subtitle">🌐 Device 4 Network Configuration</h5>
                             <div style="display: flex; gap: 15px; align-items: flex-end; flex-wrap: wrap;">
                                 <div id="device4_target_ip_group"
-                                     :style="{ opacity: $store.app.device4Role === '4' ? '0.5' : '1' }">
+                                     :style="{ opacity: ($store.app.device4Role === '4' || $store.app.device4Role === '6') ? '0.5' : '1' }">
                                     <label for="device4_target_ip">Target IP:</label>
                                     <input type="text" name="device4_target_ip" id="device4_target_ip"
                                            x-model="$store.app.device4TargetIP"
-                                           :disabled="$store.app.device4Role === '4' || ($store.app.showAutoBroadcast && $store.app.device4AutoBroadcast)"
+                                           :disabled="$store.app.device4Role === '4' || $store.app.device4Role === '6' || ($store.app.showAutoBroadcast && $store.app.device4AutoBroadcast)"
                                            style="width: 180px;"
                                            placeholder="192.168.x.x, 10.0.0.5">
                                 </div>
@@ -1084,9 +1086,9 @@
                                 <div style="display: flex; flex-direction: column; gap: 2px; align-self: flex-end; align-items: flex-start; margin-bottom: 5px;">
                                     <label class="checkbox-label" title="Disable only if your GCS doesn't support batched packets">
                                         <input type="checkbox" name="udp_batching" id="udp_batching"
-                                               :checked="$store.app.device4Role.startsWith('3') ? true : $store.app.device4Role === '5' ? false : $store.app.udpBatching"
+                                               :checked="$store.app.device4Role.startsWith('3') ? true : ($store.app.device4Role === '5' || $store.app.device4Role === '6') ? false : $store.app.udpBatching"
                                                @change="$store.app.udpBatching = $event.target.checked"
-                                               :disabled="$store.app.device4Role.startsWith('3') || $store.app.device4Role === '5'">
+                                               :disabled="$store.app.device4Role.startsWith('3') || $store.app.device4Role === '5' || $store.app.device4Role === '6'">
                                         <span>Batching</span>
                                     </label>
                                     <label id="device4_auto_broadcast_group" class="checkbox-label"
@@ -1098,6 +1100,9 @@
                                     </label>
                                 </div>
                             </div>
+                            <small class="hint" x-show="$store.app.device4Role === '6'" style="display: block; margin-bottom: 5px;">
+                                🛰️ NMEA TCP Server: clients connect to the ESP32 on the Port above to receive NMEA sentences streamed from Device 1 UART.
+                            </small>
                             <small class="hint">ℹ️ Multiple IPs: comma-separated (max 4). Subnet broadcast: .255 on a typical /24 network (iPhone hotspot: 172.20.10.15).</small>
                             <div id="device4_udp_timeout_group"
                                  x-show="$store.app.showSbusTimingKeeper"

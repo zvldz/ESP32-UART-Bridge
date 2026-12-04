@@ -70,7 +70,8 @@ enum Device4Role {
     D4_LOG_NETWORK = 2,     // Logger
     D4_SBUS_UDP_TX = 3,     // SBUS→UDP only
     D4_SBUS_UDP_RX = 4,     // UDP→SBUS only
-    D4_CRSF_TEXT = 5         // CRSF text output via UDP
+    D4_CRSF_TEXT = 5,        // CRSF text output via UDP
+    D4_NMEA_TCP = 6          // NMEA TCP server: streams NMEA sentences to TCP clients
 };
 
 // Device 5 role (Bluetooth - Classic SPP on MiniKit, BLE on S3)

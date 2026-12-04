@@ -4,6 +4,7 @@
 
 ### Changes since alpha3
 - **NMEA protocol** (Protocol Optimization → NMEA): only checksum-valid NMEA 0183 sentences (`$...`, AIS `!...`) are passed on, whole, to every output (USB, UDP, UART2/3, Bluetooth); binary data and noise between them are skipped. With Device 2 = USB, "NMEA filter USB → GPS" lets only NMEA from the PC through - turn it off for binary UBX commands (u-center). Protocol statistics show sentences and dropped lines. Not tested with a GNSS receiver yet. Based on [PR #4](https://github.com/zvldz/ESP32-UART-Bridge/pull/4) by @visilya
+- **NMEA TCP server** (Device 4 role "NMEA TCP Server", default port 10110): GNSS programs (QGNSS, u-center, OpenCPN, RTKLIB, gpsd) connect to the bridge over TCP and receive the NMEA sentences from Device 1; the protocol switches to NMEA automatically. Up to 8 clients (2 on MiniKit; the oldest is closed for a new one); each sentence is written whole - a slow client misses a sentence instead of getting part of it; nothing is buffered while no client is connected. Device 4 status shows the client count. Not tested with a GNSS receiver yet. Based on [PR #4](https://github.com/zvldz/ESP32-UART-Bridge/pull/4) by @visilya
 - **RGB LED: swap red / green** option (Advanced Configuration, boards with an RGB LED) for WS2812 LEDs wired GRB instead of RGB. Based on [PR #4](https://github.com/zvldz/ESP32-UART-Bridge/pull/4) by @visilya
 - **OTA**: a refused upload no longer reads "Update failed: Update failed: ..."
 

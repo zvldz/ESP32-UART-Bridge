@@ -837,7 +837,8 @@ document.addEventListener('alpine:init', () => {
                 { value: '3_0', label: 'SBUS Output', disabled: noSbusIn },
                 { value: '3_1', label: 'SBUS Text Output', disabled: noSbusIn },
                 { value: '4', label: 'SBUS Input', disabled: crsf },  // UDP is itself an SBUS source
-                { value: '5', label: 'CRSF Text Output', disabled: !crsf }
+                { value: '5', label: 'CRSF Text Output', disabled: !crsf },
+                { value: '6', label: 'NMEA TCP Server', disabled: inputMode }
             ];
         },
 
@@ -951,12 +952,15 @@ document.addEventListener('alpine:init', () => {
             // D4/D5 Bridge carry the telemetry flow, which SBUS/CRSF modes do not have:
             // same predicate as the disabled options in device4Options / device5Options
             if (this.isSbusActive || this.isCrsfActive) {
-                if (this.device4Role === '1') this.device4Role = '0';
+                if (this.device4Role === '1' || this.device4Role === '6') this.device4Role = '0';
                 if (this.device5Role === '1') this.device5Role = '0';
             }
 
             // Auto-set protocol optimization based on active mode
-            if (this.isCrsfActive && this.protocolOptimization !== '3') {
+            const isNmeaTcp = this.device4Role === '6';
+            if (isNmeaTcp && this.protocolOptimization !== '5') {
+                this.protocolOptimization = '5';
+            } else if (this.isCrsfActive && this.protocolOptimization !== '3') {
                 this.protocolOptimization = '3';
             } else if (this.isSbusActive && this.protocolOptimization !== '2') {
                 this.protocolOptimization = '2';
@@ -988,11 +992,12 @@ document.addEventListener('alpine:init', () => {
                 else if (baseRole === '2') this.device4TargetPort = '14560'; // Logger
                 else if (baseRole === '3') this.device4TargetPort = '14551'; // SBUS TX
                 else if (baseRole === '4') this.device4TargetPort = '14552'; // SBUS RX (listen port)
+                else if (baseRole === '6') this.device4TargetPort = '10110'; // NMEA TCP server (listen port)
             }
 
             // Target IP default for TX roles, only when the field is empty: broadcast in AP
             // mode, the browser's own address (usually the GCS host) in Client mode
-            if (baseRole !== '0' && baseRole !== '4' && !this.device4TargetIP?.trim()) {
+            if (baseRole !== '0' && baseRole !== '4' && baseRole !== '6' && !this.device4TargetIP?.trim()) {
                 if (this.wifiMode === '0') {
                     this.device4TargetIP = '192.168.4.255';
                 } else {
@@ -1302,7 +1307,8 @@ document.addEventListener('alpine:init', () => {
                 const baseRole = this.device4Role?.split('_')[0];
                 // TX roles need valid IP (unless auto broadcast is enabled)
                 // Auto Broadcast counts only where it is offered (Client mode, TX role)
-                if (baseRole !== '4' && !(this.showAutoBroadcast && this.device4AutoBroadcast)) {
+                // NMEA TCP server (6) listens: clients connect to it, no target IP
+                if (baseRole !== '4' && baseRole !== '6' && !(this.showAutoBroadcast && this.device4AutoBroadcast)) {
                     const ip = this.device4TargetIP?.trim();
                     if (!ip) {
                         return 'Target IP required';
@@ -1421,6 +1427,7 @@ document.addEventListener('alpine:init', () => {
         },
 
         // Device 4 statistics
+        device4TcpClients: 0,  // NMEA TCP server role: connected clients
         device4TxBytes: 0,
         device4TxPackets: 0,
         device4RxBytes: 0,
@@ -1693,6 +1700,7 @@ document.addEventListener('alpine:init', () => {
                 this.device3Tx = data.device3Tx ?? 0;
 
                 // Device 4
+                this.device4TcpClients = data.device4TcpClients ?? 0;
                 this.device4TxBytes = data.device4TxBytes ?? 0;
                 this.device4TxPackets = data.device4TxPackets ?? 0;
                 this.device4RxBytes = data.device4RxBytes ?? 0;

@@ -14,6 +14,7 @@
 #include "scheduler_tasks.h"
 #include "../wifi/wifi_manager.h"
 #include "protocols/protocol_pipeline.h"
+#include "protocols/tcp_nmea_sender.h"
 #include "protocols/sbus_router.h"
 #include "protocols/sbus_fast_parser.h"
 #include "protocols/rc_channels.h"
@@ -324,6 +325,10 @@ static void populateApiStatus(JsonDocument& doc) {
         doc["device4TxPackets"] = g_deviceStats.device4.txPackets.load(std::memory_order_relaxed);
         doc["device4RxBytes"] = g_deviceStats.device4.rxBytes.load(std::memory_order_relaxed);
         doc["device4RxPackets"] = g_deviceStats.device4.rxPackets.load(std::memory_order_relaxed);
+        if (config.device4.role == D4_NMEA_TCP) {
+            extern TcpNmeaSender* g_tcpNmeaSender;
+            doc["device4TcpClients"] = g_tcpNmeaSender ? (int)g_tcpNmeaSender->getClientCount() : 0;
+        }
     }
 
 #if defined(MINIKIT_BT_ENABLED) || defined(BLE_ENABLED)
@@ -634,7 +639,7 @@ void handleSaveJson(AsyncWebServerRequest *request) {
 
     if (doc.containsKey("device4_role")) {
         int role = doc["device4_role"];
-        if (role >= D4_NONE && role <= D4_CRSF_TEXT && role != cfg.device4.role) {
+        if (role >= D4_NONE && role <= D4_NMEA_TCP && role != cfg.device4.role) {
             cfg.device4.role = role;
             configChanged = true;
             log_msg(LOG_INFO, "Device 4 role: %d", role);

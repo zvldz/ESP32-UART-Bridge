@@ -7,6 +7,7 @@
 #include "sbus_router.h"
 #include "terminal_parser.h"
 #include "nmea_parser.h"
+#include "tcp_nmea_sender.h"
 #include <cstdarg>
 #if defined(MINIKIT_BT_ENABLED)
 #include "bluetooth_sender.h"
@@ -19,11 +20,16 @@
 // per-channel arrays (no bounds check there); the highest one used is 5
 static_assert(MAVLINK_COMM_NUM_BUFFERS >= 6, "MAVLINK_COMM_NUM_BUFFERS must cover MavlinkParser channels 0..5");
 
+// NMEA TCP sender (Device 4 NMEA TCP server role); the server callbacks in
+// main.cpp add and remove its clients. Lives as long as the pipeline
+TcpNmeaSender* g_tcpNmeaSender = nullptr;
+
 ProtocolPipeline::ProtocolPipeline(BridgeContext* context) :
     activeFlows(0),
     ctx(context),
     sharedRouter(nullptr),
-    crsfParser(nullptr) {
+    crsfParser(nullptr),
+    udpSenderDev4(nullptr) {
     // Initialize sender slots to nullptr
     for (size_t i = 0; i < MAX_SENDERS; i++) {
         senders[i] = nullptr;
@@ -148,8 +154,8 @@ void ProtocolPipeline::setupFlows(Config* config) {
         telemetryMask |= SENDER_UART3;
     }
     
-    // Device4 routing - ONLY for BRIDGE mode, not for LOGGER
-    if (config->device4.role == D4_NETWORK_BRIDGE) {
+    // Device4 routing - ONLY for BRIDGE mode and the NMEA TCP server, not for LOGGER
+    if (config->device4.role == D4_NETWORK_BRIDGE || config->device4.role == D4_NMEA_TCP) {
         telemetryMask |= SENDER_UDP;
     }
 
@@ -684,8 +690,17 @@ void ProtocolPipeline::createSenders(Config* config) {
             }
 
             senders[IDX_DEVICE4] = udpSender;
+            udpSenderDev4 = udpSender;
             log_msg(LOG_INFO, "Created UDP sender at index %d for role %d", IDX_DEVICE4, config->device4.role);
         }
+    }
+
+    // Device4 - NMEA TCP server sender (clients are added by the server in main.cpp)
+    if (config->device4.role == D4_NMEA_TCP) {
+        TcpNmeaSender* tcpSender = new TcpNmeaSender();
+        senders[IDX_DEVICE4] = tcpSender;
+        g_tcpNmeaSender = tcpSender;
+        log_msg(LOG_INFO, "Created NMEA TCP sender at index %d", IDX_DEVICE4);
     }
     
     // UART1 sender
@@ -1283,9 +1298,9 @@ void ProtocolPipeline::appendStatsToJson(JsonDocument& doc) {
     }
 
     // Add UDP batching stats for UDP sender
-    if (senders[IDX_DEVICE4]) {
+    if (udpSenderDev4) {
         JsonObject udpStats = stats["udpBatching"].to<JsonObject>();
-        ((UdpSender*)senders[IDX_DEVICE4])->getBatchingStats(udpStats);
+        udpSenderDev4->getBatchingStats(udpStats);
     }
     
     // Add router statistics if MAVLink routing active

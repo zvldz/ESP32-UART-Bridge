@@ -111,6 +111,7 @@ const char* getDevice4RoleName(uint8_t role) {
     case D4_SBUS_UDP_TX: return "SBUS→UDP (TX only)";
     case D4_SBUS_UDP_RX: return "UDP→SBUS (RX only)";
     case D4_CRSF_TEXT: return "CRSF Text Output";
+    case D4_NMEA_TCP: return "NMEA TCP Server";
     default: return "Unknown";
   }
 }

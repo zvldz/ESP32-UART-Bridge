@@ -20,6 +20,7 @@
 // System/Arduino headers
 #include <string.h>
 #include <DNSServer.h>
+#include "../protocols/tcp_nmea_sender.h"
 
 // External objects
 extern Config config;
@@ -726,6 +727,18 @@ void wifiStop() {
     extern AsyncUDP* udpTransport;
     if (udpTransport) {
         udpTransport->close();
+    }
+
+    // 3b. NMEA TCP server: drop and close the clients through the sender (it
+    // keeps running and stops writing once its list is empty), then stop
+    // listening. The server object is kept, like the web server above
+    extern AsyncServer* g_nmeaTcpServer;
+    extern TcpNmeaSender* g_tcpNmeaSender;
+    if (g_tcpNmeaSender) {
+        g_tcpNmeaSender->closeAll();
+    }
+    if (g_nmeaTcpServer) {
+        g_nmeaTcpServer->end();
     }
 
     // 4. Clean up DNS server

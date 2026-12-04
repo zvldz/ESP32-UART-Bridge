@@ -58,6 +58,9 @@ private:
 
     // CRSF parser (stored for output registration in createSenders)
     CrsfParser* crsfParser;
+
+    // Device 4 UDP sender, typed (senders[IDX_DEVICE4] may hold another sender type)
+    UdpSender* udpSenderDev4;
     
     // Data flows array
     DataFlow flows[MAX_FLOWS];
@@ -114,6 +117,8 @@ public:
     
     // Sender access for statistics
     PacketSender* getSender(size_t index) const;
+    // Device 4 UDP sender, nullptr when Device 4 is not a UDP role
+    UdpSender* getUdpSender() const { return udpSenderDev4; }
     size_t getSenderCount() const { return MAX_SENDERS; }  // Fixed count
 
     // Flow access for external components

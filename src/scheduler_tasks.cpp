@@ -148,7 +148,7 @@ void initializeScheduler() {
         ProtocolPipeline* pipeline = getProtocolPipeline();
         if (!pipeline) return;
 
-        PacketSender* sender = pipeline->getSender(IDX_DEVICE4);
+        UdpSender* sender = pipeline->getUdpSender();
         if (!sender) return;
 
         String broadcastStr = wifiGetBroadcastIP();
@@ -156,7 +156,7 @@ void initializeScheduler() {
 
         IPAddress broadcastIP;
         if (broadcastIP.fromString(broadcastStr)) {
-            ((UdpSender*)sender)->setBroadcastIP(broadcastIP);
+            sender->setBroadcastIP(broadcastIP);
         }
     });
 

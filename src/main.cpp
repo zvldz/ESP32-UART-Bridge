@@ -29,6 +29,7 @@
 #endif
 #include "uart/uart_dma.h"
 #include "protocols/udp_sender.h"
+#include "protocols/tcp_nmea_sender.h"
 #include "circular_buffer.h"
 #include <AsyncUDP.h>
 
@@ -64,6 +65,10 @@ UsbInterface* usbInterface = NULL;
 // UDP transport for Device4
 AsyncUDP* udpTransport = nullptr;
 CircularBuffer* udpRxBuffer = nullptr;
+
+// NMEA TCP server for Device4 (its sender lives in the protocol pipeline)
+AsyncServer* g_nmeaTcpServer = nullptr;
+extern TcpNmeaSender* g_tcpNmeaSender;
 
 // Mutexes for thread safety
 SemaphoreHandle_t logMutex = NULL;
@@ -223,6 +228,12 @@ void setup() {
         if (config.protocolOptimization != PROTOCOL_SBUS) {
             config.protocolOptimization = PROTOCOL_SBUS;
             log_msg(LOG_INFO, "Auto-detected SBUS devices, forcing protocol optimization to SBUS");
+            config_save(&config);
+        }
+    } else if (config.device4.role == D4_NMEA_TCP) {
+        if (config.protocolOptimization != PROTOCOL_NMEA) {
+            config.protocolOptimization = PROTOCOL_NMEA;
+            log_msg(LOG_INFO, "NMEA TCP server role, forcing protocol optimization to NMEA");
             config_save(&config);
         }
     } else {
@@ -693,6 +704,38 @@ void initNetworkMode() {
             }
         } else {
             log_msg(LOG_ERROR, "Failed to create UDP transport");
+        }
+    }
+
+    // NMEA TCP server for Device4: every client gets the NMEA sentences from
+    // Device 1. Clients are owned here: deleted in their disconnect callback
+    // after the sender has dropped them
+    if (config.device4.role == D4_NMEA_TCP) {
+        g_nmeaTcpServer = new (std::nothrow) AsyncServer(config.device4_config.port);
+        if (g_nmeaTcpServer) {
+            g_nmeaTcpServer->onClient([](void* arg, AsyncClient* client) {
+                if (!client) return;
+                client->onDisconnect([](void* cbArg, AsyncClient* c) {
+                    if (g_tcpNmeaSender) g_tcpNmeaSender->removeClient(c);
+                    delete c;
+                });
+                client->onError([](void* cbArg, AsyncClient* c, int8_t error) {
+                    // A disconnect callback follows and frees the client
+                    if (g_tcpNmeaSender) g_tcpNmeaSender->removeClient(c);
+                });
+                if (g_tcpNmeaSender) {
+                    client->setNoDelay(true);
+                    g_tcpNmeaSender->addClient(client);
+                } else {
+                    // Pipeline not created yet: refuse; the disconnect callback frees it
+                    log_msg(LOG_WARNING, "NMEA TCP client refused: bridge not started yet");
+                    client->close();
+                }
+            }, nullptr);
+            g_nmeaTcpServer->begin();
+            log_msg(LOG_INFO, "NMEA TCP server listening on port %u", config.device4_config.port);
+        } else {
+            log_msg(LOG_ERROR, "Failed to create NMEA TCP server");
         }
     }
 
