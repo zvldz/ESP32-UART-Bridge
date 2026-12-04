@@ -1,5 +1,10 @@
 # CHANGELOG
 
+## v2.30.0-beta1 (in progress)
+
+### Changes since alpha3
+- **OTA**: a refused upload no longer reads "Update failed: Update failed: ..."
+
 ## v2.30.0-alpha3
 
 > **Pre-release for testing.** Built from the `audit` branch. Tested on hardware so far: MiniKit BLE (WiFi + BLE + web interface + MAVLink parameter download, phone pairing under telemetry), MiniKit BT (Classic SPP), ESP32-S3-Zero BLE (pairing, data both ways, USB COM port through reboot, crash log). Not yet tested on hardware: USB Host, SBUS inputs/outputs, the web flasher upgrade from 2.20 and OTA. Please report what works and what does not.
