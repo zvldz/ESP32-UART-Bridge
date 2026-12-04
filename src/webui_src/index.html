@@ -1136,15 +1136,17 @@
                                         <span>Target-only Routing</span>
                                     </label>
                                 </div>
-                                <div id="nmea-usb-filter-section" x-show="$store.app.showNmeaUsbFilter">
-                                    <label class="checkbox-label" title="On: only valid NMEA sentences from the PC (USB) reach the GPS. Off: everything passes (needed for binary UBX commands, e.g. u-center)">
+                                <!-- NMEA input filters: one column next to the protocol select -->
+                                <div id="nmea-filter-section" x-show="$store.app.showNmeaUsbFilter || $store.app.showNmeaTcpFilter"
+                                     style="display: flex; flex-direction: column; gap: 4px;">
+                                    <label class="checkbox-label" x-show="$store.app.showNmeaUsbFilter"
+                                           title="On: only valid NMEA sentences from the PC (USB) reach the GPS. Off: everything passes (needed for binary UBX commands, e.g. u-center)">
                                         <input type="checkbox" id="nmea-usb-filter" name="nmea_usb_filter"
                                                x-model="$store.app.nmeaUsbInputFilter">
                                         <span>NMEA filter USB &rarr; GPS</span>
                                     </label>
-                                </div>
-                                <div id="nmea-tcp-filter-section" x-show="$store.app.showNmeaTcpFilter">
-                                    <label class="checkbox-label" title="On: only valid NMEA sentences from TCP clients reach the GPS. Off: everything passes (needed for binary UBX commands and RTCM corrections)">
+                                    <label class="checkbox-label" x-show="$store.app.showNmeaTcpFilter"
+                                           title="On: only valid NMEA sentences from TCP clients reach the GPS. Off: everything passes (needed for binary UBX commands and RTCM corrections)">
                                         <input type="checkbox" id="nmea-tcp-filter" name="nmea_tcp_filter"
                                                x-model="$store.app.nmeaTcpInputFilter">
                                         <span>NMEA filter TCP &rarr; GPS</span>
