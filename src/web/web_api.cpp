@@ -11,6 +11,7 @@
 #include "defines.h"
 #include "crashlog.h"
 #include "diagnostics.h"
+#include "../heap_report.h"
 #include "scheduler_tasks.h"
 #include "../wifi/wifi_manager.h"
 #include "protocols/protocol_pipeline.h"
@@ -413,6 +414,17 @@ void handleApiStatus(AsyncWebServerRequest *request) {
 
     JsonDocument doc;
     populateApiStatus(doc);
+
+    auto* res = request->beginResponseStream("application/json");
+    res->addHeader("Connection", "close");
+    serializeJson(doc, *res);
+    request->send(res);
+}
+
+// Handle /api/heap - boot-stage heap checkpoints, current heap, task stacks
+void handleApiHeap(AsyncWebServerRequest *request) {
+    JsonDocument doc;
+    heapReportToJson(doc);
 
     auto* res = request->beginResponseStream("application/json");
     res->addHeader("Connection", "close");

@@ -12,6 +12,7 @@
 #include "crashlog.h"
 #include "usb/usb_interface.h"
 #include "diagnostics.h"
+#include "heap_report.h"
 #include "system_utils.h"
 #include "scheduler_tasks.h"
 #include "device_init.h"
@@ -148,6 +149,7 @@ void setup() {
 
     // NOW initialize logging
     logging_init();
+    heapCheckpoint("boot + logging");
 
     // Build time tells apart two images with the same version string
     log_msg(LOG_INFO, "%s v%s starting (built %s %s)", config.device_name.c_str(),
@@ -184,6 +186,7 @@ void setup() {
     log_msg(LOG_INFO, "Loading configuration...");
     config_load(&config);
     log_msg(LOG_INFO, "Configuration loaded");
+    heapCheckpoint("LittleFS + config");
     BOOT_MARK("config loaded: D1=%d D2=%d D3=%d D4=%d wifi_mode=%d ap_mode=%d",
               config.device1.role, config.device2.role, config.device3.role,
               config.device4.role, config.wifi_mode, config.wifi_ap_mode);
@@ -251,12 +254,14 @@ void setup() {
 
     // Initialize devices based on configuration
     initDevices();
+    heapCheckpoint("devices");
 
     // Initialize hardware
     log_msg(LOG_INFO, "Initializing pins...");
     initPins();
     leds_init();
     log_msg(LOG_INFO, "Hardware initialized");
+    heapCheckpoint("pins + LEDs");
 
 #if defined(BOARD_MINIKIT_ESP32)
     // Update uptime after LED init (user sees LED = can press RESET)
@@ -278,9 +283,13 @@ void setup() {
 #if defined(BLE_ENABLED)
     initDevice5BLE();
 #endif
+#if defined(MINIKIT_BT_ENABLED) || defined(BLE_ENABLED)
+    heapCheckpoint("Bluetooth");
+#endif
 
     // Initialize TaskScheduler
     initializeScheduler();
+    heapCheckpoint("scheduler");
 
     // Mode-specific initialization
     if (bridgeMode == BRIDGE_STANDALONE) {
@@ -305,6 +314,7 @@ void setup() {
 
     // Create FreeRTOS tasks
     createTasks();
+    heapCheckpoint("tasks");
 
 #if defined(MINIKIT_BT_ENABLED)
     // Log BT status after network is up (so it appears in UDP logs)
@@ -380,6 +390,8 @@ void loop() {
 
     // Execute all scheduled tasks
     taskScheduler.execute();
+
+    heapCheckpointLate();
 
     // Small delay to prevent watchdog issues
     vTaskDelay(pdMS_TO_TICKS(10));
@@ -586,6 +598,7 @@ void initStandaloneMode() {
 
     // Initialize common devices (UART DMA, USB, Device1)
     initCommonDevices();
+    heapCheckpoint("bridge devices");
 
     log_msg(LOG_INFO, "UART Bridge ready - transparent forwarding active");
 }
@@ -632,9 +645,11 @@ void initNetworkMode() {
 
     // Set network as active
     systemState.networkActive = true;
+    heapCheckpoint("WiFi");
 
     // Initialize common devices (UART DMA, USB, Device1)
     initCommonDevices();
+    heapCheckpoint("bridge devices");
 
     // Initialize UDP transport for Device4
     if (config.device4.role == D4_NETWORK_BRIDGE ||
@@ -763,8 +778,11 @@ void initNetworkMode() {
         }
     }
 
+    heapCheckpoint("network services");
+
     // Initialize web server
     webserver_init(&config, &systemState);
+    heapCheckpoint("web server");
 }
 
 //================================================================
