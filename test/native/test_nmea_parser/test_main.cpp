@@ -175,6 +175,38 @@ void test_sentence_across_buffer_wrap() {
     TEST_ASSERT_EQUAL_STRING(s.c_str(), out[0].c_str());
 }
 
+void test_truncated_sentence_glued_to_next() {
+    // Sentence cut off before its checksum and terminator, the next one
+    // follows directly: only the broken part is dropped
+    std::string s = sentence(GGA);
+    feed(std::string("$GPRMC,123519,A,48") + s);
+    auto out = drain();
+    TEST_ASSERT_EQUAL(1, out.size());
+    TEST_ASSERT_EQUAL_STRING(s.c_str(), out[0].c_str());
+    TEST_ASSERT_EQUAL(1, stats.detectionErrors);
+    TEST_ASSERT_EQUAL(0, buf->available());
+}
+
+void test_noise_with_dollar_glued_to_next() {
+    // Binary noise containing '$' and no terminator before a sentence
+    const uint8_t noise[] = {0xB5, 0x62, 0x24, 0x01, 0x9F, 0x24, 0x33, 0xC8};
+    buf->write(noise, sizeof(noise));
+    std::string s = sentence(GGA);
+    feed(s);
+    auto out = drain();
+    TEST_ASSERT_EQUAL(1, out.size());
+    TEST_ASSERT_EQUAL_STRING(s.c_str(), out[0].c_str());
+}
+
+void test_non_printable_rejected_despite_checksum() {
+    // Correct checksum over a body with a control byte: still not NMEA
+    std::string body = std::string("GPTXT,01,01,02,AB") + '\x01' + "CD";
+    feed(sentence(body));
+    feed(sentence(std::string("GPTXT,01,01,02,AB") + '\xC8' + "CD"));
+    TEST_ASSERT_EQUAL(0, drain().size());
+    TEST_ASSERT_EQUAL(2, stats.detectionErrors);
+}
+
 void test_stats_count_bytes() {
     std::string a = sentence(GGA);
     std::string b = sentence("GPGSA,A,3,04,05,,09,12,,,24,,,,,2.5,1.3,2.1");
@@ -198,6 +230,9 @@ int main() {
     RUN_TEST(test_crlf_split_between_writes);
     RUN_TEST(test_overlong_line_dropped_then_resync);
     RUN_TEST(test_sentence_across_buffer_wrap);
+    RUN_TEST(test_truncated_sentence_glued_to_next);
+    RUN_TEST(test_noise_with_dollar_glued_to_next);
+    RUN_TEST(test_non_printable_rejected_despite_checksum);
     RUN_TEST(test_stats_count_bytes);
     return UNITY_END();
 }

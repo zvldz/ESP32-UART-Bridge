@@ -39,7 +39,9 @@ public:
 #else
     static constexpr size_t MAX_CLIENTS = 8;
     // ~0.3 s of a 150 sentences/s stream (rides out short WiFi stalls). Kept
-    // below the 60 blocks of the 128 B memory pool NMEA sentences come from
+    // below the 60 blocks of the 128 B memory pool most sentences come from;
+    // short ones (< 64 B) share 30 blocks of 64 B and fall back to the heap
+    // while a stall fills the queue
     static constexpr size_t QUEUE_PACKETS = 48;
 #endif
     static constexpr size_t QUEUE_BYTES = 4096;

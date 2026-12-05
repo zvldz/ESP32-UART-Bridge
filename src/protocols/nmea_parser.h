@@ -13,7 +13,8 @@
 //   - has '*' followed by the two-hex-digit XOR checksum of the payload
 //   - is terminated by CR, LF or CRLF (the terminator is kept in the packet)
 // Bytes before a sentence start (binary UBX frames, noise) are skipped up to
-// the next '$' / '!' in one step.
+// the next '$' / '!' in one step; a broken sentence glued to the next one
+// (no terminator in between) costs only itself, not the sentence after it.
 class NmeaParser : public ProtocolParser {
 private:
     static constexpr size_t MAX_SENTENCE_LENGTH = 128;  // NMEA max is 82, be generous
@@ -61,11 +62,16 @@ private:
         return {0, 0};
     }
 
-    // Validate a sentence in [p, p+len) without its terminator: XOR checksum
-    // of the bytes between the start char and '*' must match the two hex digits
+    // Validate a sentence in [p, p+len) without its terminator: printable ASCII
+    // only (binary noise can match the one-byte checksum by chance), and the
+    // XOR checksum of the bytes between the start char and '*' must match the
+    // two hex digits
     static bool isValidSentence(const uint8_t* p, size_t len) {
         if (len < MIN_SENTENCE_LENGTH - 2) return false;
         if (!isSentenceStart(p[0])) return false;
+        for (size_t i = 1; i < len; i++) {
+            if (p[i] < 0x20 || p[i] > 0x7E) return false;
+        }
 
         uint8_t checksum = 0;
         size_t star = 0;
@@ -121,6 +127,18 @@ public:
                 if (stats) stats->detectionErrors++;
             }
             return result;
+        }
+
+        // Another sentence start inside the line: what comes before it is a
+        // broken sentence (cut off, or noise containing '$') glued to the next
+        // one. Drop only that part; the next pass parses the sentence after it.
+        // '$' and '!' are reserved in NMEA and never appear inside a field
+        for (size_t i = 1; i < line.payloadLen; i++) {
+            if (isSentenceStart(p[i])) {
+                result.bytesConsumed = i;
+                if (stats) stats->detectionErrors++;
+                return result;
+            }
         }
 
         if (!isValidSentence(p, line.payloadLen)) {
