@@ -1083,7 +1083,9 @@
                                            x-model="$store.app.device4TargetPort"
                                            class="w-80" min="1" max="65535">
                                 </div>
-                                <div style="display: flex; flex-direction: column; gap: 2px; align-self: flex-end; align-items: flex-start; margin-bottom: 5px;">
+                                <!-- Checkbox column centred on the input boxes (min-height = input height,
+                                     margin = input margin), with one checkbox or two -->
+                                <div style="display: flex; flex-direction: column; justify-content: center; gap: 2px; align-self: flex-end; align-items: flex-start; min-height: 38px; margin: 5px 0;">
                                     <label class="checkbox-label" title="Disable only if your GCS doesn't support batched packets">
                                         <input type="checkbox" name="udp_batching" id="udp_batching"
                                                :checked="$store.app.device4Role.startsWith('3') ? true : ($store.app.device4Role === '5' || $store.app.device4Role === '6') ? false : $store.app.udpBatching"
@@ -1092,7 +1094,7 @@
                                         <span>Batching</span>
                                     </label>
                                     <label id="device4_auto_broadcast_group" class="checkbox-label"
-                                           :style="{ visibility: $store.app.showAutoBroadcast ? 'visible' : 'hidden' }"
+                                           x-show="$store.app.showAutoBroadcast"
                                            title="Use broadcast IP from DHCP subnet (Client mode only)">
                                         <input type="checkbox" name="device4_auto_broadcast" id="device4_auto_broadcast"
                                                x-model="$store.app.device4AutoBroadcast">
