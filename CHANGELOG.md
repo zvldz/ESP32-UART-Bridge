@@ -1,5 +1,12 @@
 # CHANGELOG
 
+## v2.30.0-beta2
+
+### Changes since beta1
+- **Boards we don't support, with other pins** (same chip as a supported board: ESP32-S3, or ESP32 WROOM-32 like the MiniKit): build your own env from `platformio_local.ini` in the project root (ignored by git) without editing the source - extend the env of your chip, override the Device 1/2/3 UART, RTS/CTS, LED and BOOT button pins with `-D` flags and set a board name for the web UI. Example for the ESP32-2432S028R "Cheap Yellow Display" in `examples/platformio_local.example.ini`, see README → Unsupported Boards. No CI builds, no web flasher images, not tested by us
+- **Web**: Device 1/2/3 pins and the SBUS source names show the pins the firmware is built with (XIAO Device 3 now in RX/TX order like the other devices: `GPIO 44/43 (D7/D6)`)
+- **Build**: an env without its own sdkconfig file stops with an error instead of building with the sdkconfig of the previous build
+
 ## v2.30.0-beta1
 
 > **Pre-release for testing.** First build from `main` after the audit merge. New since alpha3: NMEA protocol and NMEA TCP server, Device 1 commands, GNSS jamming LED, `/api/heap`. Tested on hardware with synthetic sources only: ArduPilot's NMEA output and a load generator through a USB-UART adapter (S3 Zero BLE, MiniKit BLE) - not yet with a real GNSS receiver. Still not tested on hardware: USB Host, SBUS inputs/outputs, the web flasher upgrade from 2.20 and OTA. Please report what works and what does not.

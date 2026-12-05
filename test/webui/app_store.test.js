@@ -139,9 +139,43 @@ test('S8-018: UART settings shown for D3 Mirror/Bridge only', async () => {
 });
 
 test('F-025: MiniKit BLE recognised as MiniKit (Device 3 pins)', async () => {
-    const h = await loadWithConfig({ boardType: 'minikit_ble', device3Role: '2' });
+    const pins = { d1Rx: 4, d1Tx: 5, d2Rx: 8, d2Tx: 9, d3Rx: 16, d3Tx: 17 };
+    const h = await loadWithConfig({ boardType: 'minikit_ble', device3Role: '2', pins });
     assert.equal(h.app.isMiniKit, true);
     assert.equal(h.app.device3PinsText, 'GPIO 16/17');
+});
+
+// ----------------------------------------------------- pins reported by firmware
+test('custom board: Device 1/2/3 pin texts come from the firmware pins', async () => {
+    const pins = { d1Rx: 27, d1Tx: 22, d2Rx: 40, d2Tx: 41, d3Rx: 35, d3Tx: 26 };
+    const h = await loadWithConfig({ device1Role: '0', device2Role: '1', device3Role: '2', pins });
+    assert.equal(h.app.device1PinsText, 'GPIO 27/22');
+    assert.equal(h.app.device2PinsText, 'GPIO 40/41');
+    assert.equal(h.app.device3PinsText, 'GPIO 35/26');
+
+    h.app.device1Role = '1';   // SBUS IN: RX only
+    h.app.device2Role = '4';   // SBUS OUT: TX only
+    h.app.device3Role = '3';   // Logger: TX only
+    assert.equal(h.app.device1PinsText, 'GPIO 27 (RX)');
+    assert.equal(h.app.device2PinsText, 'GPIO 41 (TX)');
+    assert.equal(h.app.device3PinsText, 'GPIO 26 (TX only)');
+    h.app.device3Role = '4';   // SBUS IN
+    assert.equal(h.app.device3PinsText, 'GPIO 35 (RX)');
+});
+
+test('XIAO keeps its D-pin labels on the firmware pins', async () => {
+    const pins = { d1Rx: 4, d1Tx: 5, d2Rx: 8, d2Tx: 9, d3Rx: 44, d3Tx: 43 };
+    const h = await loadWithConfig({ boardType: 'xiao', device1Role: '0', device3Role: '2', pins });
+    assert.equal(h.app.device1PinsText, 'GPIO 4/5 (D3/D4)');
+    assert.equal(h.app.device3PinsText, 'GPIO 44/43 (D7/D6)');
+});
+
+test('custom board name replaces the board type name; without it the table name stays', async () => {
+    let h = await loadWithConfig({ boardType: 'minikit', boardName: 'CYD ESP32-2432S028R' });
+    assert.equal(h.status.boardName, 'CYD ESP32-2432S028R');
+    assert.equal(h.app.isMiniKit, true, 'boardType still drives the UI logic');
+    h = await loadWithConfig({ boardType: 'minikit' });
+    assert.equal(h.status.boardName, 'ESP32 MiniKit');
 });
 
 // ------------------------------------------------------------------ save flow

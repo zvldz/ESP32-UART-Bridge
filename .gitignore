@@ -46,6 +46,8 @@ scripts/mp_log_filter.sh
 scripts/mp_start.bat
 
 chat.txt
+# User envs for unsupported boards
+/platformio_local*.ini
 compile_commands.json
 *.code-workspace
 CLAUDE.md

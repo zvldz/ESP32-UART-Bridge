@@ -22,10 +22,11 @@ Smaller leftovers from the platform step:
 
 ### 2.30.0-beta2 plan 🟢
 
-- [ ] **Custom pins for non-standard boards, step 1** (details: "Custom UART pin assignment" under UART Improvements):
-  `extra_configs = platformio_local*.ini` (gitignored), `#ifndef`-guarded pin defines, a tracked
-  `platformio_local.example.ini` (CYD example extending the MiniKit env), README "Unsupported boards" note.
-  Check: build the example env locally, pins overridden; normal envs and CI unchanged
+- [x] **Custom pins for non-standard boards, step 1** (details: "Custom UART pin assignment" under UART Improvements):
+  `extra_configs = platformio_local*.ini` (gitignored), `#ifndef`-guarded pin defines, `custom_sdkconfig_env`
+  (a missing sdkconfig now stops the build), `examples/platformio_local.example.ini` (CYD), README "Unsupported
+  Boards". The web UI shows the pins from `/api/config` (`pins`) and `CUSTOM_BOARD_NAME`. Checked: `cyd` and
+  `zero_production` build, native `test_board_pins`, web UI tests
 - [ ] **R2D2 RC text format** (details: "R2D2 RC text format support" under Advanced Protocol Management)
 - [ ] **TX line inversion** - only because it can be checked without a test stand: a jumper D1 TX -> D1 RX,
   Terminal mode, RX invert + TX invert on; what is typed comes back intact (two inversions cancel out; a TX
@@ -394,7 +395,7 @@ Tier 1 and Tier 2 are in place: `pio test -e native` (host unit tests, Unity), `
     - pin `#define`s `#ifndef`-guarded (option 1 above) so `-D` wins
     - the multi-core `#error` stays, but is skipped with an explicit `-D ALLOW_UNSUPPORTED_BOARD` (so nobody builds for a single-core chip by accident); core numbers in `defines.h` fall back to 0 under `CONFIG_FREERTOS_UNICORE`
     - README: a short "Unsupported boards" note with an example env and the limits (no CI builds, no web flasher images, no testing; single core = lower throughput)
-  - **Step 1 (beta2)**: custom pins only - see "2.30.0-beta2 plan" at the top
+  - **Step 1 (beta2) - done**: custom pins only - see "2.30.0-beta2 plan" at the top
   - [ ] **Step 2 - other chips (single-core, RISC-V: C3 / C6 ...), later**. No support promised: the goal is that
     someone can experiment without forking. What it takes, from fork `0xD34D` (`576bcbb`, XIAO ESP32-C6 on v2.19.0)
     and our code:

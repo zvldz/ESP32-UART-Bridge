@@ -131,6 +131,20 @@ static void populateApiConfig(JsonDocument& doc) {
     doc["usbHostSupported"] = true;
 #endif
 
+    // Display name of a custom board env; boardType above keeps driving the UI logic
+#ifdef CUSTOM_BOARD_NAME
+    doc["boardName"] = CUSTOM_BOARD_NAME;
+#endif
+
+    // UART pins the firmware is built with (custom board envs may override them)
+    JsonObject pins = doc["pins"].to<JsonObject>();
+    pins["d1Rx"] = UART_RX_PIN;
+    pins["d1Tx"] = UART_TX_PIN;
+    pins["d2Rx"] = DEVICE2_UART_RX_PIN;
+    pins["d2Tx"] = DEVICE2_UART_TX_PIN;
+    pins["d3Rx"] = DEVICE3_UART_RX_PIN;
+    pins["d3Tx"] = DEVICE3_UART_TX_PIN;
+
     // Feature flags
 #ifdef SBUS_MAVLINK_SUPPORT
     doc["sbusMavlinkEnabled"] = true;
@@ -1440,12 +1454,18 @@ void handleSbusStatus(AsyncWebServerRequest *request) {
     // Sources array
     JsonArray sources = doc["sources"].to<JsonArray>();
 
-    if (config.device1.role == D1_SBUS_IN)
-        addSbusSourceToJson(sources, router, SBUS_SOURCE_DEVICE1, "Device1 (GPIO4)");
-    if (config.device2.role == D2_SBUS_IN)
-        addSbusSourceToJson(sources, router, SBUS_SOURCE_DEVICE2, "Device2 (GPIO8)");
+    // Names carry the RX pin the firmware is built with (differs per board / custom env)
+    if (config.device1.role == D1_SBUS_IN) {
+        static char device1Name[24];
+        snprintf(device1Name, sizeof(device1Name), "Device1 (GPIO%d)", UART_RX_PIN);
+        addSbusSourceToJson(sources, router, SBUS_SOURCE_DEVICE1, device1Name);
+    }
+    if (config.device2.role == D2_SBUS_IN) {
+        static char device2Name[24];
+        snprintf(device2Name, sizeof(device2Name), "Device2 (GPIO%d)", DEVICE2_UART_RX_PIN);
+        addSbusSourceToJson(sources, router, SBUS_SOURCE_DEVICE2, device2Name);
+    }
     if (config.device3.role == D3_SBUS_IN) {
-        // D3 RX pin differs per board (GPIO11 S3, GPIO44 XIAO, GPIO16 MiniKit)
         static char device3Name[24];
         snprintf(device3Name, sizeof(device3Name), "Device3 (GPIO%d)", DEVICE3_UART_RX_PIN);
         addSbusSourceToJson(sources, router, SBUS_SOURCE_DEVICE3, device3Name);

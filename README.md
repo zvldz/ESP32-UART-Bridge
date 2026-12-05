@@ -659,6 +659,16 @@ Each board has multiple build variants:
 - **debug**: Includes crash diagnostics and debug logging for troubleshooting
 - **BLE/BT variants**: Include Bluetooth stack (Device 5), slightly larger firmware size
 
+### Unsupported Boards (custom pins)
+
+A board with the same chip as a supported one (ESP32-S3, or ESP32 WROOM-32 like the MiniKit) but different free pins can be built without editing the source:
+
+1. Copy [`examples/platformio_local.example.ini`](examples/platformio_local.example.ini) to the project root as `platformio_local.ini` (any `platformio_local*.ini` is picked up and is ignored by git, so a project update never overwrites it).
+2. Edit the env there: extend the supported env of your chip, name its sdkconfig in `custom_sdkconfig_env`, and override the pins with `-D` flags (Device 1/2/3 UART, RTS/CTS, LED, BOOT button) and set the board name for the web UI. The web UI shows the pins the firmware is built with. The example is for the ESP32-2432S028R "Cheap Yellow Display".
+3. Build and upload it with `pio run -e <your env> -t upload`.
+
+Limits: this is at your own risk. There are no CI builds or web flasher images for such boards, and we don't test them. Only the pins change, the features stay those of the extended env. Keep Device 1 off GPIO1/GPIO3 on WROOM boards: those are UART0, which Device 2 uses for USB through the board's USB-serial chip.
+
 ## Application Compatibility Notes
 
 ### USB Reset Behavior

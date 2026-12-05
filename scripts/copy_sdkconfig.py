@@ -28,11 +28,19 @@ build_env = env["PIOENV"]
 print("[INFO] custom sdkconfig copy script STARTED")
 print("[INFO] Current environment:", env["PIOENV"])
 
-sdkconfig_src = os.path.join("sdkconfig", f"sdkconfig.{build_env}.defaults")
+# A custom board env (platformio_local*.ini) has no sdkconfig file of its own and names
+# the supported env whose sdkconfig it uses: custom_sdkconfig_env = minikit_production
+sdkconfig_env = env.GetProjectOption("custom_sdkconfig_env", "") or build_env
+
+sdkconfig_src = os.path.join("sdkconfig", f"sdkconfig.{sdkconfig_env}.defaults")
 sdkconfig_dst = "sdkconfig.defaults"
 
-if os.path.isfile(sdkconfig_src):
-    print(f"[INFO] Using {sdkconfig_src} → {sdkconfig_dst}")
-    shutil.copyfile(sdkconfig_src, sdkconfig_dst)
-else:
-    print(f"[WARNING] {sdkconfig_src} not found. Using existing/default sdkconfig.defaults.")
+# Without a matching file the root sdkconfig.defaults would be whatever the previous
+# build copied there (possibly another chip), so stop instead of building with it
+if not os.path.isfile(sdkconfig_src):
+    print(f"[ERROR] {sdkconfig_src} not found. A custom env must set "
+          f"custom_sdkconfig_env to a supported env name (e.g. minikit_production)")
+    env.Exit(1)
+
+print(f"[INFO] Using {sdkconfig_src} → {sdkconfig_dst}")
+shutil.copyfile(sdkconfig_src, sdkconfig_dst)

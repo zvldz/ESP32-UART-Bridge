@@ -39,6 +39,9 @@ document.addEventListener('alpine:init', () => {
 
         // Board info (static)
         boardType: '',
+        customBoardName: '',     // set only by a custom board env (CUSTOM_BOARD_NAME)
+        // UART pins reported by the firmware; S3-Zero values until /api/config loads
+        pins: { d1Rx: 4, d1Tx: 5, d2Rx: 8, d2Tx: 9, d3Rx: 11, d3Tx: 12 },
         version: '',
         arduinoVersion: '',
         idfVersion: '',
@@ -777,49 +780,45 @@ document.addEventListener('alpine:init', () => {
             return `GPIO ${gpio1}/${gpio2}`;
         },
 
-        // Computed: Device 1 pins text
+        // Computed: Device 1 pins text (pins come from the firmware, RX/TX order)
         get device1PinsText() {
+            const p = this.pins;
             if (this.device1Role === '0') {
-                return this._formatGpioPair(4, 5);
+                return this._formatGpioPair(p.d1Rx, p.d1Tx);
             }
-            return this._formatGpio(4) + ' (RX)';  // SBUS IN / CRSF IN
+            return this._formatGpio(p.d1Rx) + ' (RX)';  // SBUS IN / CRSF IN
         },
 
         // Computed: Device 2 pins text
         get device2PinsText() {
             const role = this.device2Role;
-            if (role === '1') return this._formatGpioPair(8, 9);  // UART2
+            const p = this.pins;
+            if (role === '1') return this._formatGpioPair(p.d2Rx, p.d2Tx);  // UART2
             if (role === '2' || role === '5' || role === '6' || role === '7' || role === '8') return 'USB';
-            if (role === '3') return this._formatGpio(8) + ' (RX)'; // SBUS IN
-            if (role === '4') return this._formatGpio(9) + ' (TX)'; // SBUS OUT
+            if (role === '3') return this._formatGpio(p.d2Rx) + ' (RX)'; // SBUS IN
+            if (role === '4') return this._formatGpio(p.d2Tx) + ' (TX)'; // SBUS OUT
             return 'N/A';
         },
 
         // Computed: Device 3 pins text
         get device3PinsText() {
             const role = this.device3Role;
-            const isMiniKit = this.isMiniKit;
-            const isXiao = this.boardType === 'xiao';
+            const p = this.pins;
 
             if (role === '1' || role === '2') {  // UART3 Mirror/Bridge
-                if (isMiniKit) return 'GPIO 16/17';
-                return isXiao ? this._formatGpioPair(43, 44) : 'GPIO 11/12';
+                return this._formatGpioPair(p.d3Rx, p.d3Tx);
             }
             if (role === '3') {  // UART3 Logger
-                if (isMiniKit) return 'GPIO 17 (TX only)';
-                return isXiao ? this._formatGpio(43) + ' (TX only)' : 'GPIO 12 (TX only)';
+                return this._formatGpio(p.d3Tx) + ' (TX only)';
             }
             if (role === '4') {  // SBUS IN
-                if (isMiniKit) return 'GPIO 16 (RX)';
-                return isXiao ? this._formatGpio(44) + ' (RX)' : 'GPIO 11 (RX)';
+                return this._formatGpio(p.d3Rx) + ' (RX)';
             }
             if (role === '5' || role?.startsWith('5')) {  // SBUS OUT
-                if (isMiniKit) return 'GPIO 17 (TX)';
-                return isXiao ? this._formatGpio(43) + ' (TX)' : 'GPIO 12 (TX)';
+                return this._formatGpio(p.d3Tx) + ' (TX)';
             }
             if (role === '6') {  // CRSF Bridge (TX only for Phase 2)
-                if (isMiniKit) return 'GPIO 17 (TX)';
-                return isXiao ? this._formatGpio(43) + ' (TX)' : 'GPIO 12 (TX)';
+                return this._formatGpio(p.d3Tx) + ' (TX)';
             }
             return 'N/A';
         },
@@ -1029,6 +1028,8 @@ document.addEventListener('alpine:init', () => {
 
                 // Board info
                 this.boardType = data.boardType || 's3zero';
+                this.customBoardName = data.boardName || '';
+                if (data.pins) this.pins = { ...this.pins, ...data.pins };
                 this.version = data.version || '';
                 this.arduinoVersion = data.arduinoVersion || '';
                 this.idfVersion = data.idfVersion || '';
@@ -1579,7 +1580,9 @@ document.addEventListener('alpine:init', () => {
 
         // Computed: board name from app store
         get boardName() {
-            const boardType = Alpine.store('app').boardType || 's3zero';
+            const app = Alpine.store('app');
+            if (app.customBoardName) return app.customBoardName;
+            const boardType = app.boardType || 's3zero';
             const names = {
                 'xiao': 'XIAO ESP32-S3',
                 's3supermini': 'ESP32-S3 Super Mini',

@@ -70,69 +70,100 @@ Hardware: ESP32-WROOM-32 based development board
 
 // Device identification
 #define DEVICE_NAME "ESP32 UART Bridge"
-#define DEVICE_VERSION "2.30.0-beta1"
+#define DEVICE_VERSION "2.30.0-beta2"
+
+// Hardware pins: every pin define below is #ifndef-guarded, so a custom board env can
+// override it with -D in build_flags (see examples/platformio_local.example.ini)
 
 // Hardware pins - Device 1 (Main UART)
-#if defined(BOARD_MINIKIT_ESP32)
+#ifndef BOOT_BUTTON_PIN
+  #if defined(BOARD_MINIKIT_ESP32)
     #define BOOT_BUTTON_PIN     -1   // No BOOT button on MiniKit
-#else
+  #else
     #define BOOT_BUTTON_PIN     0
+  #endif
 #endif
-#define UART_RX_PIN         4   // Zero/SuperMini: GPIO4, XIAO: GPIO4 (D3)
-#define UART_TX_PIN         5   // Zero/SuperMini: GPIO5, XIAO: GPIO5 (D4)
+#ifndef UART_RX_PIN
+  #define UART_RX_PIN         4   // Zero/SuperMini: GPIO4, XIAO: GPIO4 (D3)
+#endif
+#ifndef UART_TX_PIN
+  #define UART_TX_PIN         5   // Zero/SuperMini: GPIO5, XIAO: GPIO5 (D4)
+#endif
 // Board type verification at compile time
 #if defined(BOARD_ESP32_S3_SUPER_MINI) && defined(BOARD_ESP32_S3_ZERO)
   #error "Both BOARD_ESP32_S3_SUPER_MINI and BOARD_ESP32_S3_ZERO are defined - this should not happen"
 #endif
 
-// LED pin varies by board
+// LED pin varies by board. LED_ACTIVE_LOW turns the MiniKit single-color LED logic into LOW=ON
 #if defined(BOARD_ESP32_S3_SUPER_MINI)
-  #define LED_PIN1          48  // WS2815 RGB LED on GPIO48 for Super Mini
+  #define BOARD_PIN_LED     48  // WS2815 RGB LED on GPIO48 for Super Mini
   #define BOARD_TYPE_STRING "ESP32-S3 Super Mini"
 #elif defined(BOARD_XIAO_ESP32_S3)
-  #define LED_PIN1          21  // Single color LED on GPIO21 for XIAO (inverted: LOW=ON)
+  #define BOARD_PIN_LED     21  // Single color LED on GPIO21 for XIAO (inverted: LOW=ON)
   #define BOARD_TYPE_STRING "XIAO ESP32-S3"
   #define LED_TYPE_SINGLE_COLOR  // Blink-only mode (no RGB colors)
 #elif defined(BOARD_MINIKIT_ESP32)
-  #define LED_PIN1          2   // Single color LED on GPIO2 (normal: HIGH=ON)
+  #define BOARD_PIN_LED     2   // Single color LED on GPIO2 (normal: HIGH=ON)
   #define BOARD_TYPE_STRING "ESP32 MiniKit"
   #define LED_TYPE_SINGLE_COLOR  // Blink-only mode (no RGB colors)
-  #define LED_ACTIVE_HIGH        // Normal logic (unlike XIAO which is inverted)
+  #ifndef LED_ACTIVE_LOW
+    #define LED_ACTIVE_HIGH      // Normal logic (unlike XIAO which is inverted)
+  #endif
   #define DEVICE2_UART_NOT_AVAILABLE  // GPIO used by external USB-UART converter (CP210x/CH340)
 #elif defined(BOARD_ESP32_S3_ZERO)
-  #define LED_PIN1          21  // WS2812 RGB LED on GPIO21 for S3-Zero
+  #define BOARD_PIN_LED     21  // WS2812 RGB LED on GPIO21 for S3-Zero
   #define BOARD_TYPE_STRING "ESP32-S3-Zero"
 #else
-  #define LED_PIN1          21  // WS2812 RGB LED on GPIO21 for S3-Zero (default fallback)
+  #define BOARD_PIN_LED     21  // WS2812 RGB LED on GPIO21 for S3-Zero (default fallback)
   #define BOARD_TYPE_STRING "ESP32-S3-Zero (default)"
   #warning "Board type not specified, defaulting to ESP32-S3-Zero configuration"
 #endif
+#ifndef LED_PIN1
+  #define LED_PIN1          BOARD_PIN_LED
+#endif
+
 // RTS/CTS pins vary by board
 #if defined(BOARD_XIAO_ESP32_S3)
-  #define RTS_PIN             1   // XIAO: GPIO1 (D0) - flow control
-  #define CTS_PIN             2   // XIAO: GPIO2 (D1) - flow control
+  #define BOARD_PIN_RTS     1   // XIAO: GPIO1 (D0) - flow control
+  #define BOARD_PIN_CTS     2   // XIAO: GPIO2 (D1) - flow control
 #elif defined(BOARD_MINIKIT_ESP32)
-  #define RTS_PIN             18  // MiniKit: GPIO18 - flow control (GPIO6/7 unavailable)
-  #define CTS_PIN             19  // MiniKit: GPIO19 - flow control
+  #define BOARD_PIN_RTS     18  // MiniKit: GPIO18 - flow control (GPIO6/7 unavailable)
+  #define BOARD_PIN_CTS     19  // MiniKit: GPIO19 - flow control
 #else
-  #define RTS_PIN             6   // Zero/SuperMini: GPIO6 - flow control
-  #define CTS_PIN             7   // Zero/SuperMini: GPIO7 - flow control
+  #define BOARD_PIN_RTS     6   // Zero/SuperMini: GPIO6 - flow control
+  #define BOARD_PIN_CTS     7   // Zero/SuperMini: GPIO7 - flow control
+#endif
+#ifndef RTS_PIN
+  #define RTS_PIN             BOARD_PIN_RTS
+#endif
+#ifndef CTS_PIN
+  #define CTS_PIN             BOARD_PIN_CTS
 #endif
 
 // Device 2 - Secondary UART pins
-#define DEVICE2_UART_RX_PIN 8   // Zero/SuperMini: GPIO8, XIAO: GPIO8 (D8)
-#define DEVICE2_UART_TX_PIN 9   // Zero/SuperMini: GPIO9, XIAO: GPIO9 (D9)
+#ifndef DEVICE2_UART_RX_PIN
+  #define DEVICE2_UART_RX_PIN 8   // Zero/SuperMini: GPIO8, XIAO: GPIO8 (D8)
+#endif
+#ifndef DEVICE2_UART_TX_PIN
+  #define DEVICE2_UART_TX_PIN 9   // Zero/SuperMini: GPIO9, XIAO: GPIO9 (D9)
+#endif
 
 // Device 3 - Logger/Mirror/Bridge pins
 #if defined(BOARD_XIAO_ESP32_S3)
-  #define DEVICE3_UART_RX_PIN 44  // XIAO: GPIO44 (D7) - UART RX
-  #define DEVICE3_UART_TX_PIN 43  // XIAO: GPIO43 (D6) - UART TX
+  #define BOARD_PIN_D3_RX   44  // XIAO: GPIO44 (D7) - UART RX
+  #define BOARD_PIN_D3_TX   43  // XIAO: GPIO43 (D6) - UART TX
 #elif defined(BOARD_MINIKIT_ESP32)
-  #define DEVICE3_UART_RX_PIN 16  // MiniKit: GPIO16 - standard UART2 RX
-  #define DEVICE3_UART_TX_PIN 17  // MiniKit: GPIO17 - standard UART2 TX
+  #define BOARD_PIN_D3_RX   16  // MiniKit: GPIO16 - standard UART2 RX
+  #define BOARD_PIN_D3_TX   17  // MiniKit: GPIO17 - standard UART2 TX
 #else
-  #define DEVICE3_UART_RX_PIN 11  // Zero/SuperMini: GPIO11 - used only in Bridge mode
-  #define DEVICE3_UART_TX_PIN 12  // Zero/SuperMini: GPIO12 - used in all modes
+  #define BOARD_PIN_D3_RX   11  // Zero/SuperMini: GPIO11 - used only in Bridge mode
+  #define BOARD_PIN_D3_TX   12  // Zero/SuperMini: GPIO12 - used in all modes
+#endif
+#ifndef DEVICE3_UART_RX_PIN
+  #define DEVICE3_UART_RX_PIN BOARD_PIN_D3_RX
+#endif
+#ifndef DEVICE3_UART_TX_PIN
+  #define DEVICE3_UART_TX_PIN BOARD_PIN_D3_TX
 #endif
 
 // WiFi settings
