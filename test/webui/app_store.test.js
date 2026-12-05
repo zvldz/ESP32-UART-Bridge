@@ -145,6 +145,20 @@ test('F-025: MiniKit BLE recognised as MiniKit (Device 3 pins)', async () => {
     assert.equal(h.app.device3PinsText, 'GPIO 16/17');
 });
 
+// ------------------------------------------------------- UART line inversion
+test('Device 1 TX inversion is loaded and saved independently of RX', async () => {
+    const h = await loadWithConfig({ uart1InvertRx: false, uart1InvertTx: true });
+    assert.equal(h.app.uart1InvertTx, true);
+    assert.equal(h.app.uart1InvertRx, false);
+    let d = saved(h);
+    assert.equal(d.uart1InvertTx, 1);
+    assert.equal(d.uart1InvertRx, 0);
+    h.app.uart1InvertTx = false;
+    assert.equal(h.app.isDirty, true);
+    d = saved(h);
+    assert.equal(d.uart1InvertTx, 0);
+});
+
 // ------------------------------------------------------------ RC text format
 test('RC text format R2D2 is loaded and saved as a number', async () => {
     const h = await loadWithConfig({ device1Role: '1', device2Role: '5', rcTextFormat: 1 });

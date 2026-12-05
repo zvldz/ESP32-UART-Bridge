@@ -29,6 +29,7 @@ static void setAllNonDefault(Config* c) {
     c->stopbits = UART_STOP_BITS_2;
     c->flowcontrol = true;
     c->uart1InvertRx = true;
+    c->uart1InvertTx = true;
     c->ledSwapRG = true;
     c->gnssJammingLed = true;
     c->uartCmdsCard = true;

@@ -165,6 +165,7 @@ static void populateApiConfig(JsonDocument& doc) {
     doc["stopbits"] = atoi(stop_bits_to_string(config.stopbits));
     doc["flowcontrol"] = config.flowcontrol;
     doc["uart1InvertRx"] = config.uart1InvertRx;
+    doc["uart1InvertTx"] = config.uart1InvertTx;
     doc["ledSwapRG"] = config.ledSwapRG;
     doc["gnssJammingLed"] = config.gnssJammingLed;
     doc["uartCmdsCard"] = config.uartCmdsCard;
@@ -644,6 +645,15 @@ void handleSaveJson(AsyncWebServerRequest *request) {
             cfg.uart1InvertRx = newInvert;
             configChanged = true;
             log_msg(LOG_INFO, "UART1 RX inversion %s", newInvert ? "enabled" : "disabled");
+        }
+    }
+
+    if (doc.containsKey("uart1InvertTx")) {
+        bool newInvert = doc["uart1InvertTx"];
+        if (newInvert != cfg.uart1InvertTx) {
+            cfg.uart1InvertTx = newInvert;
+            configChanged = true;
+            log_msg(LOG_INFO, "UART1 TX inversion %s", newInvert ? "enabled" : "disabled");
         }
     }
 

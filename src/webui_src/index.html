@@ -1343,6 +1343,12 @@
                                                style="width: auto; height: auto; margin: 0;">
                                         Invert RX
                                     </label>
+                                    <label title="Hardware-invert TX line — for devices that expect an inverted UART input. Applies only when Device 1 role = UART1." style="display: inline-flex; align-items: center; gap: 6px; margin: 0;">
+                                        <input type="checkbox" name="uart1InvertTx" id="uart1InvertTx" value="1"
+                                               x-model="$store.app.uart1InvertTx"
+                                               style="width: auto; height: auto; margin: 0;">
+                                        Invert TX
+                                    </label>
                                 </div>
                             </div>
                         </div>

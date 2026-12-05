@@ -13,7 +13,7 @@ const DEFAULT_OUT_RATE = '50';
 // Fields tracked for dirty checking (used in isDirty and _takeSnapshot)
 const TRACKED_FIELDS = [
     'device1Role', 'device2Role', 'device3Role', 'device4Role', 'device5Role',
-    'baudrate', 'databits', 'parity', 'stopbits', 'flowcontrol', 'uart1InvertRx', 'ledSwapRG', 'gnssJammingLed', 'uartCmdsCard',
+    'baudrate', 'databits', 'parity', 'stopbits', 'flowcontrol', 'uart1InvertRx', 'uart1InvertTx', 'ledSwapRG', 'gnssJammingLed', 'uartCmdsCard',
     'wifiMode', 'ssid', 'password', 'wifiApMode', 'wifiTxPower', 'wifiApChannel', 'mdnsHostname',
     'wifiNetwork0Ssid', 'wifiNetwork0Pass', 'wifiNetwork1Ssid', 'wifiNetwork1Pass',
     'wifiNetwork2Ssid', 'wifiNetwork2Pass', 'wifiNetwork3Ssid', 'wifiNetwork3Pass',
@@ -79,6 +79,7 @@ document.addEventListener('alpine:init', () => {
         stopbits: '1',
         flowcontrol: false,  // Boolean for checkbox
         uart1InvertRx: false, // Hardware-invert D1 RX line (D1_UART1 role only)
+        uart1InvertTx: false, // Hardware-invert D1 TX line (D1_UART1 role only)
         ledSwapRG: false,     // RGB LED: swap red/green (GRB-wired WS2812)
         gnssJammingLed: false, // RGB LED shows the GNSS jamming status (NMEA)
         uartCmdsCard: false,   // Device 1 command buttons card on the main page
@@ -1091,6 +1092,7 @@ document.addEventListener('alpine:init', () => {
                 this.stopbits = String(data.stopbits ?? 1);
                 this.flowcontrol = Boolean(data.flowcontrol);  // Convert 0/1 to boolean
                 this.uart1InvertRx = Boolean(data.uart1InvertRx);
+                this.uart1InvertTx = Boolean(data.uart1InvertTx);
                 this.ledSwapRG = Boolean(data.ledSwapRG);
                 this.gnssJammingLed = Boolean(data.gnssJammingLed);
                 this.uartCmdsCard = Boolean(data.uartCmdsCard);
@@ -1234,6 +1236,7 @@ document.addEventListener('alpine:init', () => {
                 stopbits: parseInt(this.stopbits),
                 flowcontrol: this.flowcontrol ? 1 : 0,  // Convert boolean to 0/1
                 uart1InvertRx: this.uart1InvertRx ? 1 : 0,
+                uart1InvertTx: this.uart1InvertTx ? 1 : 0,
                 ledSwapRG: this.ledSwapRG ? 1 : 0,
                 gnssJammingLed: this.gnssJammingLed ? 1 : 0,
                 uartCmdsCard: this.uartCmdsCard ? 1 : 0,

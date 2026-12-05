@@ -165,6 +165,7 @@ typedef struct {
     uart_stop_bits_t stopbits;
     bool flowcontrol;
     bool uart1InvertRx;  // Hardware-invert Device 1 RX line (D1_UART1 role only) — for reading inverted UART sources
+    bool uart1InvertTx;  // Hardware-invert Device 1 TX line (D1_UART1 role only) — for feeding inverted UART inputs
     bool ledSwapRG;      // RGB LED: swap red/green (WS2812 variants wired GRB instead of RGB)
     bool gnssJammingLed; // RGB LED shows the Quectel $PQTMJAMMINGSTATUS status (NMEA mode)
     bool uartCmdsCard;   // Web page: Device 1 command buttons card (see uart_commands.h)

@@ -32,7 +32,8 @@ Smaller leftovers from the platform step:
   (`protocol.rc_text_format`), SBUS via `SbusRouter::getRcTextFormat()`, web dropdown under the device table.
   Tests: native byte-for-byte vs the LUA line, rate limit on R2D2 lines (CRSF, USB, UDP), config, web UI.
   Hardware check still open: SBUS or CRSF input -> text output in R2D2 -> RC-Connector / plugin
-- [ ] **TX line inversion** - only because it can be checked without a test stand: a jumper D1 TX -> D1 RX,
+- [x] **TX line inversion** (`uart1InvertTx`, `uart.invert_tx`, one `uart_set_line_inverse()` mask with RX;
+  tests: config round-trip, web load/save). Hardware loopback still open - only because it can be checked without a test stand: a jumper D1 TX -> D1 RX,
   Terminal mode, RX invert + TX invert on; what is typed comes back intact (two inversions cancel out; a TX
   invert that does nothing returns garbage)
 - [ ] **AP mode: connected clients** (preliminary; details: "Show connected clients info in AP mode" under Web
@@ -356,7 +357,8 @@ Tier 1 and Tier 2 are in place: `pio test -e native` (host unit tests, Unity), `
   - Not 100% reliable (CTS LOW could mean "not connected but grounded" or "connected, wait")
   - Low priority: UI checkbox now works correctly, users can disable manually
 
-- [ ] **TX line inversion (per-device)** 🟢 SMALL — mirror the existing RX inversion added in v2.20.1 for the TX direction. Enables full raw-passthrough of inverted UART protocols without going through a protocol-specific role.
+- [x] **TX line inversion (per-device)** 🟢 SMALL — Device 1 done in 2.30.0-beta2 (Device 3 only if a use case
+  appears). Mirror the existing RX inversion added in v2.20.1 for the TX direction. Enables full raw-passthrough of inverted UART protocols without going through a protocol-specific role.
   - **Scope**: any physical UART where our current RX invert applies. Start with Device 1 UART1 (matches the existing `uart1InvertRx` field), extend to Device 3 UART3 later if a use case appears
   - **Not for protocol roles** — CRSF / SBUS / etc. already handle their protocol-defined inversion internally; TX invert flag is meaningful only for raw UART roles (D1_UART1, D3_UART3)
   - **Not for USB** — the USB-CDC transport has no line-inversion concept

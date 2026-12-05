@@ -115,6 +115,7 @@ void config_init(Config* config) {
     config->stopbits = UART_STOP_BITS_1;
     config->flowcontrol = false;
     config->uart1InvertRx = false;
+    config->uart1InvertTx = false;
     config->ledSwapRG = false;
     config->gnssJammingLed = false;
     config->uartCmdsCard = false;
@@ -331,6 +332,7 @@ bool config_load_from_json(Config* config, const String& jsonString, uint16_t* f
 
         config->flowcontrol = doc["uart"]["flowcontrol"] | false;
         config->uart1InvertRx = doc["uart"]["invert_rx"] | false;
+        config->uart1InvertTx = doc["uart"]["invert_tx"] | false;
     }
 
     // System settings
@@ -561,6 +563,7 @@ static void populateConfigExportJson(JsonDocument& doc, const Config* config) {
     doc["uart"]["stopbits"] = stop_bits_to_string(config->stopbits);
     doc["uart"]["flowcontrol"] = config->flowcontrol;
     doc["uart"]["invert_rx"] = config->uart1InvertRx;
+    doc["uart"]["invert_tx"] = config->uart1InvertTx;
 
     // System settings
     doc["system"]["led_swap_rg"] = config->ledSwapRG;

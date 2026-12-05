@@ -143,20 +143,24 @@ void initMainUART(UartInterface* serial, Config* config, UsbInterface* usb) {
     // Initialize serial port with full configuration
     serial->begin(uartCfg, UART_RX_PIN, UART_TX_PIN);
 
-    // Apply hardware RX inversion if enabled (for reading inverted UART sources
-    // through the generic UART1 bridge — SBUS/F.Port on non-standard wiring, etc.)
-    if (config->uart1InvertRx) {
-        uart_set_line_inverse(UART_NUM_1, UART_SIGNAL_RXD_INV);
+    // Apply hardware line inversion if enabled (inverted UART sources / inputs through
+    // the generic UART1 bridge — SBUS/F.Port on non-standard wiring, etc.). One call:
+    // the mask replaces the previous inversion setting
+    uint32_t invertMask = (config->uart1InvertRx ? UART_SIGNAL_RXD_INV : 0) |
+                          (config->uart1InvertTx ? UART_SIGNAL_TXD_INV : 0);
+    if (invertMask) {
+        uart_set_line_inverse(UART_NUM_1, invertMask);
     }
 
     // Log configuration
-    log_msg(LOG_INFO, "UART configured: %u baud, %s%c%s%s%s",
+    log_msg(LOG_INFO, "UART configured: %u baud, %s%c%s%s%s%s",
             config->baudrate,
             word_length_to_string(config->databits),
             parity_to_string(config->parity)[0],
             stop_bits_to_string(config->stopbits),
             config->flowcontrol ? ", HW Flow Control" : "",
-            config->uart1InvertRx ? ", RX inverted" : "");
+            config->uart1InvertRx ? ", RX inverted" : "",
+            config->uart1InvertTx ? ", TX inverted" : "");
 
     log_msg(LOG_INFO, "Using DMA-accelerated UART");
 

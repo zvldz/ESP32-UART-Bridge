@@ -365,6 +365,7 @@ The web interface allows configuration of:
 - **Stop Bits**: 1 or 2
 - **Parity**: None, Even, Odd
 - **Flow Control**: None or RTS/CTS
+- **Invert RX / Invert TX**: Hardware line inversion of Device 1 (UART role only), for inverted UART sources and inputs (e.g. SBUS / F.Port read or sent as raw bytes); SBUS and CRSF roles set their own inversion
 - **WiFi Settings**: Choose AP or Client mode, configure up to 5 networks for Client mode
 - **WiFi TX Power**: Adjustable transmit power (2-20 dBm) for range/power optimization
 - **USB Mode**: Device (default) or Host mode

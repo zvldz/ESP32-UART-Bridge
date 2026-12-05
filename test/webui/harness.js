@@ -153,7 +153,7 @@ function apiConfig(overrides = {}) {
         boardType: 's3zero', usbHostSupported: true, btSupported: false, bleSupported: false, uart2Available: true,
         pins: { d1Rx: 4, d1Tx: 5, d2Rx: 8, d2Tx: 9, d3Rx: 11, d3Tx: 12 },
         sbusMavlinkEnabled: false,
-        baudrate: 115200, databits: 8, parity: 'none', stopbits: 1, flowcontrol: false, uart1InvertRx: false,
+        baudrate: 115200, databits: 8, parity: 'none', stopbits: 1, flowcontrol: false, uart1InvertRx: false, uart1InvertTx: false,
         ssid: 'ESP-Bridge-ab12', password: '12345678', wifiApMode: 2, wifiMode: 0, wifiTxPower: 20, wifiApChannel: 1,
         mdnsHostname: 'ESP-Bridge-ab12', defaultHostname: 'ESP-Bridge-ab12',
         wifiNetworks: Array.from({ length: 5 }, () => ({ ssid: '', password: '', hidden: false })),
