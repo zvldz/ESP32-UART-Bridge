@@ -2,6 +2,24 @@
 
 ## ACTIVE TASKS 🔄
 
+### 2.30 beta: hardware checks still open 🟡
+
+Everything else in 2.30 has been run on hardware; these have not (or only synthetically):
+- [ ] **USB Host** on the `espressif/usb` component: connect, data both ways, re-plug, pipe recovery
+- [ ] **SBUS** inputs / outputs, failover
+- [ ] **Upgrade from 2.20 with the web flasher** (new 4 MB flash layout) and **web OTA**
+- [ ] **WebSocket terminal** under load with several clients; **config import** of a real export
+- [ ] **NMEA with a real GNSS receiver** (so far ArduPilot's NMEA output and a load generator): TCP server, filters,
+  jamming LED, Device 1 commands
+- [ ] **MiniKit: `break:` command** - same UartDMA code and IDF call as S3, only the chip's UART block below IDF
+  differs; low risk
+- [ ] **MiniKit BT: SPP throughput / CPU** after going back from `-Os` to `-O2` (`ca1be21`)
+
+Smaller leftovers from the platform step:
+- [ ] S3 BLE memory: `BT_CTRL_BLE_MAX_ACT` 6 -> 2
+- [ ] Flash-size trade-offs: `SBUS_MAVLINK_SUPPORT` (feature decision, measure its cost); debug envs have only
+  130-170 KB margin (zero_ble_debug 91.5 %, minikit_bt_debug 93.3 %)
+
 ### FUTURE PROTOCOLS & FEATURES 🔵
 
 #### Web Interface Improvements
@@ -15,29 +33,10 @@
 
 - [ ] **Migrate status/logs/crash polling to WebSocket** 🟡 LOW-MEDIUM — most of the web UI still polls `/api/status` (which also carries the crash count) and the logs on `setInterval` (~5s each; paused in hidden tabs and during firmware upload since 2.30). Same pattern as `/ws/terminal` — one persistent WS pushes updates when they happen. Wins: less HTTP+mDNS churn (fewer stale-DNS glitches, one resolve per session vs one per poll), no background-tab throttling, near-real-time UI. Cost: new endpoint + server-side broadcaster + client subscribe/reconnect logic; REST endpoints stay for external tools (MP plugin, curl). Not urgent — polling works fine; do when there's a specific reason (e.g. real-time telemetry in UI).
 
-- [x] **pioarduino platform upgrade** — DONE on the audit branch (`95288e5`, 2026-11-29): `61.04.00` = Arduino core 4.0.0 / ESP-IDF 6.1.1, straight from 3.3.5 without a 3.3.x step (user: one hardware test cycle for the final platform). Ships in 2.30 together with the audit fixes, the new 4 MB flash layout and the library upgrades (ESPAsyncWebServer 3.12.1, AsyncTCP 3.6.1, FastLED 3.10.10, TaskScheduler 4.1.1, Alpine 3.17.5)
-  - Done in code: `espressif/usb` managed component for the S3 envs (`custom_component_add`), `usb_config_desc_t` without `val[]`, Arduino 4.0 BT memory hooks `bleInUse()` / `btClassicInUse()`, `esp_bt_gap_set_device_name()`, `MODLOG_1` NimBLE workaround dropped. Needs PlatformIO Core >= 6.2.0; on Windows run pio from cmd/PowerShell (the IDF tools installer refuses MSys/Git Bash). The Arduino BLE library stays out without patching the PlatformIO package; no `esp-modbus`, no IPv6
-  - Sizes (1920 KB slot): zero 72.5 %, zero_ble 83.3 %, xiao 69.9 %, minikit_bt 77.2 %, minikit_ble 81.6 % (+34..78 KB vs 3.3.5)
-  - [x] **Remove the TEMP-DIAG BLE heap logging** - DONE (`5fdd603`, alpha2)
-  - [~] **S3 BLE memory**: UART ring/event buffer in PSRAM + driver 4+4 KB + ALWAYSINTERNAL 4096 gave ~46 KB free with BLE + UART bridge + WiFi + web (was ~15). Done since: MiniKit BLE measured and tuned (`934c602` and later), NimBLE host memory in PSRAM on S3, bridge task stack 16 -> 10 KB (`c9763cf`). Still open: BT_CTRL_BLE_MAX_ACT 6 -> 2
-  - [~] **Hardware checks for the platform step**: done on hardware - MiniKit BLE NUS pairing + RX/TX (also under load), MiniKit BT SPP start + free heap, S3 BLE, WiFi AP/STA and web UI, LED patterns. Still open: USB Host on the new component (connect, data both ways, re-plug, pipe recovery); WebSocket terminal under load with several clients, web OTA, config import on the beta
-  - [ ] **Revisit flash-size trade-offs** now that the slots are 1920 KB: `-Os` on `minikit_bt_production` - DONE, back to -O2 (`ca1be21`, 86.1 %; check BT SPP throughput/CPU on hardware), `SBUS_MAVLINK_SUPPORT` (a feature decision, measure its cost), debug envs fit again (2026-11-30: zero_ble_debug 91.5 %, minikit_bt_debug 93.3 % - the margin is only 130-170 KB)
-  - [x] Arduino 4.0 Ethernet components `dm9051`, `ksz8851snl`, `w5500` added to `custom_component_remove` (`3e63d6b`; nothing was linked)
-  - [x] "Known Issues & Warnings": 3.3.5-pin BLE note dropped - MiniKit BLE passed on hardware
-
 #### Network Improvements
 
-- [x] **UDP batching MTU: default 1400 → 1200 (safe under any tunnel)** — DONE in 2.30.0-alpha1 (`dc09b4f`; the UI knob stays TBD)
-  - `udp_sender.h::MTU_SIZE` is `constexpr 1400` — chosen for max efficiency on direct LAN (MTU 1500 − IP20 − UDP8 = 1472 payload cap, 1400 leaves a ~72 byte cushion). Works everywhere as long as the path is LAN or WiFi direct
-  - **Breaks** the moment ESP sits inside any tunnel:
-    - WireGuard: outer 1500 − WG header ~60 = 1420 inner MTU. Our 1400 payload + our own UDP+IP 28 = 1428 IP packet → on the boundary, fragmentation risk. WG frequently configured with `MTU 1280` for IPv6 safety — there our 1400 fragments immediately
-    - OpenVPN UDP: overhead 50-100 bytes → inner MTU 1400-1450, our packets fragment
-    - IPSec / NAT-T: overhead 80-120 bytes, similar or worse
-  - UDP fragmentation over lossy links is a killer: **losing one fragment = losing the whole IP packet** = losing multiple MAVLink frames coalesced into it. On 4G/mesh/marginal links the impact multiplies
-  - **Fix — change default to `1200`** — per RFC 8085 (UDP Usage Guidelines) 1200 bytes is the recommended safe payload for generic UDP applications, works under practically any tunnel or PPPoE / IPv6 minimum-MTU network. Efficiency loss on direct LAN is minor: overhead ratio 28/1200 = 2.3 % vs 28/1400 = 2.0 %, essentially invisible in throughput
-  - **Configurable via UI — TBD, not decided**: the default should be safe out-of-the-box for everyone. An advanced "UDP MTU" field on the Device 4 config (range 512-1472) would let power users push it back up to 1400 for pure LAN deployments. Skip for the first pass — ship the safer default first, add the knob if real users ask
-  - Where to change: `udp_sender.h` constexpr, plus the two buffer arrays (`atomicBatchBuffer`, `rawBatchBuffer`) sized off it — recompile only, no protocol change
-  - No client / GCS impact — MAVLink is stream-oriented at the receiver, cares about frame boundaries not datagram sizes. Smaller datagrams = same data, just more sendto() calls (still tiny compared to WiFi throughput)
+- [ ] **UDP MTU setting in the web UI** 🔵 LOW - only if users ask: the default is 1200 since 2.30 (safe under
+  tunnels, RFC 8085); a Device 4 "UDP MTU" field (512-1472) would let pure-LAN setups go back to 1400
 
 - [ ] **DNS hostname support in UDP target**
   - Currently only IP address accepted, add `WiFi.hostByName()` resolve
@@ -180,26 +179,9 @@
 
 #### Testing Without Hardware (2.30 cycle, three tiers by ROI)
 
-**Status (2026-11-29):** Tier 1 and Tier 2 DONE on the audit branch - `pio test -e native` runs 25 suites / 193 tests
-(buffers, pool, pipeline flows, all senders, SPP TX gate, UART1 TX service, SBUS router/parser, CRSF/MAVLink parsers
-with replayed ArduPilot SITL telemetry, RAW parser, MAVLink router, rate limiter, config clamps, WiFi selection, quick
-reset; crash log on an in-memory LittleFS, USB Host pipe recovery on a fake IDF controller, UART3/USB/UDP log output,
-config save/load round trip with backup and rollback); `python test/wokwi/run_all.py` runs 7 MiniKit cases; `node --test test/webui/*.test.js` tests the web UI
-store logic (app.js loaded in Node with stub Alpine/DOM/fetch: load/save contract, role/port/IP defaults, validation,
-terminal socket, polling, crash log). Tier 3 not started.
+Tier 1 and Tier 2 are in place: `pio test -e native` (host unit tests, Unity), `python test/wokwi/run_all.py`
+(MiniKit boot / data scenarios in Wokwi), `node --test test/webui/*.test.js` (web UI store logic).
 
-- [x] **Tier 1 — host unit tests (PlatformIO `native` env + Unity)**. The logic is already
-  isolated in classes; the one-time work is thin stubs (FreeRTOS mutexes/portENTER_CRITICAL
-  as no-ops, Arduino millis/micros, log_msg, heap_caps). Targets: CircularBuffer
-  (SPSC + evict-generation), packet pool, SBUS/CRSF/MAVLink parsers on byte dumps
-  (valid/corrupted/fragmented), SbusRouter FSM (failover, priorities, timing keeper with
-  mocked millis — settles the R3 repeat question), sender queue caps/eviction, config
-  clamps (ArduinoJson compiles natively). Would have caught: S1-007, S2-002, S4-008, S4-012.
-- [x] **Tier 2 — Wokwi for VS Code (+ IoT Gateway)** (MiniKit only, see below). Boot-smoke per config matrix
-  ("no ERROR / Guru Meditation in boot log") plus LIVE Web UI: WiFi AP/Client comes up with
-  a real LAN IP, so config import/export and the S1-003/S1-004 failure paths are clickable.
-  Would have caught S4-004 instantly. Unverified: UART line-inversion emulation (SBUS 8E2
-  works, inversion needs a probe test).
 - [ ] **Tier 3 — QEMU (espressif fork) in GitHub Actions**: automate the Tier-2 boot matrix
   headlessly; GDB when needed. Not a DMA-timing tool — it emulates registers, not GDMA/FIFO
   behavior under load.
@@ -254,45 +236,11 @@ terminal socket, polling, crash log). Tier 3 not started.
 - [ ] **USB Host throughput** (S5-031): the host task loop moves one 64-byte URB per >= 11 ms per direction
   (~5.8 KB/s). Enough for the supported radio modems (<= 57600 baud); fix when a faster host device is a target
   (short lib-event timeout or a separate task, IN transfers of 512+ B, several URBs in flight)
-- [x] **`CircularBuffer::writeAll()`** - CLOSED, not needed. Every CircularBuffer has one writer, so a `freeSpace()`
-  check followed by `write()` is safe (free space can only grow in between); the input paths evict instead, the USB
-  whole-message logic sits above TinyUSB, and the UDP log drain would only gain a tighter fit check. In PR #4 the
-  whole-or-nothing write served the NMEA fast path: one 8 KB byte ring (SpscRing) between the UART task and the TCP
-  sender, where sentence boundaries had to survive. Our TCP sender queues one packet per sentence instead. Note for
-  later: a byte ring is leaner than the packet queue (8 KB held ~110 sentences, ~0.7 s at 150/s, vs our 48 / 32
-  pool-limited sentences, ~0.3 / 0.2 s) - if longer WiFi stalls must be ridden out, a whole-sentence byte ring in
-  the TCP sender is the way, and then whole-or-nothing writes matter again
-- [~] **Ports from external PR #4** (author visilya, credit when porting)
-  - [x] NMEA parser + NMEA TCP server - DONE in 2.30.0-beta1 (`c7d8f4c` .. `fba4a08`), reworked and load-tested on
-    S3 Zero and MiniKit; USB Serial/JTAG kept alive across boot on S3 - DONE (`2cc5d28`); LED R/G swap - DONE (`c4fc3d7`)
-  - [x] **BLE advertising interval 20-40 ms -> 100-150 ms** - DONE (`5280f36`) (`bluetooth_ble.cpp` ble_advertise): the author saw
-    WiFi starved on the shared radio while advertising (AP-mode frames > ~1000 B dropped, web UI timeouts).
-    Advertising runs only while no BLE client is connected; cost = slightly slower discovery. Take it, own commit
-  - [x] **`bleInUse()` by the Device 5 role** - DONE: reads the D5 role from Preferences; MiniKit with D5 off
-    releases all Bluetooth memory (`6e71903`)
-  - [x] **UART command presets for Device 1 + after-connect auto-send** - DONE as "Device 1 Commands": a command
-    list file (/uart_cmds.json; type / target / name / cmd / after_connect; text with NMEA checksum fill-in,
-    `hex:`, `break:`) instead of the PR's fixed Quectel presets; buttons per Protocol Optimization mode (main page
-    card behind an Advanced switch, Terminal toolbar menu), custom command field, import add / replace without a
-    reboot, POST only, no config save per command. Checked on S3 Zero through a USB-UART adapter (text, checksum,
-    hex, break, after connect incl. reconnect)
-    - [ ] MiniKit: try `break:` during the beta pass (same UartDMA code and IDF call as S3; only the chip's UART
-      block below IDF differs - low risk, not a blocker)
-    - [ ] Later, if needed: `"checksum"` field for `hex:` commands (UBX Fletcher, CRSF CRC8 - today refused with a
-      clear error), targets other than `device1` (Device 2/3 UART), a per-command confirm for destructive commands
-- [x] **Config import accepted any JSON** - a non-config file imported as all defaults (= factory reset incl. WiFi).
-  FIXED: only a configuration export is accepted (`config_import_check`, native test)
-  - [x] **GNSS jamming indication** - DONE (`4db24f6`): Quectel `$PQTMJAMMINGSTATUS` -> RGB LED as in the PR
-    (green / yellow / red blinking, normal indication 5 s after the last report), but an Advanced checkbox (off by
-    default, shown in NMEA mode), checked on sentences the NMEA parser already validated; status in the NMEA stats.
-    Checked on S3 Zero with statuses sent over the Device 1 UART
-  - [x] **`/api/heap` boot checkpoints** - DONE (`db1c295`): free internal RAM per boot stage (WiFi, bridge devices,
-    network services, web server, tasks, 10 s / 60 s), current heap, task stack headroom; production builds too
-  - [x] **Coex `ESP_COEX_PREFER_WIFI`** - CLOSED, not possible: on IDF 6.1 `esp_coex_preference_set()` is a no-op.
-    `coex_preference_set` in the closed `libcoexist.a` (esp32 and esp32s3) only returns ESP_OK (checked with
-    objdump), so the PR's call did nothing (its log showed ret=0); the WiFi gain the author saw came from the BLE
-    advertising interval change (`5280f36`). No replacement: `esp_coex_status_bit_set/clear` only carries BLE mesh /
-    A2DP states, the airtime split is decided inside the library
+- [ ] **NMEA TCP: ride out longer WiFi stalls** 🔵 LOW - only if needed. The sender queues one packet per sentence
+  (48 on S3 / 32 on MiniKit, ~0.3 / 0.2 s at 150 sentences/s, capped by the 128 B / 64 B packet pools). A byte
+  ring with whole-sentence writes (as PR #4's 8 KB SpscRing: ~110 sentences, ~0.7 s) holds more per KB
+- [ ] **Device 1 commands, later if needed**: a `"checksum"` field for `hex:` commands (UBX Fletcher, CRSF CRC8 -
+  today refused with a clear error), targets other than `device1` (Device 2/3 UART), a per-command confirm
 - [ ] **PlatformIO output hang** (S0-008): `pio` hangs silently when its output is redirected on Windows and a build
   script prints `→`/emoji - pio's output thread dies on UnicodeEncodeError (`proc.py` catches only IOError). Not fixed
   in 6.2.0 or develop (same class as platformio-core#5053). Workaround PYTHONUTF8=1; re-check on a PlatformIO update
@@ -322,14 +270,9 @@ terminal socket, polling, crash log). Tier 3 not started.
 #### BLE Remaining Tasks
 
   - [ ] **LOW**: Check encryption before sending notifications (`desc.sec_state.encrypted`)
-  - [ ] **CHECK FIRST on hardware (audit S5-036 item 8)**: the NUS characteristics require authenticated (MITM) access
-    (`bluetooth_ble_gatt.c`: READ_ENC|READ_AUTHEN, WRITE_ENC|WRITE_AUTHEN) while pairing is Just Works (`sm_io_cap`
-    NO_IO, `sm_mitm` 0) = encrypted but unauthenticated, so NimBLE may reject RX writes (phone -> bridge) with
-    "Insufficient Authentication". Write to RX from a bonded phone and watch UART1 + ATT errors. Pairing area is
-    sensitive (many iterations) - change only after this test
 
-  **Reference**: BLE GATT SBUS (NUS + Just Works pairing + bond persistence + WiFi coexistence) — implemented.
-  Heap: S3 ~60KB free (min ~38KB), MiniKit ~42KB free (min ~16KB). WiFi + BLE + UDP + WebServer work simultaneously.
+  **Reference**: BLE GATT NUS + Just Works pairing + bond persistence + WiFi coexistence - implemented; client
+  writes work since 2.30 (encryption required, no MITM). Current heap figures: `/api/heap` and the 2.30 CHANGELOG.
 
 #### MP Plugin Improvements
 
@@ -439,12 +382,8 @@ terminal socket, polling, crash log). Tier 3 not started.
 
 #### Memory Optimization (MiniKit) 🔵 LOW PRIORITY
 
-  Current situation: ~35KB free heap with WiFi+BT+WebServer enabled
-
-  - [ ] **Scenario A: WiFi only (D5_NONE)**
-    - Release BT memory: `esp_bt_controller_mem_release(ESP_BT_MODE_CLASSIC_BT)` — frees ~30KB
-    - Expected heap: ~65KB — sufficient for stable WiFi+UDP+WebServer
-    - Use case: network telemetry without Bluetooth
+  Done in 2.30: with Device 5 off (and in the temporary AP on MiniKit BT) all Bluetooth memory is released
+  (~118-124 KB free idle); MiniKit BLE runs WiFi + BLE + the web page at ~48 KB free idle. Further options:
 
   - [ ] **Scenario B: BT only (no network)**
     - Release WiFi memory: `esp_wifi_deinit()` + release — frees ~40KB
@@ -466,16 +405,11 @@ terminal socket, polling, crash log). Tier 3 not started.
   - Separate build configs only as last resort
   - Map file analysis: ESPAsyncWebServer ~109KB flash, web_api+web_interface ~97KB flash (static RAM minimal ~65 bytes)
 
-  **Heap reference (MiniKit v2.18.12):**
-  - WiFi+BT+WebServer: ~35KB free (BT stack takes ~40KB static)
-  - BT only (no WiFi): ~70KB free
-  - WiFi only (no BT in sdkconfig): ~76KB free
-
 #### New Protocol Support 🔵 LOW PRIORITY
 
 - [~] **CRSF Protocol** - RC channels and telemetry for ELRS/Crossfire systems
-  - Phase 1-3: ✅ DONE (text/binary/bidirectional outputs via USB, UART3, UDP, BLE)
-  - [ ] Test bidirectional CRSF with flight controller (Phase 3, telemetry back to ELRS RX)
+  - Phase 1-2: ✅ DONE (text / binary outputs via USB, UART3, UDP, BLE)
+  - [ ] Phase 3, telemetry back to the ELRS RX: never worked - see "CRSF reverse channel" under Platform Testing
   - [ ] Per-device filter UI (Phase 4, backend ready — UI currently sets all devices at once)
   - [ ] Telemetry extraction (Phase 4): structured data for web UI (battery, GPS, attitude)
   - [ ] VTX control via MSP-over-CRSF (Phase 5, requires bidirectional wiring)
