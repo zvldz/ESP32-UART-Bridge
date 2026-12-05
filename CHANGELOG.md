@@ -1,6 +1,8 @@
 # CHANGELOG
 
-## v2.30.0-beta1 (in progress)
+## v2.30.0-beta1
+
+> **Pre-release for testing.** First build from `main` after the audit merge. New since alpha3: NMEA protocol and NMEA TCP server, Device 1 commands, GNSS jamming LED, `/api/heap`. Tested on hardware with synthetic sources only: ArduPilot's NMEA output and a load generator through a USB-UART adapter (S3 Zero BLE, MiniKit BLE) - not yet with a real GNSS receiver. Still not tested on hardware: USB Host, SBUS inputs/outputs, the web flasher upgrade from 2.20 and OTA. Please report what works and what does not.
 
 ### Changes since alpha3
 - **NMEA protocol** (Protocol Optimization → NMEA): only checksum-valid NMEA 0183 sentences (`$...`, AIS `!...`) in printable ASCII are passed on, whole, to every output (USB, UDP, UART2/3, Bluetooth); binary data and noise between them are skipped, and a broken sentence (cut off, or noise right before a sentence) costs only itself, not the sentence after it. With Device 2 = USB, "NMEA filter USB → GPS" lets only NMEA from the PC through - turn it off for binary UBX commands (u-center). Protocol statistics show sentences and dropped lines. Tested with ArduPilot's NMEA output and a load generator (~450 sentences/s at 460800 with corrupted data mixed in) on S3 Zero and MiniKit; not yet with a GNSS receiver. Based on [PR #4](https://github.com/zvldz/ESP32-UART-Bridge/pull/4) by @visilya
