@@ -254,8 +254,14 @@ terminal socket, polling, crash log). Tier 3 not started.
 - [ ] **USB Host throughput** (S5-031): the host task loop moves one 64-byte URB per >= 11 ms per direction
   (~5.8 KB/s). Enough for the supported radio modems (<= 57600 baud); fix when a faster host device is a target
   (short lib-event timeout or a separate task, IN transfers of 512+ B, several URBs in flight)
-- [ ] **`CircularBuffer::writeAll()`** - whole-or-nothing write under the same critical section (today callers that
-  need message boundaries pre-check `freeSpace()` by hand: UDP log drain, USB whole-message)
+- [x] **`CircularBuffer::writeAll()`** - CLOSED, not needed. Every CircularBuffer has one writer, so a `freeSpace()`
+  check followed by `write()` is safe (free space can only grow in between); the input paths evict instead, the USB
+  whole-message logic sits above TinyUSB, and the UDP log drain would only gain a tighter fit check. In PR #4 the
+  whole-or-nothing write served the NMEA fast path: one 8 KB byte ring (SpscRing) between the UART task and the TCP
+  sender, where sentence boundaries had to survive. Our TCP sender queues one packet per sentence instead. Note for
+  later: a byte ring is leaner than the packet queue (8 KB held ~110 sentences, ~0.7 s at 150/s, vs our 48 / 32
+  pool-limited sentences, ~0.3 / 0.2 s) - if longer WiFi stalls must be ridden out, a whole-sentence byte ring in
+  the TCP sender is the way, and then whole-or-nothing writes matter again
 - [~] **Ports from external PR #4** (author visilya, credit when porting)
   - [x] NMEA parser + NMEA TCP server - DONE in 2.30.0-beta1 (`c7d8f4c` .. `fba4a08`), reworked and load-tested on
     S3 Zero and MiniKit; USB Serial/JTAG kept alive across boot on S3 - DONE (`2cc5d28`); LED R/G swap - DONE (`c4fc3d7`)
