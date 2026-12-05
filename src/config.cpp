@@ -116,6 +116,7 @@ void config_init(Config* config) {
     config->uart1InvertRx = false;
     config->ledSwapRG = false;
     config->gnssJammingLed = false;
+    config->uartCmdsCard = false;
     config->ssid = "";  // Empty = auto-generate unique SSID on first AP start
     config->password = DEFAULT_AP_PASSWORD;
     config->wifi_ap_mode = WIFI_AP_TEMPORARY;  // Default: WiFi on at boot, auto-disable after 5 min
@@ -333,6 +334,7 @@ bool config_load_from_json(Config* config, const String& jsonString, uint16_t* f
     // System settings
     config->ledSwapRG = doc["system"]["led_swap_rg"] | false;
     config->gnssJammingLed = doc["system"]["gnss_jamming_led"] | false;
+    config->uartCmdsCard = doc["system"]["uart_cmds_card"] | false;
 
     // Load WiFi settings
     if (doc["wifi"].is<JsonObject>()) {
@@ -558,6 +560,7 @@ static void populateConfigExportJson(JsonDocument& doc, const Config* config) {
     // System settings
     doc["system"]["led_swap_rg"] = config->ledSwapRG;
     doc["system"]["gnss_jamming_led"] = config->gnssJammingLed;
+    doc["system"]["uart_cmds_card"] = config->uartCmdsCard;
 
     // WiFi settings
     doc["wifi"]["ssid"] = config->ssid;
@@ -649,9 +652,11 @@ String config_to_json(Config* config) {
 }
 
 // Stream configuration JSON directly to Print output
-void config_to_json_stream(Print& output, const Config* config) {
+void config_to_json_stream(Print& output, const Config* config,
+                           void (*addExtra)(JsonDocument& doc)) {
     JsonDocument doc = createConfigJsonDocument();
     populateConfigExportJson(doc, config);
+    if (addExtra) addExtra(doc);
     serializeJson(doc, output);
 }
 

@@ -1,0 +1,9 @@
+{
+  "uart_commands": [
+    { "type": "nmea", "name": "Version (UBX MON-VER)", "cmd": "hex:B5 62 0A 04 00 00 0E 34" },
+    { "type": "nmea", "name": "GSV off", "cmd": "$PUBX,40,GSV,0,0,0,0,0,0*", "after_connect": true },
+    { "type": "nmea", "name": "GSV on", "cmd": "$PUBX,40,GSV,0,1,0,0,0,0*" },
+    { "type": "nmea", "name": "Save config", "cmd": "hex:B5 62 06 09 0D 00 00 00 00 00 FF FF 00 00 00 00 00 00 17 31 BF" },
+    { "type": "nmea", "name": "Hot restart", "cmd": "hex:B5 62 06 04 04 00 00 00 02 00 10 68" }
+  ]
+}

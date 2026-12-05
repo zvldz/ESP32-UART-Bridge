@@ -13,6 +13,7 @@
 #include "usb/usb_interface.h"
 #include "diagnostics.h"
 #include "heap_report.h"
+#include "uart_commands.h"
 #include "system_utils.h"
 #include "scheduler_tasks.h"
 #include "device_init.h"
@@ -186,6 +187,7 @@ void setup() {
     log_msg(LOG_INFO, "Loading configuration...");
     config_load(&config);
     log_msg(LOG_INFO, "Configuration loaded");
+    UartCommands::init();
     heapCheckpoint("LittleFS + config");
     BOOT_MARK("config loaded: D1=%d D2=%d D3=%d D4=%d wifi_mode=%d ap_mode=%d",
               config.device1.role, config.device2.role, config.device3.role,
@@ -390,6 +392,9 @@ void loop() {
 
     // Execute all scheduled tasks
     taskScheduler.execute();
+
+    // Device 1 commands flagged after_connect, once the device sends data
+    UartCommands::process();
 
     heapCheckpointLate();
 

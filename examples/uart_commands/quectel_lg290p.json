@@ -1,0 +1,8 @@
+{
+  "uart_commands": [
+    { "type": "nmea", "name": "Version", "cmd": "$PQTMVERNO*" },
+    { "type": "nmea", "name": "Save to module", "cmd": "$PQTMSAVEPAR*" },
+    { "type": "nmea", "name": "Restart module", "cmd": "$PQTMSRR*" },
+    { "type": "nmea", "name": "Jamming report on", "cmd": "$PQTMCFGMSGRATE,W,PQTMJAMMINGSTATUS,1,1*", "after_connect": true }
+  ]
+}

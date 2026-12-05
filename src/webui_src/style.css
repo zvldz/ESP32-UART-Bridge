@@ -551,6 +551,21 @@ pre {
     stroke: #ccc;
 }
 
+/* Device 1 command drop-down in the terminal toolbar */
+.term-cmd-item {
+    color: #ccc;
+    font-size: 13px;
+    padding: 5px 8px;
+    border-radius: 3px;
+    cursor: pointer;
+    white-space: nowrap;
+    user-select: none;
+}
+.term-cmd-item:hover {
+    background: rgba(0, 70, 140, 0.9);
+    color: #fff;
+}
+
 /* Record button — inactive: grey dot; recording: red dot pulsing. Time display shown only while recording. */
 .term-rec-btn {
     color: #888;

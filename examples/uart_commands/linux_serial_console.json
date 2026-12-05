@@ -1,0 +1,9 @@
+{
+  "uart_commands": [
+    { "type": "terminal", "name": "Ctrl+C", "cmd": "hex:03" },
+    { "type": "terminal", "name": "Enter", "cmd": "hex:0D" },
+    { "type": "terminal", "name": "SysRq: sync", "cmd": "break:s" },
+    { "type": "terminal", "name": "SysRq: read-only", "cmd": "break:u" },
+    { "type": "terminal", "name": "SysRq: reboot", "cmd": "break:b" }
+  ]
+}

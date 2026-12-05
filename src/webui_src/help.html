@@ -35,6 +35,13 @@
                     <li><strong>Raw Mode</strong> - Timing-based packet detection for unknown protocols</li>
                 </ul>
                 <p><strong>Compatible with:</strong> SBUS (RC), CRSF/ELRS (RC), MAVLink (drones), NMEA (GPS), Modbus RTU, AT Commands, and any UART-based protocol.</p>
+                <p><strong>⌨️ Device 1 Commands:</strong> buttons for ready-made commands to the device on Device 1, loaded from a JSON file (Configuration Backup → Import Commands; examples in the project's <code>examples/uart_commands</code>). Shown for the current Protocol Optimization mode: a card on the main page (Advanced → Device 1 Commands) and a menu in the Terminal toolbar.</p>
+                <ul style="margin-left: 20px;">
+                    <li>Text is sent with CR LF; <code>$...*</code> (bare <code>*</code> at the end) gets its NMEA checksum filled in</li>
+                    <li><code>hex:B5 62 ...</code> - bytes exactly as given (binary protocols, <code>hex:03</code> = Ctrl+C)</li>
+                    <li><code>break:b</code> - UART BREAK, then the text: Linux Magic SysRq (<code>s</code> sync, <code>u</code> read-only, <code>b</code> reboot)</li>
+                    <li><code>"after_connect": true</code> - also sent automatically 1 s after Device 1 starts sending data (marked ⟳)</li>
+                </ul>
             </div>
         </div>
 
@@ -432,12 +439,17 @@
                     - Click "Export Config" button on main page<br>
                     - Downloads JSON file with all current settings<br>
                     - Filename: [hostname]-config.json (e.g., esp-bridge-11fc-config.json)<br>
-                    - Includes UART, WiFi, device roles, and logging settings<br>
+                    - Includes UART, WiFi, device roles, and logging settings, and the Device 1 command list<br>
                     <br>
                     <strong>📥 Import Configuration:</strong><br>
                     - Click "Import Config" button and select saved JSON file<br>
+                    - Accepts only a configuration export: another JSON file (e.g. a command list) is refused, the settings stay<br>
                     - Validates configuration structure and version<br>
                     - Applies all settings and automatically reboots device<br>
+                    <br>
+                    <strong>⌨️ Export / Import Commands:</strong><br>
+                    - The Device 1 command list on its own (see "Device 1 Commands" below)<br>
+                    - Imported without a reboot; with commands already on the device: Add to list or Replace list<br>
                     <br>
                     <strong>✅ Use Cases:</strong><br>
                     - Quick setup of multiple identical devices<br>

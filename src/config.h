@@ -2,6 +2,7 @@
 #define CONFIG_H
 
 #include "types.h"
+#include <ArduinoJson.h>
 
 // Current configuration version
 #define CURRENT_CONFIG_VERSION 10  // Increased from 9 to 10 for multi-WiFi networks
@@ -25,7 +26,10 @@ bool config_load_from_json(Config* config, const String& jsonString, uint16_t* f
 // else the reason to show
 const char* config_import_check(const String& jsonString);
 String config_to_json(Config* config);
-void config_to_json_stream(Print& output, const Config* config);
+// addExtra (optional) adds fields kept outside Config to the document before
+// it is written (e.g. the Device 1 command list in the export)
+void config_to_json_stream(Print& output, const Config* config,
+                           void (*addExtra)(JsonDocument& doc) = nullptr);
 
 // Helper functions for string conversion
 const char* parity_to_string(uart_parity_t parity);

@@ -71,6 +71,10 @@ public:
     
     // Status checks
     virtual bool isInitialized() const { return true; }      // For error handling
+
+    // BREAK (TX held low longer than a frame) followed by `after` bytes, e.g.
+    // Linux Magic SysRq on a serial console. false = not supported / failed
+    virtual bool sendBreak(const uint8_t* after, size_t len) { (void)after; (void)len; return false; }
 };
 
 #endif // UART_INTERFACE_H

@@ -47,6 +47,30 @@ static void sendGzippedResponse(AsyncWebServerRequest* request, const char* cont
     request->send(response);
 }
 
+// Body handler for small JSON POSTs: collects the body into a null-terminated
+// _tempObject buffer (freed by the library). `total` is the client's
+// Content-Length: 0 for chunked transfer and otherwise unbounded, so it is
+// checked before it sizes the buffer
+template <size_t MAX_BODY>
+static void collectJsonBody(AsyncWebServerRequest *request, uint8_t *data, size_t len,
+                            size_t index, size_t total) {
+    if (index == 0) {
+        if (total == 0 || total > MAX_BODY) {
+            request->send(413, "application/json",
+                "{\"status\":\"error\",\"message\":\"Request body missing Content-Length or too large\"}");
+            return;
+        }
+        request->_tempObject = malloc(total + 1);
+        if (!request->_tempObject) return;
+    }
+    if (request->_tempObject && index + len <= total) {
+        memcpy(static_cast<char*>(request->_tempObject) + index, data, len);
+        if (index + len == total) {
+            static_cast<char*>(request->_tempObject)[total] = '\0';
+        }
+    }
+}
+
 
 // Initialize web server in NETWORK mode
 void webserver_init(Config* config, SystemState* state) {
@@ -215,6 +239,13 @@ void webserver_init(Config* config, SystemState* state) {
     server->on("/api/config", HTTP_GET, handleApiConfig);
     server->on("/api/status", HTTP_GET, handleApiStatus);
     server->on("/api/heap", HTTP_GET, handleApiHeap);
+
+    // Device 1 command list (see uart_commands.h). The sub-paths go first: a
+    // handler for "/api/uart_cmds" also matches "/api/uart_cmds/..."
+    server->on("/api/uart_cmds/export", HTTP_GET, handleUartCmdsExport);
+    server->on("/api/uart_cmds/send", HTTP_POST, handleUartCmdsSend, nullptr, collectJsonBody<1024>);
+    server->on("/api/uart_cmds/import", HTTP_POST, handleUartCmdsImport, nullptr, collectJsonBody<16384>);
+    server->on("/api/uart_cmds", HTTP_GET, handleUartCmdsList);
     server->on("/api/rc/channels", HTTP_GET, handleRcChannels);
 
     // Serve static files with gzip compression

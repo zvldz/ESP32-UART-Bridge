@@ -30,6 +30,10 @@ void handleTestCrash(AsyncWebServerRequest *request);
 void handleApiConfig(AsyncWebServerRequest *request);
 void handleApiStatus(AsyncWebServerRequest *request);
 void handleApiHeap(AsyncWebServerRequest *request);
+void handleUartCmdsList(AsyncWebServerRequest *request);
+void handleUartCmdsExport(AsyncWebServerRequest *request);
+void handleUartCmdsSend(AsyncWebServerRequest *request);
+void handleUartCmdsImport(AsyncWebServerRequest *request);
 void handleTimeSync(AsyncWebServerRequest *request);
 
 #endif // WEB_API_H

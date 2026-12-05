@@ -13,7 +13,7 @@ const DEFAULT_OUT_RATE = '50';
 // Fields tracked for dirty checking (used in isDirty and _takeSnapshot)
 const TRACKED_FIELDS = [
     'device1Role', 'device2Role', 'device3Role', 'device4Role', 'device5Role',
-    'baudrate', 'databits', 'parity', 'stopbits', 'flowcontrol', 'uart1InvertRx', 'ledSwapRG', 'gnssJammingLed',
+    'baudrate', 'databits', 'parity', 'stopbits', 'flowcontrol', 'uart1InvertRx', 'ledSwapRG', 'gnssJammingLed', 'uartCmdsCard',
     'wifiMode', 'ssid', 'password', 'wifiApMode', 'wifiTxPower', 'wifiApChannel', 'mdnsHostname',
     'wifiNetwork0Ssid', 'wifiNetwork0Pass', 'wifiNetwork1Ssid', 'wifiNetwork1Pass',
     'wifiNetwork2Ssid', 'wifiNetwork2Pass', 'wifiNetwork3Ssid', 'wifiNetwork3Pass',
@@ -78,6 +78,7 @@ document.addEventListener('alpine:init', () => {
         uart1InvertRx: false, // Hardware-invert D1 RX line (D1_UART1 role only)
         ledSwapRG: false,     // RGB LED: swap red/green (GRB-wired WS2812)
         gnssJammingLed: false, // RGB LED shows the GNSS jamming status (NMEA)
+        uartCmdsCard: false,   // Device 1 command buttons card on the main page
         rgbLed: false,        // Board has an RGB LED (from /api/config)
         _customBaudrate: false,  // User selected "Custom" in baudrate dropdown
 
@@ -1077,6 +1078,7 @@ document.addEventListener('alpine:init', () => {
                 this.uart1InvertRx = Boolean(data.uart1InvertRx);
                 this.ledSwapRG = Boolean(data.ledSwapRG);
                 this.gnssJammingLed = Boolean(data.gnssJammingLed);
+                this.uartCmdsCard = Boolean(data.uartCmdsCard);
                 this.rgbLed = Boolean(data.rgbLed);
 
                 // WiFi config (strings for x-model select compatibility)
@@ -1218,6 +1220,7 @@ document.addEventListener('alpine:init', () => {
                 uart1InvertRx: this.uart1InvertRx ? 1 : 0,
                 ledSwapRG: this.ledSwapRG ? 1 : 0,
                 gnssJammingLed: this.gnssJammingLed ? 1 : 0,
+                uartCmdsCard: this.uartCmdsCard ? 1 : 0,
 
                 // WiFi config
                 wifi_mode: parseInt(this.wifiMode),
@@ -2210,6 +2213,13 @@ document.addEventListener('alpine:init', () => {
         terminal: uiFlag('terminal'),
         firmwareUpdate: uiFlag('firmwareUpdate'),
         additionalNetworks: uiFlag('additionalNetworks'),
+        cmdsCustom: uiFlag('cmdsCustom'),    // Custom command field in the command card
+        // Device 1 command card: open unless the user closed it (it is switched
+        // on explicitly in Advanced)
+        cmdsCard: (() => {
+            try { const v = localStorage.getItem('ui:cmdsCard'); return v === null ? true : JSON.parse(v); }
+            catch (e) { return true; }
+        })(),
 
         // Toggle section and trigger side effects
         toggle(section) {
@@ -2439,6 +2449,53 @@ document.addEventListener('alpine:init', () => {
                 });
         },
 
+        // Device 1 command list file (see src/uart_commands.h), imported on the
+        // device without a reboot. With commands already there the user picks:
+        // add the new ones after them, or replace the list
+        pendingCmds: null,      // { name, text } while the add / replace choice is shown
+
+        importCommands(file) {
+            if (!file) return;
+            file.text().then(text => {
+                if (Alpine.store('cmds').list.length > 0) {
+                    this.pendingCmds = { name: file.name, text };
+                    this.showImportStatus = false;
+                } else {
+                    this._sendCommands(text, false);
+                }
+            });
+        },
+
+        commitCommands(append) {
+            const p = this.pendingCmds;
+            this.pendingCmds = null;
+            if (p) this._sendCommands(p.text, append);
+        },
+
+        _sendCommands(text, append) {
+            this.showImportStatus = true;
+            this.importStatus = append ? 'Adding commands...' : 'Importing commands...';
+            this.importColor = 'black';
+            fetch('/api/uart_cmds/import' + (append ? '?mode=append' : ''), {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: text
+                })
+                .then(r => r.json().catch(() => ({})).then(data => {
+                    if (!r.ok) throw new Error(data.message || `HTTP ${r.status}`);
+                    return data;
+                }))
+                .then(data => {
+                    this.importStatus = data.message || 'Commands imported';
+                    this.importColor = 'green';
+                    Alpine.store('cmds').load();
+                })
+                .catch(error => {
+                    this.importStatus = 'Command import failed: ' + error.message;
+                    this.importColor = 'red';
+                });
+        },
+
         factoryReset() {
             if (!confirm('Reset all settings to factory defaults?\n\nThis will erase all configuration including WiFi credentials.\nDevice will reboot after reset.')) {
                 return;
@@ -2464,6 +2521,93 @@ document.addEventListener('alpine:init', () => {
         }
     });
 
+    // =========================================================================
+    // DEVICE 1 COMMANDS - buttons from the command list file (src/uart_commands.h)
+    // =========================================================================
+    Alpine.store('cmds', {
+        list: [],               // As the file stores it: {type, target?, name, cmd, after_connect?}
+        lastAutoSecAgo: -1,
+        manualText: '',
+        message: '',
+        messageColor: '',
+        _messageTimer: null,
+
+        // Protocol Optimization values -> command type names
+        _TYPES: { '0': 'raw', '1': 'mavlink', '2': 'sbus', '3': 'crsf', '4': 'terminal', '5': 'nmea' },
+
+        async load() {
+            try {
+                const r = await fetch('/api/uart_cmds');
+                if (!r.ok) return;
+                const data = await r.json();
+                this.list = data.uart_commands || [];
+                this.lastAutoSecAgo = data.lastAutoSecAgo ?? -1;
+            } catch (e) { /* keep the last list */ }
+        },
+
+        // Commands usable now: target Device 1, type = the SAVED protocol mode or
+        // "any". Each keeps its list position, which the device sends by
+        get active() {
+            const app = Alpine.store('app');
+            const mode = this._TYPES[app._original?.protocolOptimization];
+            const out = [];
+            this.list.forEach((c, index) => {
+                if ((c.target || 'device1') !== 'device1') return;
+                if (c.type !== 'any' && c.type !== mode) return;
+                out.push({ index, name: c.name, cmd: c.cmd, afterConnect: !!c.after_connect });
+            });
+            return out;
+        },
+
+        // Main page card: switched on in Advanced (the form value, so the card
+        // follows the checkbox at once; Save keeps it), Device 1 is a UART
+        // bridge in the saved config, and there is something to show
+        get showCard() {
+            const app = Alpine.store('app');
+            return !!app.uartCmdsCard && app._original?.device1Role === '0' && this.active.length > 0;
+        },
+
+        // Terminal toolbar buttons: terminal mode has its own place, no switch
+        get showInTerminal() {
+            return Alpine.store('app').termEndpointAvailable && this.active.length > 0;
+        },
+
+        _show(text, color) {
+            this.message = text;
+            this.messageColor = color;
+            clearTimeout(this._messageTimer);
+            this._messageTimer = setTimeout(() => { this.message = ''; }, 4000);
+        },
+
+        async _post(body, label) {
+            try {
+                const r = await fetch('/api/uart_cmds/send', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(body)
+                });
+                const data = await r.json().catch(() => ({}));
+                if (!r.ok) throw new Error(data.message || `HTTP ${r.status}`);
+                this._show(`Sent: ${label}`, 'green');
+                this.load();   // Refreshes the last automatic send time too
+                return true;
+            } catch (e) {
+                this._show(`Not sent: ${e.message}`, 'red');
+                return false;
+            }
+        },
+
+        send(c) {
+            return this._post({ index: c.index }, c.name);
+        },
+
+        async sendManual() {
+            const text = this.manualText.trim();
+            if (!text) return;
+            if (await this._post({ cmd: text }, text)) this.manualText = '';
+        }
+    });
+
 });
 
 // =========================================================================
@@ -2474,6 +2618,7 @@ document.addEventListener('alpine:init', () => {
 document.addEventListener('alpine:initialized', () => {
     // Load config
     Alpine.store('app').init();
+    Alpine.store('cmds').load();
 
     // Start status polling
     Alpine.store('status').startPolling();

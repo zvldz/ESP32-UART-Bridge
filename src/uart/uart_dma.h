@@ -101,6 +101,7 @@ public:
     int read() override;
     size_t write(uint8_t data) override;
     size_t write(const uint8_t* buffer, size_t size) override;
+    bool sendBreak(const uint8_t* after, size_t len) override;
     
     // Batch read implementation - optimized with single mutex operation
     size_t readBytes(uint8_t* buffer, size_t maxLen) override;

@@ -504,6 +504,23 @@ size_t UartDMA::write(const uint8_t* buffer, size_t size) {
     return 0;
 }
 
+// BREAK, then `after`. The IDF driver only sends a break after data, so one
+// CR goes out first (an empty line for a console). Both writes under tx_mutex,
+// so no bridge data gets between the break and `after`
+bool UartDMA::sendBreak(const uint8_t* after, size_t len) {
+    if (!initialized) return false;
+    static const uint8_t CR = '\r';
+    static constexpr int BREAK_BITS = 255;  // Driver maximum: 25+ frames at any baud rate
+    if (xSemaphoreTake(tx_mutex, pdMS_TO_TICKS(100)) != pdTRUE) return false;
+    bool ok = uart_write_bytes_with_break(uart_num, &CR, 1, BREAK_BITS) == 1;
+    if (ok && len > 0) {
+        ok = uart_write_bytes(uart_num, after, len) == (int)len;
+    }
+    if (ok) tx_bytes_total = tx_bytes_total + 1 + len;
+    xSemaphoreGive(tx_mutex);
+    return ok;
+}
+
 // Flush TX buffer
 void UartDMA::flush() {
     if (!initialized) return;

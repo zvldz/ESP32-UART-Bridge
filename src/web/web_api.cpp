@@ -13,6 +13,7 @@
 #include "diagnostics.h"
 #include "../heap_report.h"
 #include "../leds.h"
+#include "../uart_commands.h"
 #include "scheduler_tasks.h"
 #include "../wifi/wifi_manager.h"
 #include "protocols/protocol_pipeline.h"
@@ -151,6 +152,7 @@ static void populateApiConfig(JsonDocument& doc) {
     doc["uart1InvertRx"] = config.uart1InvertRx;
     doc["ledSwapRG"] = config.ledSwapRG;
     doc["gnssJammingLed"] = config.gnssJammingLed;
+    doc["uartCmdsCard"] = config.uartCmdsCard;
 #if defined(LED_TYPE_SINGLE_COLOR)
     doc["rgbLed"] = false;
 #else
@@ -440,6 +442,89 @@ void handleApiHeap(AsyncWebServerRequest *request) {
     request->send(res);
 }
 
+// JSON {status, message} with the message escaped (import errors quote keys)
+static void sendJsonResult(AsyncWebServerRequest* req, int code, const String& msg) {
+    JsonDocument doc;
+    doc["status"] = code == 200 ? "ok" : "error";
+    doc["message"] = msg;
+    String out;
+    serializeJson(doc, out);
+    req->send(code, "application/json", out);
+}
+
+// GET /api/uart_cmds - Device 1 command list as the file stores it, and how
+// long ago the after-connect commands were last sent (-1 = never)
+void handleUartCmdsList(AsyncWebServerRequest *request) {
+    JsonDocument doc;
+    UartCommands::toJson(doc["uart_commands"].to<JsonArray>());
+    uint32_t last = UartCommands::lastAutoSendMs();
+    doc["lastAutoSecAgo"] = last ? (int32_t)((millis() - last) / 1000) : -1;
+
+    auto* res = request->beginResponseStream("application/json");
+    res->addHeader("Connection", "close");
+    serializeJson(doc, *res);
+    request->send(res);
+}
+
+// GET /api/uart_cmds/export - the command list as a file
+void handleUartCmdsExport(AsyncWebServerRequest *request) {
+    JsonDocument doc;
+    UartCommands::toJson(doc["uart_commands"].to<JsonArray>());
+
+    char disposition[128];
+    snprintf(disposition, sizeof(disposition), "attachment; filename=\"%s-uart-commands.json\"",
+             config.mdns_hostname.c_str());
+    auto* res = request->beginResponseStream("application/json");
+    res->addHeader("Content-Disposition", disposition);
+    res->addHeader("Connection", "close");
+    serializeJsonPretty(doc, *res);
+    request->send(res);
+}
+
+// POST /api/uart_cmds/send {"index": n} (list position) or {"cmd": "..."}
+void handleUartCmdsSend(AsyncWebServerRequest *request) {
+    const char* body = static_cast<const char*>(request->_tempObject);
+    JsonDocument doc;
+    if (!body || deserializeJson(doc, body)) {
+        sendJsonResult(request, 400, "Invalid request");
+        return;
+    }
+    bool sent;
+    if (doc["index"].is<int>()) {
+        int index = doc["index"];
+        sent = index >= 0 && UartCommands::sendIndex((size_t)index);
+    } else if (doc["cmd"].is<const char*>()) {
+        sent = UartCommands::sendText(doc["cmd"]);
+    } else {
+        sendJsonResult(request, 400, "index or cmd required");
+        return;
+    }
+    if (!sent) {
+        sendJsonResult(request, 409, "Not sent: unknown or invalid command, or Device 1 is not a UART bridge");
+        return;
+    }
+    sendJsonResult(request, 200, "Sent");
+}
+
+// POST /api/uart_cmds/import[?mode=append] - body: the command file
+// ({"uart_commands":[...]} or a bare array; a full config export works too).
+// Replaces the list, or with mode=append adds the commands after it
+void handleUartCmdsImport(AsyncWebServerRequest *request) {
+    const char* body = static_cast<const char*>(request->_tempObject);
+    if (!body) {
+        sendJsonResult(request, 400, "No file content");
+        return;
+    }
+    bool append = request->hasParam("mode") && request->getParam("mode")->value() == "append";
+    String err;
+    if (!UartCommands::importJson(body, strlen(body), append, err)) {
+        sendJsonResult(request, 400, err);
+        return;
+    }
+    sendJsonResult(request, 200, String(append ? "Commands added, " : "Commands imported, ") +
+                                     String((unsigned)UartCommands::count()) + " in the list");
+}
+
 // Handle logs request
 void handleLogs(AsyncWebServerRequest *request) {
     // Stream JSON response to avoid large String allocation
@@ -561,6 +646,15 @@ void handleSaveJson(AsyncWebServerRequest *request) {
             cfg.gnssJammingLed = newJam;
             configChanged = true;
             log_msg(LOG_INFO, "GNSS jamming LED %s", newJam ? "enabled" : "disabled");
+        }
+    }
+
+    if (doc.containsKey("uartCmdsCard")) {
+        bool newCard = doc["uartCmdsCard"];
+        if (newCard != cfg.uartCmdsCard) {
+            cfg.uartCmdsCard = newCard;
+            configChanged = true;
+            log_msg(LOG_INFO, "Device 1 command card %s", newCard ? "enabled" : "disabled");
         }
     }
 
@@ -1115,7 +1209,10 @@ void handleExportConfig(AsyncWebServerRequest *request) {
     res->addHeader("Content-Disposition", contentDisposition);
     res->addHeader("Connection", "close");
 
-    config_to_json_stream(*res, &config);
+    // The Device 1 command list lives in its own file; the export carries it
+    config_to_json_stream(*res, &config, [](JsonDocument& doc) {
+        UartCommands::toJson(doc["uart_commands"].to<JsonArray>());
+    });
     request->send(res);
 }
 
@@ -1133,6 +1230,7 @@ void handleFactoryReset(AsyncWebServerRequest *request) {
         return;
     }
 
+    UartCommands::clear();
     log_msg(LOG_INFO, "Configuration reset to factory defaults");
 
     // The response goes out only after this handler returns: reboot from
@@ -1200,7 +1298,7 @@ void handleImportConfig(AsyncWebServerRequest *request) {
     const char* notConfig = config_import_check(jsonString);
     if (notConfig) {
         log_msg(LOG_ERROR, "Import refused: %s", notConfig);
-        sendJsonError(request, 400, notConfig);
+        sendJsonResult(request, 400, notConfig);
         return;
     }
 
@@ -1221,6 +1319,18 @@ void handleImportConfig(AsyncWebServerRequest *request) {
         log_msg(LOG_ERROR, "Import failed: could not save configuration");
         sendJsonError(request, 500, "Failed to save configuration");
         return;
+    }
+
+    // Device 1 command list, if the file carries one (a file without the key
+    // leaves the saved list as it is)
+    JsonDocument cmdsFilter;
+    cmdsFilter["uart_commands"] = true;
+    JsonDocument cmdsDoc;
+    if (!deserializeJson(cmdsDoc, jsonString, DeserializationOption::Filter(cmdsFilter))) {
+        String err;
+        if (!UartCommands::importVariant(cmdsDoc.as<JsonVariantConst>(), err)) {
+            log_msg(LOG_WARNING, "Import: UART command list skipped: %s", err.c_str());
+        }
     }
 
     log_msg(LOG_INFO, "Configuration imported successfully, restarting...");
