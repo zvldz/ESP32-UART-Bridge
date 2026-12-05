@@ -30,6 +30,9 @@ Smaller leftovers from the platform step:
 - [ ] **TX line inversion** - only because it can be checked without a test stand: a jumper D1 TX -> D1 RX,
   Terminal mode, RX invert + TX invert on; what is typed comes back intact (two inversions cancel out; a TX
   invert that does nothing returns garbage)
+- [ ] **AP mode: connected clients** (preliminary; details: "Show connected clients info in AP mode" under Web
+  Interface Improvements): number of stations and their IPs (`esp_wifi_ap_get_sta_list` + the DHCP server's
+  leases) in System Status. Check: connect a phone and a laptop to the bridge's AP
 
 ### FUTURE PROTOCOLS & FEATURES 🔵
 
