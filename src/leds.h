@@ -48,4 +48,13 @@ void led_notify_device3_rx();
 void led_rapid_blink(int count, int delay_ms);
 void led_blink_click_feedback(int clickCount);
 
+// GNSS jamming status from Quectel $PQTMJAMMINGSTATUS (0 = unknown, 1 = OK,
+// 2 = warning, 3 = critical). A fresh status 1..3 takes over the RGB LED:
+// 1 green, 2 yellow, 3 red blinking; the normal indication comes back when
+// no status arrives for GNSS_JAM_STATUS_TIMEOUT_MS
+#define GNSS_JAM_STATUS_TIMEOUT_MS 5000
+void led_set_jamming_status(uint8_t status);
+// Last status still fresh, or -1 (none / stale)
+int led_get_jamming_status();
+
 #endif // LEDS_H

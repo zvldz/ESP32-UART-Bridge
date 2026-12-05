@@ -3,9 +3,13 @@
 
 #include "protocol_parser.h"
 #include "packet_memory_pool.h"
+#include "../config.h"
+#include "../leds.h"
 #include "../logging.h"
 #include <Arduino.h>
 #include <new>
+
+extern Config config;
 
 // NMEA 0183 parser: splits the stream into lines and passes on only valid
 // sentences. A valid sentence:
@@ -15,6 +19,8 @@
 // Bytes before a sentence start (binary UBX frames, noise) are skipped up to
 // the next '$' / '!' in one step; a broken sentence glued to the next one
 // (no terminator in between) costs only itself, not the sentence after it.
+// With gnssJammingLed on, Quectel $PQTMJAMMINGSTATUS reports in the valid
+// sentences drive the RGB LED (the sentences are passed on unchanged).
 class NmeaParser : public ProtocolParser {
 private:
     static constexpr size_t MAX_SENTENCE_LENGTH = 128;  // NMEA max is 82, be generous
@@ -87,6 +93,21 @@ private:
         return checksum == (uint8_t)((hi << 4) | lo);
     }
 
+    // Quectel jamming report "$PQTMJAMMINGSTATUS,<MsgVer>,<Status>*CS" in a
+    // validated sentence (without terminator): pass Status 0..3 to the LED
+    static void checkJammingStatus(const uint8_t* p, size_t len) {
+        static const char PREFIX[] = "$PQTMJAMMINGSTATUS,";
+        const size_t prefixLen = sizeof(PREFIX) - 1;
+        if (len <= prefixLen || memcmp(p, PREFIX, prefixLen) != 0) return;
+        size_t i = prefixLen;
+        while (i < len && p[i] != ',' && p[i] != '*') i++;  // Skip MsgVer
+        if (i + 2 >= len || p[i] != ',') return;
+        uint8_t digit = p[i + 1];
+        uint8_t after = p[i + 2];
+        if (digit < '0' || digit > '3' || (after != '*' && after != ',')) return;
+        led_set_jamming_status(digit - '0');
+    }
+
 public:
     NmeaParser() : memPool(PacketMemoryPool::getInstance()) {
         log_msg(LOG_INFO, "NmeaParser created");
@@ -145,6 +166,10 @@ public:
             result.bytesConsumed = line.lineEnd;
             if (stats) stats->detectionErrors++;
             return result;
+        }
+
+        if (config.gnssJammingLed) {
+            checkJammingStatus(p, line.payloadLen);
         }
 
         result.packets = new (std::nothrow) ParsedPacket[1];

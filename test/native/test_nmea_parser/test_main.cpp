@@ -207,6 +207,43 @@ void test_non_printable_rejected_despite_checksum() {
     TEST_ASSERT_EQUAL(2, stats.detectionErrors);
 }
 
+extern int test_last_jamming_status;
+
+void test_jamming_status_reaches_led_when_enabled() {
+    config.gnssJammingLed = true;
+    test_last_jamming_status = -1;
+    std::string s = sentence("PQTMJAMMINGSTATUS,1,3");
+    feed(s);
+    auto out = drain();
+    TEST_ASSERT_EQUAL(1, out.size());                       // passed on unchanged
+    TEST_ASSERT_EQUAL_STRING(s.c_str(), out[0].c_str());
+    TEST_ASSERT_EQUAL(3, test_last_jamming_status);
+    feed(sentence("PQTMJAMMINGSTATUS,1,1"));
+    drain();
+    TEST_ASSERT_EQUAL(1, test_last_jamming_status);
+    config.gnssJammingLed = false;
+}
+
+void test_jamming_status_ignored_when_disabled_or_invalid() {
+    test_last_jamming_status = -1;
+    config.gnssJammingLed = false;
+    feed(sentence("PQTMJAMMINGSTATUS,1,3"));
+    drain();
+    TEST_ASSERT_EQUAL(-1, test_last_jamming_status);
+
+    config.gnssJammingLed = true;
+    std::string bad = sentence("PQTMJAMMINGSTATUS,1,2");
+    bad[bad.size() - 3] ^= 1;                               // broken checksum
+    feed(bad);
+    feed(sentence("PQTMJAMMINGSTATUS,1,7"));               // out of range
+    feed(sentence("PQTMJAMMINGSTATUS,1,22"));              // not one digit
+    feed(sentence("PQTMJAMMINGSTATUS,1"));                 // no status field
+    feed(sentence(GGA));
+    drain();
+    TEST_ASSERT_EQUAL(-1, test_last_jamming_status);
+    config.gnssJammingLed = false;
+}
+
 void test_stats_count_bytes() {
     std::string a = sentence(GGA);
     std::string b = sentence("GPGSA,A,3,04,05,,09,12,,,24,,,,,2.5,1.3,2.1");
@@ -233,6 +270,8 @@ int main() {
     RUN_TEST(test_truncated_sentence_glued_to_next);
     RUN_TEST(test_noise_with_dollar_glued_to_next);
     RUN_TEST(test_non_printable_rejected_despite_checksum);
+    RUN_TEST(test_jamming_status_reaches_led_when_enabled);
+    RUN_TEST(test_jamming_status_ignored_when_disabled_or_invalid);
     RUN_TEST(test_stats_count_bytes);
     return UNITY_END();
 }

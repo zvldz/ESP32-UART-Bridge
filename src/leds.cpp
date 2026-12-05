@@ -543,6 +543,55 @@ void led_blink_click_feedback(int clickCount) {
     }
 }
 
+// GNSS jamming status. Written by the bridge task (NMEA parser), read by the
+// loop task and the web task
+#define JAM_CRITICAL_BLINK_MS 250
+static volatile uint8_t jamStatus = 0;
+static volatile uint32_t jamUpdatedMs = 0;   // 0 = never received
+static bool jamOverlayShown = false;          // Loop task only
+
+void led_set_jamming_status(uint8_t status) {
+    jamStatus = status;
+    jamUpdatedMs = millis() | 1;  // Never 0 once set
+}
+
+int led_get_jamming_status() {
+    uint32_t updated = jamUpdatedMs;
+    if (updated == 0 || millis() - updated > GNSS_JAM_STATUS_TIMEOUT_MS) return -1;
+    return jamStatus;
+}
+
+#if !defined(LED_TYPE_SINGLE_COLOR)
+// Jamming overlay: while a fresh status 1..3 is present it owns the LED.
+// Caller holds ledMutex. Returns true while the overlay is shown; sets
+// restoreNeeded when it has just ended (static mode colors must be re-applied)
+static bool processJammingOverlayUnderMutex(bool& restoreNeeded) {
+    int status = config.gnssJammingLed ? led_get_jamming_status() : -1;
+    if (status < 1 || status > 3) {
+        if (jamOverlayShown) {
+            jamOverlayShown = false;
+            restoreNeeded = true;
+        }
+        return false;
+    }
+
+    CRGB color;
+    if (status == 1) {
+        color = CRGB::Green;
+    } else if (status == 2) {
+        color = CRGB(COLOR_YELLOW);
+    } else {
+        color = ((millis() / JAM_CRITICAL_BLINK_MS) % 2 == 0) ? CRGB::Red : CRGB::Black;
+    }
+    if (!jamOverlayShown || leds[0] != color) {
+        leds[0] = color;
+        FastLED.show();
+    }
+    jamOverlayShown = true;
+    return true;
+}
+#endif
+
 // Process LED updates from main loop
 void led_process_updates() {
     if (!ledMutex) return;
@@ -575,7 +624,22 @@ void led_process_updates() {
             return;
         }
     }
-    
+
+#if !defined(LED_TYPE_SINGLE_COLOR)
+    // GNSS jamming status takes over the LED while it is fresh
+    bool jamRestoreNeeded = false;
+    if (processJammingOverlayUnderMutex(jamRestoreNeeded)) {
+        xSemaphoreGive(ledMutex);
+        return;
+    }
+    if (jamRestoreNeeded) {
+        // Overlay just ended: static colors are only written on a mode change
+        xSemaphoreGive(ledMutex);
+        led_set_mode(currentLedMode);
+        return;
+    }
+#endif
+
     // Client modes
     if (currentLedMode == LED_MODE_WIFI_CLIENT_SEARCHING) {
         if (processBlinkPatternUnderMutex(BLINK_CLIENT_SEARCH)) {

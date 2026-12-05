@@ -12,6 +12,7 @@
 #include "crashlog.h"
 #include "diagnostics.h"
 #include "../heap_report.h"
+#include "../leds.h"
 #include "scheduler_tasks.h"
 #include "../wifi/wifi_manager.h"
 #include "protocols/protocol_pipeline.h"
@@ -149,6 +150,7 @@ static void populateApiConfig(JsonDocument& doc) {
     doc["flowcontrol"] = config.flowcontrol;
     doc["uart1InvertRx"] = config.uart1InvertRx;
     doc["ledSwapRG"] = config.ledSwapRG;
+    doc["gnssJammingLed"] = config.gnssJammingLed;
 #if defined(LED_TYPE_SINGLE_COLOR)
     doc["rgbLed"] = false;
 #else
@@ -331,6 +333,12 @@ static void populateApiStatus(JsonDocument& doc) {
             extern TcpNmeaSender* g_tcpNmeaSender;
             doc["device4TcpClients"] = g_tcpNmeaSender ? (int)g_tcpNmeaSender->getClientCount() : 0;
         }
+    }
+
+    // GNSS jamming status (Quectel $PQTMJAMMINGSTATUS): -1 none / stale, 0 unknown,
+    // 1 OK, 2 warning, 3 critical
+    if (config.gnssJammingLed && config.protocolOptimization == PROTOCOL_NMEA) {
+        doc["gnssJamming"] = led_get_jamming_status();
     }
 
 #if defined(MINIKIT_BT_ENABLED) || defined(BLE_ENABLED)
@@ -544,6 +552,15 @@ void handleSaveJson(AsyncWebServerRequest *request) {
             cfg.ledSwapRG = newSwap;
             configChanged = true;
             log_msg(LOG_INFO, "LED red/green swap %s", newSwap ? "enabled" : "disabled");
+        }
+    }
+
+    if (doc.containsKey("gnssJammingLed")) {
+        bool newJam = doc["gnssJammingLed"];
+        if (newJam != cfg.gnssJammingLed) {
+            cfg.gnssJammingLed = newJam;
+            configChanged = true;
+            log_msg(LOG_INFO, "GNSS jamming LED %s", newJam ? "enabled" : "disabled");
         }
     }
 

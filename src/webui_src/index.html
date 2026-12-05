@@ -582,6 +582,13 @@
                                         <div>Invalid / Skipped:</div><div><strong x-text="$store.status.protocolStats.parser?.sentencesDropped || 0"></strong></div>
                                         <div>Bytes Processed:</div><div><strong x-text="$store.status.formatBytes($store.status.protocolStats.parser?.bytesProcessed || 0)"></strong></div>
                                         <div>Last Activity:</div><div><strong x-text="$store.status.formatLastActivity($store.status.protocolStats.parser?.lastActivityMs)"></strong></div>
+                                        <template x-if="$store.status.gnssJamming !== null">
+                                            <div style="display: contents;">
+                                                <div>GNSS Jamming:</div>
+                                                <div><strong x-text="['No report', 'Unknown', 'OK', 'Warning', 'Critical'][$store.status.gnssJamming + 1] ?? '-'"
+                                                             :class="{ 'text-success': $store.status.gnssJamming === 1, 'text-warning': $store.status.gnssJamming === 2, 'text-danger': $store.status.gnssJamming === 3 }"></strong></div>
+                                            </div>
+                                        </template>
                                     </div>
                                 </div>
                             </div>
@@ -1060,6 +1067,15 @@
                                        style="width: auto; height: auto; margin: 0;">
                                 Swap red / green (enable if green shows as red)
                             </label>
+                            <div x-show="$store.app.protocolOptimization === '5'">
+                            <label title="Quectel GNSS: the LED shows $PQTMJAMMINGSTATUS from Device 1 while the module sends it - green OK, yellow warning, red blinking critical. Normal indication returns 5 s after the last report. Needs NMEA protocol mode and an output for the Device 1 data (USB, network, Bluetooth); the module must be set to output the sentence"
+                                   style="display: inline-flex; align-items: center; gap: 6px; margin: 6px 0 0 0;">
+                                <input type="checkbox" name="gnssJammingLed" id="gnssJammingLed" value="1"
+                                       x-model="$store.app.gnssJammingLed"
+                                       style="width: auto; height: auto; margin: 0;">
+                                GNSS jamming status on the LED (Quectel, NMEA mode)
+                            </label>
+                            </div>
                         </div>
 
                         <!-- Device 4 Network Configuration (Alpine.js) -->

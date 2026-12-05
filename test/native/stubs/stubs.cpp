@@ -71,3 +71,8 @@ bool test_logs_contain(const char* substr) {
     return false;
 }
 #endif // NATIVE_STUBS_REAL_LOGGING
+
+// --- LED hooks (src/leds.h) ---
+// Last GNSS jamming status passed to the LED, -1 = none
+int test_last_jamming_status = -1;
+void led_set_jamming_status(uint8_t status) { test_last_jamming_status = status; }
