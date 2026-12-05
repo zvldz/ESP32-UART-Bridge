@@ -18,11 +18,13 @@ public:
     size_t freeSpace = 5744;   // lwIP send buffer room
     std::string written;
     int closeCalls = 0;
+    int writeCalls = 0;
 
     bool connected() const { return isConnected; }
     size_t space() const { return isConnected ? freeSpace : 0; }
     size_t write(const char* data, size_t size, uint8_t apiflags = 0) {
         (void)apiflags;
+        writeCalls++;
         size_t n = size <= freeSpace ? size : freeSpace;
         written.append(data, n);
         freeSpace -= n;

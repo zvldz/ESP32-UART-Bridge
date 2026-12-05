@@ -20,8 +20,14 @@
 // whole write pass, so a client is never removed (and deleted) while a write
 // to it is in progress.
 //
-// A sentence goes to a client only if the client's send buffer has room for
-// all of it - a slow client misses whole sentences, never gets a torn one.
+// Every pass joins the queued sentences into one write per client (one TCP
+// segment instead of one per sentence: with no-delay sockets lwIP's queue of
+// unacknowledged segments fills up quickly at GNSS rates). A client gets as
+// many whole sentences as its send buffer has room for - a slow client misses
+// whole sentences, never gets a torn one. Sentences no client had room for
+// stay queued until the send buffers drain, so the queue (not lwIP's small
+// global send buffer) absorbs short WiFi stalls; when it is full the oldest
+// sentences are dropped.
 // Nothing is queued while no client is connected (no stale fixes on connect).
 // Data from the clients is not read: the server only streams.
 class TcpNmeaSender : public PacketSender {
@@ -29,12 +35,20 @@ public:
 #if defined(BOARD_MINIKIT_ESP32)
     // lwIP allows 4 active TCP connections on MiniKit; the web UI needs the rest
     static constexpr size_t MAX_CLIENTS = 2;
+    static constexpr size_t QUEUE_PACKETS = 32;
 #else
     static constexpr size_t MAX_CLIENTS = 8;
+    // ~0.3 s of a 150 sentences/s stream (rides out short WiFi stalls). Kept
+    // below the 60 blocks of the 128 B memory pool NMEA sentences come from
+    static constexpr size_t QUEUE_PACKETS = 48;
 #endif
-    static constexpr size_t QUEUE_PACKETS = 32;
     static constexpr size_t QUEUE_BYTES = 4096;
     static constexpr size_t MAX_SENTENCE = 512;
+#ifdef CONFIG_LWIP_TCP_MSS
+    static constexpr size_t BATCH_BYTES = CONFIG_LWIP_TCP_MSS;  // One TCP segment
+#else
+    static constexpr size_t BATCH_BYTES = 1440;
+#endif
 
 private:
     AsyncClient* clients[MAX_CLIENTS];
@@ -42,6 +56,10 @@ private:
     std::atomic<size_t> connectedCount;  // Lock-free copy of clientCount for isReady()
     SemaphoreHandle_t clientsMutex;
     uint32_t clientSkips;  // Sentence copies skipped: a client had no room for it
+
+    // Sentences joined for one write: bytes and the end offset of each sentence
+    uint8_t batch[BATCH_BYTES];
+    size_t batchEnds[QUEUE_PACKETS];
 
     bool lockClients(TickType_t timeout) {
         return clientsMutex && xSemaphoreTake(clientsMutex, timeout) == pdTRUE;
@@ -68,9 +86,36 @@ private:
         return delivered;
     }
 
-    void countSent(size_t bytes) {
+    // Write the joined sentences to every client: as many whole sentences as
+    // its send buffer has room for. Caller holds clientsMutex. Returns the
+    // largest number of sentences any client got; the rest stays queued, so
+    // only sentences a faster client got count as skipped for a slower one
+    size_t writeBatchToClients(size_t count) {
+        size_t fits[MAX_CLIENTS];
+        size_t best = 0;
+        for (size_t i = 0; i < clientCount; i++) {
+            AsyncClient* c = clients[i];
+            size_t fit = 0;
+            if (c->connected()) {  // Disconnected: removed by its callback soon
+                size_t room = c->space();
+                while (fit < count && batchEnds[fit] <= room) fit++;
+                if (fit > 0 &&
+                    c->write(reinterpret_cast<const char*>(batch), batchEnds[fit - 1]) != batchEnds[fit - 1]) {
+                    fit = 0;
+                }
+            }
+            fits[i] = fit;
+            if (fit > best) best = fit;
+        }
+        for (size_t i = 0; i < clientCount; i++) {
+            if (clients[i]->connected()) clientSkips += best - fits[i];
+        }
+        return best;
+    }
+
+    void countSent(size_t bytes, size_t sentences = 1) {
         g_deviceStats.device4.txBytes.fetch_add(bytes, std::memory_order_relaxed);
-        g_deviceStats.device4.txPackets.fetch_add(1, std::memory_order_relaxed);
+        g_deviceStats.device4.txPackets.fetch_add(sentences, std::memory_order_relaxed);
         g_deviceStats.lastGlobalActivity.store(millis(), std::memory_order_relaxed);
     }
 
@@ -175,16 +220,33 @@ public:
         if (!lockClients(pdMS_TO_TICKS(5))) return;
 
         while (!packetQueue.empty()) {
-            ParsedPacket& pkt = packetQueue.front().packet;
-            if (writeToClients(pkt.data, pkt.size)) {
-                countSent(pkt.size);
-                totalSent++;
-            } else {
-                totalDropped++;  // No client had room for it
+            // Join whole sentences from the head of the queue, up to one segment
+            size_t count = 0;
+            size_t used = 0;
+            for (auto it = packetQueue.begin(); it != packetQueue.end() && count < QUEUE_PACKETS; ++it) {
+                const ParsedPacket& pkt = it->packet;
+                if (used + pkt.size > BATCH_BYTES) break;
+                memcpy(batch + used, pkt.data, pkt.size);
+                used += pkt.size;
+                batchEnds[count++] = used;
             }
-            currentQueueBytes -= pkt.size;
-            pkt.free();
-            packetQueue.pop_front();
+            if (count == 0) break;  // Cannot happen: enqueue limits a sentence to MAX_SENTENCE
+
+            // Only the sentences some client took leave the queue. The rest
+            // waits for the send buffers to drain (a WiFi stall delays the
+            // ACKs); the queue drops its oldest sentences once it is full
+            size_t delivered = writeBatchToClients(count);
+            for (size_t i = 0; i < delivered; i++) {
+                ParsedPacket& pkt = packetQueue.front().packet;
+                currentQueueBytes -= pkt.size;
+                pkt.free();
+                packetQueue.pop_front();
+            }
+            if (delivered > 0) {
+                countSent(batchEnds[delivered - 1], delivered);
+                totalSent += delivered;
+            }
+            if (delivered < count) break;  // Send buffers full: retry on the next pass
         }
 
         unlockClients();

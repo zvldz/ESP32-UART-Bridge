@@ -107,15 +107,36 @@ void test_slow_client_skips_whole_sentence() {
     TEST_ASSERT_EQUAL(1, sender->getClientSkips());
 }
 
-void test_no_room_anywhere_counts_drop() {
+void test_no_room_anywhere_waits_in_queue() {
     AsyncClient* slow = newClient(10);
     sender->addClient(slow);
     queueSentence(GGA);
     sender->processSendQueue();
     TEST_ASSERT_EQUAL(0, slow->written.size());
-    TEST_ASSERT_EQUAL(1, sender->getDroppedCount());
+    TEST_ASSERT_EQUAL(0, sender->getDroppedCount());
+    TEST_ASSERT_EQUAL(0, sender->getClientSkips());
     TEST_ASSERT_EQUAL(0, g_deviceStats.device4.txBytes.load());
+    TEST_ASSERT_EQUAL(1, sender->getQueueDepth());
+    // Send buffer drained (ACKs arrived): the waiting sentence goes out
+    slow->freeSpace = 5744;
+    sender->processSendQueue();
+    TEST_ASSERT_EQUAL_STRING(GGA, slow->written.c_str());
     TEST_ASSERT_EQUAL(0, sender->getQueueDepth());
+}
+
+void test_full_queue_drops_oldest_while_stalled() {
+    AsyncClient* c = newClient(0);
+    sender->addClient(c);
+    queueSentence(GGA);                 // oldest: dropped when the queue overflows
+    for (size_t i = 0; i < TcpNmeaSender::QUEUE_PACKETS; i++) queueSentence(RMC);
+    sender->processSendQueue();
+    TEST_ASSERT_EQUAL(TcpNmeaSender::QUEUE_PACKETS, sender->getQueueDepth());
+    TEST_ASSERT_EQUAL(1, sender->getDroppedCount());
+    c->freeSpace = 100000;
+    sender->processSendQueue();
+    TEST_ASSERT_EQUAL(0, sender->getQueueDepth());
+    TEST_ASSERT_EQUAL(TcpNmeaSender::QUEUE_PACKETS * strlen(RMC), c->written.size());
+    TEST_ASSERT_EQUAL(0, c->written.compare(0, strlen(RMC), RMC));
 }
 
 void test_disconnected_client_skipped() {
@@ -180,17 +201,63 @@ void test_send_direct_whole_sentence() {
     TEST_ASSERT_EQUAL_STRING(GGA, c->written.c_str());
 }
 
+void test_queued_sentences_joined_into_one_write() {
+    AsyncClient* c = newClient();
+    sender->addClient(c);
+    queueSentence(GGA);
+    queueSentence(RMC);
+    sender->processSendQueue();
+    TEST_ASSERT_EQUAL(1, c->writeCalls);
+    TEST_ASSERT_EQUAL_STRING((std::string(GGA) + RMC).c_str(), c->written.c_str());
+    TEST_ASSERT_EQUAL(2, sender->getSentCount());
+    TEST_ASSERT_EQUAL(2, g_deviceStats.device4.txPackets.load());
+}
+
+void test_partial_room_gets_whole_sentences_only() {
+    AsyncClient* c = newClient(strlen(GGA) + 5);  // room for GGA, not GGA + RMC
+    sender->addClient(c);
+    queueSentence(GGA);
+    queueSentence(RMC);
+    sender->processSendQueue();
+    TEST_ASSERT_EQUAL_STRING(GGA, c->written.c_str());
+    TEST_ASSERT_EQUAL(1, sender->getSentCount());
+    TEST_ASSERT_EQUAL(0, sender->getDroppedCount());
+    TEST_ASSERT_EQUAL(1, sender->getQueueDepth());  // RMC waits for room
+    TEST_ASSERT_EQUAL(0, sender->getClientSkips());
+    c->freeSpace = 5744;
+    sender->processSendQueue();
+    TEST_ASSERT_EQUAL_STRING((std::string(GGA) + RMC).c_str(), c->written.c_str());
+}
+
+void test_slow_client_skips_what_fast_client_got() {
+    AsyncClient* slow = newClient(strlen(GGA) + 5);  // room for GGA only
+    AsyncClient* fast = newClient();
+    sender->addClient(slow);
+    sender->addClient(fast);
+    queueSentence(GGA);
+    queueSentence(RMC);
+    sender->processSendQueue();
+    TEST_ASSERT_EQUAL_STRING(GGA, slow->written.c_str());
+    TEST_ASSERT_EQUAL_STRING((std::string(GGA) + RMC).c_str(), fast->written.c_str());
+    TEST_ASSERT_EQUAL(1, sender->getClientSkips());  // RMC, for the slow client
+    TEST_ASSERT_EQUAL(0, sender->getQueueDepth());
+}
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_nothing_queued_without_clients);
     RUN_TEST(test_sentence_reaches_client_whole);
     RUN_TEST(test_every_client_gets_the_sentence);
     RUN_TEST(test_slow_client_skips_whole_sentence);
-    RUN_TEST(test_no_room_anywhere_counts_drop);
+    RUN_TEST(test_no_room_anywhere_waits_in_queue);
+    RUN_TEST(test_full_queue_drops_oldest_while_stalled);
     RUN_TEST(test_disconnected_client_skipped);
     RUN_TEST(test_limit_closes_oldest_client);
     RUN_TEST(test_last_client_gone_releases_queue);
     RUN_TEST(test_close_all_for_wifi_stop);
     RUN_TEST(test_send_direct_whole_sentence);
+    RUN_TEST(test_queued_sentences_joined_into_one_write);
+    RUN_TEST(test_partial_room_gets_whole_sentences_only);
+    RUN_TEST(test_slow_client_skips_what_fast_client_got);
     return UNITY_END();
 }
