@@ -730,6 +730,16 @@ void initNetworkMode() {
                     // A disconnect callback follows and frees the client
                     if (g_tcpNmeaSender) g_tcpNmeaSender->removeClient(c);
                 });
+                // Sent data not acknowledged for 10 s: the client is gone without
+                // closing (out of range, WiFi off). Close it instead of letting lwIP
+                // retry for minutes while it holds a client slot and its unsent
+                // data; the disconnect callback frees it. 10 s is well above the
+                // WiFi stalls seen in the stream (up to ~3 s)
+                client->setAckTimeout(10000);
+                client->onTimeout([](void* cbArg, AsyncClient* c, uint32_t time) {
+                    log_msg(LOG_INFO, "NMEA TCP client not acknowledging for %u ms, closing", (unsigned)time);
+                    c->close();
+                });
                 if (g_tcpNmeaSender) {
                     client->setNoDelay(true);
                     // All clients run on the async_tcp task: one writer for the buffer
