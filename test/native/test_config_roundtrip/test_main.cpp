@@ -252,6 +252,23 @@ void test_import_rejects_invalid_values() {
     TEST_ASSERT_EQUAL(LOG_WARNING, c.log_level_web);
 }
 
+// Only a configuration export imports as a config: any other JSON would load
+// as all defaults, i.e. a factory reset
+void test_import_check_accepts_only_config_exports() {
+    Config c;
+    config_init(&c);
+    TEST_ASSERT_NULL(config_import_check(config_to_json(&c)));
+    TEST_ASSERT_NULL(config_import_check(R"({"config_version":9,"wifi":{"ssid":"x"}})"));
+    TEST_ASSERT_NOT_NULL(config_import_check("not json"));
+    TEST_ASSERT_NOT_NULL(config_import_check("{}"));
+    TEST_ASSERT_NOT_NULL(config_import_check(R"({"uart":{"baudrate":115200}})"));   // no version
+    TEST_ASSERT_NOT_NULL(config_import_check(R"({"config_version":10})"));          // no settings
+    const char* why = config_import_check(R"({"uart_commands":[{"type":"any","name":"A","cmd":"A"}]})");
+    TEST_ASSERT_NOT_NULL(why);
+    TEST_ASSERT_TRUE(strstr(why, "Import Commands") != nullptr);
+    TEST_ASSERT_TRUE(strstr(config_import_check(R"([{"type":"any"}])"), "Import Commands") != nullptr);
+}
+
 int main(int, char**) {
     UNITY_BEGIN();
     RUN_TEST(test_fixture_changes_every_exported_field);
@@ -265,5 +282,6 @@ int main(int, char**) {
     RUN_TEST(test_v9_config_migrated_and_saved);
     RUN_TEST(test_newer_config_not_rewritten);
     RUN_TEST(test_import_rejects_invalid_values);
+    RUN_TEST(test_import_check_accepts_only_config_exports);
     return UNITY_END();
 }

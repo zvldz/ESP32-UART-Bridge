@@ -271,6 +271,19 @@ void config_load(Config* config) {
 }
 
 // Load configuration from JSON string
+const char* config_import_check(const String& jsonString) {
+    JsonDocument doc;
+    if (deserializeJson(doc, jsonString)) return "Not a valid JSON file";
+    // Every export since config v9 has the version and these sections
+    bool hasSection = doc["uart"].is<JsonObject>() || doc["wifi"].is<JsonObject>() ||
+                      doc["devices"].is<JsonObject>();
+    if (doc["config_version"].is<int>() && hasSection) return nullptr;
+    if (doc.is<JsonArray>() || doc["uart_commands"].is<JsonArray>()) {
+        return "This is a command list, not a configuration: use Import Commands";
+    }
+    return "Not a configuration file";
+}
+
 bool config_load_from_json(Config* config, const String& jsonString, uint16_t* fileVersion) {
     log_msg(LOG_DEBUG, "Parsing JSON config, length: %zu", jsonString.length());
 

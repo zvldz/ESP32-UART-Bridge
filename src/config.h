@@ -19,6 +19,11 @@ void config_reset_wifi(Config* config);  // Reset WiFi settings to defaults (AP 
 // fileVersion (optional): receives the config version read from the JSON
 // before migration — lets the caller detect migration/downgrade reliably
 bool config_load_from_json(Config* config, const String& jsonString, uint16_t* fileVersion = nullptr);
+// Import check: is this JSON a configuration export? config_load_from_json()
+// accepts any JSON (missing settings take their defaults), so another JSON
+// file would import as a factory reset. Returns nullptr if it is a config,
+// else the reason to show
+const char* config_import_check(const String& jsonString);
 String config_to_json(Config* config);
 void config_to_json_stream(Print& output, const Config* config);
 

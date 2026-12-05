@@ -1192,10 +1192,19 @@ void handleImportConfig(AsyncWebServerRequest *request) {
     // Create String from buffer for compatibility with existing config_load_from_json
     String jsonString(importData->ptr);
 
-    bool parsed = config_load_from_json(&tempConfig, jsonString);
-
     // Release the upload buffer on BOTH paths
     releaseImportData(request);
+
+    // Any JSON would load (missing settings = defaults): accept only a config
+    // export, so a wrong file cannot reset the device
+    const char* notConfig = config_import_check(jsonString);
+    if (notConfig) {
+        log_msg(LOG_ERROR, "Import refused: %s", notConfig);
+        sendJsonError(request, 400, notConfig);
+        return;
+    }
+
+    bool parsed = config_load_from_json(&tempConfig, jsonString);
 
     if (!parsed) {
         log_msg(LOG_ERROR, "Import failed: JSON parsing error");
