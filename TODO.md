@@ -18,12 +18,12 @@
 - [x] **pioarduino platform upgrade** — DONE on the audit branch (`95288e5`, 2026-11-29): `61.04.00` = Arduino core 4.0.0 / ESP-IDF 6.1.1, straight from 3.3.5 without a 3.3.x step (user: one hardware test cycle for the final platform). Ships in 2.30 together with the audit fixes, the new 4 MB flash layout and the library upgrades (ESPAsyncWebServer 3.12.1, AsyncTCP 3.6.1, FastLED 3.10.10, TaskScheduler 4.1.1, Alpine 3.17.5)
   - Done in code: `espressif/usb` managed component for the S3 envs (`custom_component_add`), `usb_config_desc_t` without `val[]`, Arduino 4.0 BT memory hooks `bleInUse()` / `btClassicInUse()`, `esp_bt_gap_set_device_name()`, `MODLOG_1` NimBLE workaround dropped. Needs PlatformIO Core >= 6.2.0; on Windows run pio from cmd/PowerShell (the IDF tools installer refuses MSys/Git Bash). The Arduino BLE library stays out without patching the PlatformIO package; no `esp-modbus`, no IPv6
   - Sizes (1920 KB slot): zero 72.5 %, zero_ble 83.3 %, xiao 69.9 %, minikit_bt 77.2 %, minikit_ble 81.6 % (+34..78 KB vs 3.3.5)
-  - [ ] **Remove the TEMP-DIAG BLE heap logging** (`src/bluetooth/bluetooth_ble.cpp`, search "TEMP-DIAG"; kept uncommitted in the working tree for the MiniKit BLE memory check) - before the next pre-release
-  - [ ] **S3 BLE memory**: UART ring/event buffer in PSRAM + driver 4+4 KB + ALWAYSINTERNAL 4096 gave ~46 KB free with BLE + UART bridge + WiFi + web (was ~15). Still open: MiniKit BLE (no PSRAM) measurement; NimBLE host memory to PSRAM + BT_CTRL_BLE_MAX_ACT 6 -> 2; bridge task stack 16 -> 8 KB after a MAVLink param-download stack check
-  - [ ] **Hardware checks for the platform step** (first in the hardware pass): MiniKit BLE NUS pairing + RX/TX (the BTDM regression that caused the old 3.3.5 pin); MiniKit BT SPP start + free heap (the unused BLE half of the controller memory is now released); S3 BLE; USB Host on the new component (connect, data both ways, re-plug, pipe recovery); WiFi AP/STA, web UI and WebSocket terminal under load (ESPAsyncWebServer 3.12 WS rework), several clients, web OTA, config import; LED patterns (FastLED 3.10.10)
+  - [x] **Remove the TEMP-DIAG BLE heap logging** - DONE (`5fdd603`, alpha2)
+  - [~] **S3 BLE memory**: UART ring/event buffer in PSRAM + driver 4+4 KB + ALWAYSINTERNAL 4096 gave ~46 KB free with BLE + UART bridge + WiFi + web (was ~15). Done since: MiniKit BLE measured and tuned (`934c602` and later), NimBLE host memory in PSRAM on S3, bridge task stack 16 -> 10 KB (`c9763cf`). Still open: BT_CTRL_BLE_MAX_ACT 6 -> 2
+  - [~] **Hardware checks for the platform step**: done on hardware - MiniKit BLE NUS pairing + RX/TX (also under load), MiniKit BT SPP start + free heap, S3 BLE, WiFi AP/STA and web UI, LED patterns. Still open: USB Host on the new component (connect, data both ways, re-plug, pipe recovery); WebSocket terminal under load with several clients, web OTA, config import on the beta
   - [ ] **Revisit flash-size trade-offs** now that the slots are 1920 KB: `-Os` on `minikit_bt_production` - DONE, back to -O2 (`ca1be21`, 86.1 %; check BT SPP throughput/CPU on hardware), `SBUS_MAVLINK_SUPPORT` (a feature decision, measure its cost), debug envs fit again (2026-11-30: zero_ble_debug 91.5 %, minikit_bt_debug 93.3 % - the margin is only 130-170 KB)
   - [x] Arduino 4.0 Ethernet components `dm9051`, `ksz8851snl`, `w5500` added to `custom_component_remove` (`3e63d6b`; nothing was linked)
-  - [ ] "Known Issues & Warnings": drop the 3.3.5-pin BLE note once MiniKit BLE passes on hardware
+  - [x] "Known Issues & Warnings": 3.3.5-pin BLE note dropped - MiniKit BLE passed on hardware
 
 #### Network Improvements
 
@@ -256,17 +256,28 @@ terminal socket, polling, crash log). Tier 3 not started.
   (short lib-event timeout or a separate task, IN transfers of 512+ B, several URBs in flight)
 - [ ] **`CircularBuffer::writeAll()`** - whole-or-nothing write under the same critical section (today callers that
   need message boundaries pre-check `freeSpace()` by hand: UDP log drain, USB whole-message)
-- [ ] **Ports from external PR #4** (author visilya, credit when porting): NMEA parser + TCP output (needs the
-  lifecycle rework noted in the review), UART command presets for Device 1 + after-connect auto-send (POST only,
-  locking, empty defaults), USB Serial/JTAG kept alive across boot on S3 (COM port no longer drops), LED R/G swap
+- [~] **Ports from external PR #4** (author visilya, credit when porting)
+  - [x] NMEA parser + NMEA TCP server - DONE in 2.30.0-beta1 (`c7d8f4c` .. `fba4a08`), reworked and load-tested on
+    S3 Zero and MiniKit; USB Serial/JTAG kept alive across boot on S3 - DONE (`2cc5d28`); LED R/G swap - DONE (`c4fc3d7`)
   - [x] **BLE advertising interval 20-40 ms -> 100-150 ms** - DONE (`5280f36`) (`bluetooth_ble.cpp` ble_advertise): the author saw
     WiFi starved on the shared radio while advertising (AP-mode frames > ~1000 B dropped, web UI timeouts).
     Advertising runs only while no BLE client is connected; cost = slightly slower discovery. Take it, own commit
-  - [ ] **Coex `ESP_COEX_PREFER_WIFI`** (`esp_coex_preference_set` after BLE init, default is BALANCE): same
-    symptom, but it also applies while BLE is connected (BLE data may slow under WiFi load). Measure on hardware
-    first: web UI over AP + connected BLE with a data stream, with and without it
-  - [ ] **`bleInUse()` by the Device 5 role** (like `btClassicInUse()` in SPP): today BLE builds keep the
-    controller memory even with D5 off. Behaviour change - check heap and BLE start on hardware
+  - [x] **`bleInUse()` by the Device 5 role** - DONE: reads the D5 role from Preferences; MiniKit with D5 off
+    releases all Bluetooth memory (`6e71903`)
+  - [ ] **UART command presets for Device 1 + after-connect auto-send** - discuss scope first (overlaps the web
+    terminal). If taken: POST only, locking around the command strings, config not saved per command, empty
+    defaults (the PR ships Quectel commands incl. a module reset) + README example
+  - [x] **GNSS jamming indication** - DONE (`4db24f6`): Quectel `$PQTMJAMMINGSTATUS` -> RGB LED as in the PR
+    (green / yellow / red blinking, normal indication 5 s after the last report), but an Advanced checkbox (off by
+    default, shown in NMEA mode), checked on sentences the NMEA parser already validated; status in the NMEA stats.
+    Checked on S3 Zero with statuses sent over the Device 1 UART
+  - [x] **`/api/heap` boot checkpoints** - DONE (`db1c295`): free internal RAM per boot stage (WiFi, bridge devices,
+    network services, web server, tasks, 10 s / 60 s), current heap, task stack headroom; production builds too
+  - [x] **Coex `ESP_COEX_PREFER_WIFI`** - CLOSED, not possible: on IDF 6.1 `esp_coex_preference_set()` is a no-op.
+    `coex_preference_set` in the closed `libcoexist.a` (esp32 and esp32s3) only returns ESP_OK (checked with
+    objdump), so the PR's call did nothing (its log showed ret=0); the WiFi gain the author saw came from the BLE
+    advertising interval change (`5280f36`). No replacement: `esp_coex_status_bit_set/clear` only carries BLE mesh /
+    A2DP states, the airtime split is decided inside the library
 - [ ] **PlatformIO output hang** (S0-008): `pio` hangs silently when its output is redirected on Windows and a build
   script prints `→`/emoji - pio's output thread dies on UnicodeEncodeError (`proc.py` catches only IOError). Not fixed
   in 6.2.0 or develop (same class as platformio-core#5053). Workaround PYTHONUTF8=1; re-check on a PlatformIO update
@@ -494,10 +505,7 @@ terminal socket, polling, crash log). Tier 3 not started.
 
 ## Known Issues & Warnings
 
-⚠️ **MiniKit BLE on a new platform: check on hardware** — 2.30 moved from the 3.3.5 pin to pioarduino 61.04.00 (ESP-IDF 6.1.1); drop this note once MiniKit BLE pairing + data pass. The history of the pin:
-- pioarduino 3.3.6+ (ESP-IDF 5.5.2) breaks BLE on MiniKit (ESP32 WROOM): pairing succeeds but NUS characteristics inaccessible, no data transfer
-- ESP32-S3 boards not affected — only WROOM BTDM controller
-- Suspected causes (ESP-IDF 5.5.2 changelog): BTDM scheduling priority changes, NimBLE handle duplication fix, HCI status fix
-- Upgrade plan is tracked as the **"pioarduino platform upgrade"** task in Web Interface Improvements — full migration approach (branch, `ESP_ARDUINO_VERSION` guards, beta from branch, testing) and target version live there
+None open. (The MiniKit BLE note about the old pioarduino 3.3.5 pin was dropped in 2.30: on pioarduino 61.04.00 /
+ESP-IDF 6.1.1 MiniKit BLE pairing and data pass on hardware.)
 
 

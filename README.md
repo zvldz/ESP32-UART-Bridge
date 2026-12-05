@@ -437,8 +437,10 @@ When Device 4 is enabled, additional settings appear:
 
 A GNSS receiver on Device 1 (UART, typically 115200 or 460800 baud) can be shared over USB, UART2/3, UDP, Bluetooth and TCP.
 
-- **Protocol Optimization → NMEA**: the stream is split into sentences; only sentences with a valid checksum (`$...*HH`, AIS `!...*HH`) are passed on, each one whole. Binary data between them (UBX frames, noise) is skipped. Protocol statistics show sentences and invalid lines.
+- **Protocol Optimization → NMEA**: the stream is split into sentences; only sentences with a valid checksum (`$...*HH`, AIS `!...*HH`) and printable ASCII are passed on, each one whole. Binary data between them (UBX frames, noise) is skipped; a broken sentence (cut off, or noise right before a sentence) costs only itself, not the sentence after it. Protocol statistics show sentences and invalid lines.
 - **Device 4 → NMEA TCP Server** (default port 10110, the standard NMEA-over-TCP port): connect QGNSS, u-center, OpenCPN, RTKLIB (`str2str`), gpsd or a network COM port to `<bridge IP>:10110`. Up to 8 clients (2 on MiniKit; a new client closes the oldest). A slow client misses whole sentences, never gets a broken one. The protocol switches to NMEA automatically; Device 4 status shows the number of connected clients.
+- **WiFi stalls**: sentences wait in a queue during short WiFi stalls (about 0.3 s at 150 sentences/s, 0.2 s on MiniKit) and then go out; during longer stalls the oldest sentences are dropped - periodic fixes are replaced by the next ones, but a one-off reply of the receiver (e.g. to a configuration command) can be lost then, so repeat the command if no reply arrives. A client that stops acknowledging data for 10 s (out of range, WiFi off) is closed.
+- **GNSS jamming status on the LED** (Advanced Configuration → RGB LED, off by default, boards with an RGB LED): a Quectel receiver set to output `$PQTMJAMMINGSTATUS` drives the LED while it sends the status - green OK, yellow warning, red blinking critical; the normal indication returns 5 s after the last report. The status is also shown in the NMEA protocol statistics. Example to enable the output on the receiver: `$PQTMCFGMSGRATE,W,PQTMJAMMINGSTATUS,1,1*11`
 - **Commands and corrections back to the receiver**: data from TCP clients and from USB (Device 2 = USB) goes to Device 1. With the NMEA protocol only NMEA sentences pass by default (e.g. Quectel `$PQTM...` commands). Turn off **NMEA filter TCP → GPS** / **NMEA filter USB → GPS** (Protocol Optimization) to pass everything - needed for binary UBX commands (u-center) and RTCM corrections from an NTRIP client (RTK). Only one client should send at a time.
 - The NMEA source is always Device 1.
 
@@ -537,6 +539,17 @@ SBUS is a digital RC protocol used by FrSky, Futaba, and compatible receivers. S
 | Green↔Purple | Fade | WiFi Client + BLE | Both connections available |
 
 *XIAO/MiniKit: Fast blink (150ms) for BLE only, solid ON for WiFi + BLE*
+
+### GNSS Jamming Status (optional, RGB boards)
+With "GNSS jamming status on the LED" on (see [NMEA / GNSS](#nmea--gnss)) and a Quectel receiver sending `$PQTMJAMMINGSTATUS`, the status replaces the indications above:
+
+| Color | Pattern | Meaning |
+|-------|---------|---------|
+| Green | Solid | No jamming |
+| Yellow | Solid | Jamming warning |
+| Red | Blink (250ms) | Critical jamming |
+
+The normal indication returns 5 s after the last status report.
 
 ### System Status
 | Color | Pattern | Meaning |
@@ -723,6 +736,9 @@ The device automatically logs system crashes including:
 - Minimum heap during session
 
 View crash history in web interface under "Crash History" section.
+
+### Memory Report
+`http://<bridge IP>/api/heap` returns a JSON memory report: how much internal RAM each boot stage took (logging, config, devices, LEDs, Bluetooth, WiFi, bridge devices, network services, web server, tasks, then 10 s and 60 s after boot), the current heap (free, lowest so far, largest free block, DMA, PSRAM) and the free stack of the main tasks. Useful when a configuration runs short of memory (e.g. MiniKit with WiFi, Bluetooth and the web page at once).
 
 ### Logging System
 The bridge includes a flexible logging system with multiple levels:

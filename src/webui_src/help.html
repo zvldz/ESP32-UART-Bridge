@@ -28,7 +28,7 @@
                     <li><strong>SBUS</strong> - Multi-source failover, WiFi transport with UDP batching</li>
                     <li><strong>CRSF/ELRS</strong> - RC channels + telemetry, text/binary output via USB, UART, UDP, BLE</li>
                     <li><strong>MAVLink</strong> - Zero-latency forwarding, multi-GCS routing, priority transmission</li>
-                    <li><strong>NMEA</strong> - GNSS sentences with a valid checksum, passed on whole to every output; binary data between them is skipped. With Device 2 = USB, "NMEA filter USB → GPS" lets only NMEA from the PC reach the receiver - turn it off for binary UBX commands (u-center)</li>
+                    <li><strong>NMEA</strong> - GNSS sentences with a valid checksum, passed on whole to every output; binary data between them is skipped. With Device 2 = USB, "NMEA filter USB → GPS" lets only NMEA from the PC reach the receiver - turn it off for binary UBX commands (u-center). Optional GNSS jamming status (Quectel) on the RGB LED: Advanced → RGB LED</li>
                     <li><strong>Terminal</strong> - Web serial console with xterm.js ANSI rendering, keyboard input, hex dump view for raw byte inspection, and binary recording (● REC button) that saves the raw UART stream to a <code>.bin</code> file for offline analysis (unknown protocols, reverse engineering). Auto-stops at 50 MB or 1 hour.
                         <br><small style="color:#888">Note: Chromium-based browsers show an "Insecure download blocked" prompt on HTTP pages — click <em>Keep</em> to accept, or disable <code>chrome://flags/#insecure-downloads-warning</code>. Firefox has no such prompt.</small>
                     </li>
@@ -311,6 +311,8 @@
                     - <strong>Purple solid</strong> - BLE only (no WiFi)<br>
                     - <strong>Blue↔Purple fade</strong> - WiFi AP + BLE active<br>
                     - <strong>Green↔Purple fade</strong> - WiFi Client + BLE active<br><br>
+                    <strong>🛰️ GNSS Jamming (optional, Advanced → RGB LED):</strong><br>
+                    With a Quectel receiver sending $PQTMJAMMINGSTATUS (NMEA protocol) the status replaces the indications above: <strong>green</strong> - no jamming, <strong>yellow</strong> - warning, <strong>red blink</strong> - critical. The normal indication returns 5 s after the last report.<br><br>
                     <strong>🔘 System Status:</strong><br>
                     - <strong>White blinks</strong> - Button click feedback<br>
                     - <strong>Purple rapid blink</strong> - WiFi reset confirmation<br>
