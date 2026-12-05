@@ -45,7 +45,9 @@ Smaller leftovers from the platform step:
 
 - [ ] **Dynamic UDP connect button in terminal window** 🔵 LOW — add a small connect widget near the terminal (target IP + port fields, connect/disconnect toggle) that opens a UDP session on the fly without touching the persistent Device 4 config. Useful for quick one-off inspection sessions.
 
-- [ ] **Migrate status/logs/crash polling to WebSocket** 🟡 LOW-MEDIUM — most of the web UI still polls `/api/status` (which also carries the crash count) and the logs on `setInterval` (~5s each; paused in hidden tabs and during firmware upload since 2.30). Same pattern as `/ws/terminal` — one persistent WS pushes updates when they happen. Wins: less HTTP+mDNS churn (fewer stale-DNS glitches, one resolve per session vs one per poll), no background-tab throttling, near-real-time UI. Cost: new endpoint + server-side broadcaster + client subscribe/reconnect logic; REST endpoints stay for external tools (MP plugin, curl). Not urgent — polling works fine; do when there's a specific reason (e.g. real-time telemetry in UI).
+- No status/logs polling -> WebSocket migration (decided 2026-12-05): polling (status / logs every 5 s, RC monitor
+  every 0.5 s while open) causes no problems, and on MiniKit a persistent WebSocket per open tab costs more heap
+  than a short request every 5 s. If real-time data is ever needed (RC monitor, telemetry), move only that feature.
 
 #### Network Improvements
 
