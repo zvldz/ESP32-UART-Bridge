@@ -270,9 +270,18 @@ terminal socket, polling, crash log). Tier 3 not started.
     Advertising runs only while no BLE client is connected; cost = slightly slower discovery. Take it, own commit
   - [x] **`bleInUse()` by the Device 5 role** - DONE: reads the D5 role from Preferences; MiniKit with D5 off
     releases all Bluetooth memory (`6e71903`)
-  - [ ] **UART command presets for Device 1 + after-connect auto-send** - discuss scope first (overlaps the web
-    terminal). If taken: POST only, locking around the command strings, config not saved per command, empty
-    defaults (the PR ships Quectel commands incl. a module reset) + README example
+  - [x] **UART command presets for Device 1 + after-connect auto-send** - DONE as "Device 1 Commands": a command
+    list file (/uart_cmds.json; type / target / name / cmd / after_connect; text with NMEA checksum fill-in,
+    `hex:`, `break:`) instead of the PR's fixed Quectel presets; buttons per Protocol Optimization mode (main page
+    card behind an Advanced switch, Terminal toolbar menu), custom command field, import add / replace without a
+    reboot, POST only, no config save per command. Checked on S3 Zero through a USB-UART adapter (text, checksum,
+    hex, break, after connect incl. reconnect)
+    - [ ] MiniKit: try `break:` during the beta pass (same UartDMA code and IDF call as S3; only the chip's UART
+      block below IDF differs - low risk, not a blocker)
+    - [ ] Later, if needed: `"checksum"` field for `hex:` commands (UBX Fletcher, CRSF CRC8 - today refused with a
+      clear error), targets other than `device1` (Device 2/3 UART), a per-command confirm for destructive commands
+- [x] **Config import accepted any JSON** - a non-config file imported as all defaults (= factory reset incl. WiFi).
+  FIXED: only a configuration export is accepted (`config_import_check`, native test)
   - [x] **GNSS jamming indication** - DONE (`4db24f6`): Quectel `$PQTMJAMMINGSTATUS` -> RGB LED as in the PR
     (green / yellow / red blinking, normal indication 5 s after the last report), but an Advanced checkbox (off by
     default, shown in NMEA mode), checked on sentences the NMEA parser already validated; status in the NMEA stats.

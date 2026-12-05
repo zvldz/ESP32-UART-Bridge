@@ -40,6 +40,7 @@ This is needed only once; later versions update over the air as before.
   - **NMEA (GNSS)**: Checksum-validated NMEA 0183 sentences to every output, plus an NMEA TCP server for GNSS software (QGNSS, u-center, OpenCPN, RTKLIB)
   - **Terminal**: Web serial console with xterm.js — ANSI colors, keyboard input, fullscreen mode, hex dump view for diagnostics, and binary recording to `.bin` file for offline analysis (auto-stops at 50 MB / 1 hour)
   - **Raw Mode**: Adaptive buffering for unknown protocols
+- **Device 1 Commands**: buttons for ready-made commands to the connected device (text with automatic NMEA checksum, binary, UART BREAK for Linux SysRq), optionally sent automatically when it connects - loaded from a JSON file (see [Device 1 Commands](#device-1-commands))
 - **High Performance**: DMA-accelerated UART with adaptive buffering (256-2048 bytes based on baud rate)
 - **USB Host/Device Modes**:
   - Device mode: ESP32 as USB-to-Serial converter
@@ -287,11 +288,13 @@ The device implements intelligent connection management with different behaviors
 - **Export Configuration**: Download your current device settings as a JSON file
   - Access via web interface → "Configuration Backup" section → "Export Config"
   - Creates unique filename using mDNS hostname (e.g., `esp-bridge-11fc-config.json`)
-  - Includes all UART, WiFi, device roles, and logging settings
+  - Includes all UART, WiFi, device roles, and logging settings, and the [Device 1 command list](#device-1-commands)
 - **Import Configuration**: Upload and apply saved configuration
   - Select JSON file via "Import Config" button
+  - Accepts only a configuration export: any other JSON file (e.g. a command list) is refused and the device keeps its settings
   - Validates configuration structure and version compatibility
   - Automatically reboots device with new settings
+- **Export / Import Commands**: the [Device 1 command list](#device-1-commands) on its own - imported without a reboot, added to the current list or replacing it
 - **Use Cases**:
   - Quick provisioning of multiple devices
   - Backup before firmware updates
@@ -448,6 +451,42 @@ A GNSS receiver on Device 1 (UART, typically 115200 or 460800 baud) can be share
 - Device 1: UART Bridge, baud rate of the receiver
 - Device 4: NMEA TCP Server, port 10110
 - PC: GNSS software connects to `<bridge IP>:10110`
+
+## Device 1 Commands
+
+Buttons that send ready-made commands to the device on Device 1 (GNSS receiver, modem, flight controller, Linux console), for example "save settings to the module" or "restart". The commands come from a JSON file: **Configuration Backup → Import Commands** (imported without a reboot; with commands already on the device you choose to add the new ones or replace the list). **Export Commands** saves the list; the full config export carries it too.
+
+- **Where the buttons appear**: a "Device 1 Commands" card on the main page - switched on in **Advanced Configuration → Device 1 Commands** - and a command menu in the Terminal toolbar (Terminal mode, no switch needed). Only the commands for the current Protocol Optimization mode are shown; with none, there is no card and no menu.
+- The card also has a **Custom command** field for one-off or trial commands (same formats as below).
+- Device 1 must be a UART Bridge.
+
+**File format** (examples in [`examples/uart_commands/`](examples/uart_commands/): Quectel LG290P, u-blox M8, Linux serial console):
+
+```json
+{
+  "uart_commands": [
+    { "type": "nmea", "name": "Save to module", "cmd": "$PQTMSAVEPAR*" },
+    { "type": "nmea", "name": "Jamming report on", "cmd": "$PQTMCFGMSGRATE,W,PQTMJAMMINGSTATUS,1,1*", "after_connect": true },
+    { "type": "nmea", "name": "UBX: version", "cmd": "hex:B5 62 0A 04 00 00 0E 34" },
+    { "type": "terminal", "name": "SysRq: reboot", "cmd": "break:b" }
+  ]
+}
+```
+
+| Field | | Meaning |
+|-------|---|---------|
+| `type` | required | Protocol Optimization mode the command belongs to: `raw`, `mavlink`, `sbus`, `crsf`, `terminal`, `nmea`, or `any` (every mode) |
+| `name` | required | Button label, UTF-8, up to 32 bytes (~16 Cyrillic letters) |
+| `cmd` | required | The command, see below; up to 128 characters / bytes |
+| `after_connect` | optional | `true`: also sent automatically when the device connects (marked ⟳) |
+| `target` | optional | Where the command goes; `device1` (default) is the only target today |
+
+**Command forms:**
+- **Text** - sent as written, with CR LF. A command that starts with `$` (or `!`) and ends with a bare `*` gets its NMEA checksum filled in: `$PQTMSAVEPAR*` goes out as `$PQTMSAVEPAR*5A`. The NMEA checksum is the same for every vendor; a command that already has `*HH` is sent unchanged.
+- **`hex:`** + bytes separated by spaces or commas (`hex:B5 62 06 09`, `hex:0xB5,0x62`) - sent exactly as given, no checksum, no CR LF. Binary protocols (UBX, CRSF, MAVLink) have their own checksums: put the complete command in, as tools like u-center show it. Control keys: `hex:03` = Ctrl+C.
+- **`break:`** + text - a UART BREAK, then the text without CR LF. On a Linux serial console this is Magic SysRq: `break:b` reboots even a hung system without a login (`s` sync, `u` remount read-only, `b` reboot - in this order to restart safely). The port must be the kernel console (`console=serial0,115200` on a Raspberry Pi) and SysRq enabled (`kernel.sysrq=1`). One CR is sent just before the BREAK.
+
+**After connect**: commands with `after_connect` are sent in list order 1 s after data from Device 1 appears - after boot and after a silence of more than 2 s (the device was restarted or reconnected). Useful for receivers that lose their settings without a save to flash.
 
 ## SBUS Protocol Support
 
