@@ -11,7 +11,7 @@
 #include <stdint.h>
 #include <vector>
 
-// SBUS conversion buffer size - must fit TEXT (101 bytes) and MAVLink (64 bytes) if enabled
+// SBUS conversion buffer size - must fit TEXT (either RC text format) and MAVLink (64 bytes) if enabled
 #ifdef SBUS_MAVLINK_SUPPORT
 static constexpr size_t SBUS_OUTPUT_BUFFER_SIZE =
     (SBUS_TEXT_BUFFER_SIZE > SBUS_MAVLINK_BUFFER_SIZE) ? SBUS_TEXT_BUFFER_SIZE : SBUS_MAVLINK_BUFFER_SIZE;
@@ -102,6 +102,9 @@ private:
     // Lazy-allocated conversion buffer (for TEXT/MAVLink output)
     char* convertBuffer = nullptr;
 
+    // Text line format of the SBUS text outputs (RcTextFormat), set from config at boot
+    uint8_t rcTextFormat = RC_TEXT_ESP_BRIDGE;
+
 public:
     // Singleton accessor
     static SbusRouter* getInstance() {
@@ -126,6 +129,10 @@ public:
     char* getConvertBuffer() {
         return convertBuffer;
     }
+
+    // Text line format for SBUS text outputs
+    void setRcTextFormat(uint8_t format) { rcTextFormat = format; }
+    uint8_t getRcTextFormat() const { return rcTextFormat; }
 
     // Fast routing without parsing channels
     bool routeFrame(const uint8_t* frame, uint8_t sourceId);

@@ -7,6 +7,7 @@
 #include "protocol_parser.h"
 #include "crsf_protocol.h"
 #include "rc_channels.h"
+#include "rc_text_format.h"
 #include "packet_sender.h"
 #include "../config.h"
 #include "../device_stats.h"
@@ -17,9 +18,8 @@
 // Forward declarations
 extern Config config;
 
-// Text output buffer: longest line is RC with 16 channels
-// "RC " + 16*5 + 15 commas + "\r\n" + null = ~100 bytes, round up
-static constexpr size_t CRSF_TEXT_BUFFER_SIZE = 200;
+// Text output buffer: the longest line is the RC line (either RC text format)
+static constexpr size_t CRSF_TEXT_BUFFER_SIZE = RC_TEXT_BUFFER_SIZE;
 
 class CrsfParser : public ProtocolParser {
 private:
@@ -69,25 +69,18 @@ private:
     // Text output buffer
     char textBuf[CRSF_TEXT_BUFFER_SIZE];
 
-    // Format RC channels frame to text: "RC 1500,1500,...\r\n"
+    // Format RC channels frame to a text line in the configured RC text format
+    // ("RC 1500,1500,...\r\n" or R2D2 "$0,0,...,\r\n")
     size_t formatRcChannels(const uint8_t* payload, size_t payloadLen) {
         if (payloadLen < CRSF_RC_PAYLOAD_SIZE) return 0;
 
         uint16_t channels[CRSF_RC_CHANNELS];
         unpackCrsfChannels(payload, channels);
 
-        int len = snprintf(textBuf, sizeof(textBuf),
-            "RC %d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d\r\n",
-            crsfToUs(channels[0]),  crsfToUs(channels[1]),
-            crsfToUs(channels[2]),  crsfToUs(channels[3]),
-            crsfToUs(channels[4]),  crsfToUs(channels[5]),
-            crsfToUs(channels[6]),  crsfToUs(channels[7]),
-            crsfToUs(channels[8]),  crsfToUs(channels[9]),
-            crsfToUs(channels[10]), crsfToUs(channels[11]),
-            crsfToUs(channels[12]), crsfToUs(channels[13]),
-            crsfToUs(channels[14]), crsfToUs(channels[15]));
+        int us[RC_TEXT_CHANNELS];
+        for (int i = 0; i < RC_TEXT_CHANNELS; i++) us[i] = crsfToUs(channels[i]);
 
-        return (len > 0 && (size_t)len < sizeof(textBuf)) ? len : 0;
+        return formatRcText(us, config.rcTextFormat, textBuf, sizeof(textBuf));
     }
 
     // Format Link Statistics: "LQ upRSSI,upLQ,upSNR,rfMode,txPower,dnRSSI,dnLQ,dnSNR\r\n"

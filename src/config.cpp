@@ -14,6 +14,7 @@
 // Range-clamp helpers live in config_clamps.h (header-only) so the native
 // unit tests exercise exactly the code the firmware runs
 #include "config_clamps.h"
+#include "protocols/rc_text_format.h"
 
 // Enum-typed fields keep the full int value in the struct, so they can be
 // clamped after loading. Narrow integer fields (uint8_t/uint16_t) are validated
@@ -165,6 +166,7 @@ void config_init(Config* config) {
 
     // SBUS settings defaults
     config->sbusTimingKeeper = false;  // Disabled by default
+    config->rcTextFormat = RC_TEXT_ESP_BRIDGE;
 
 #if defined(MINIKIT_BT_ENABLED) || defined(BLE_ENABLED)
     // Device 5 (Bluetooth) defaults
@@ -513,6 +515,9 @@ bool config_load_from_json(Config* config, const String& jsonString, uint16_t* f
         config->nmeaUsbInputFilter = doc["protocol"]["nmea_usb_filter"] | true;
         config->nmeaTcpInputFilter = doc["protocol"]["nmea_tcp_filter"] | true;
         config->sbusTimingKeeper = doc["protocol"]["sbus_timing_keeper"] | false;
+        config->rcTextFormat = clamp_u8("protocol.rc_text_format",
+            doc["protocol"]["rc_text_format"] | (int)RC_TEXT_ESP_BRIDGE, RC_TEXT_ESP_BRIDGE, RC_TEXT_FORMAT_MAX,
+            RC_TEXT_ESP_BRIDGE);
     }
 
     // System settings like device_version and device_name are NOT loaded from file
@@ -629,6 +634,7 @@ static void populateConfigExportJson(JsonDocument& doc, const Config* config) {
     doc["protocol"]["nmea_usb_filter"] = config->nmeaUsbInputFilter;
     doc["protocol"]["nmea_tcp_filter"] = config->nmeaTcpInputFilter;
     doc["protocol"]["sbus_timing_keeper"] = config->sbusTimingKeeper;
+    doc["protocol"]["rc_text_format"] = config->rcTextFormat;
 
 #if defined(MINIKIT_BT_ENABLED) || defined(BLE_ENABLED)
     // Device 5 (Bluetooth) configuration

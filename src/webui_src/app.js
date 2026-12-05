@@ -19,7 +19,7 @@ const TRACKED_FIELDS = [
     'wifiNetwork2Ssid', 'wifiNetwork2Pass', 'wifiNetwork3Ssid', 'wifiNetwork3Pass',
     'wifiNetwork4Ssid', 'wifiNetwork4Pass',
     'wifiNetwork0Hidden', 'wifiNetwork1Hidden', 'wifiNetwork2Hidden', 'wifiNetwork3Hidden', 'wifiNetwork4Hidden',
-    'protocolOptimization', 'mavlinkRouting', 'nmeaUsbInputFilter', 'nmeaTcpInputFilter', 'sbusTimingKeeper',
+    'protocolOptimization', 'mavlinkRouting', 'nmeaUsbInputFilter', 'nmeaTcpInputFilter', 'sbusTimingKeeper', 'rcTextFormat',
     'device4TargetIP', 'device4TargetPort', 'device4SbusFormat',
     'device4AutoBroadcast', 'device4UdpTimeout', 'udpBatching',
     'device2OutRate', 'device3OutRate', 'device4OutRate', 'btSendRate', 'crsfFilter',
@@ -119,6 +119,7 @@ document.addEventListener('alpine:init', () => {
         nmeaTcpInputFilter: true,
         terminalAnsi: false,
         sbusTimingKeeper: false,
+        rcTextFormat: '0',       // RC text outputs: '0' ESP-Bridge, '1' R2D2
 
         // Log levels (-1=OFF, 0=ERROR, 1=WARNING, 2=INFO, 3=DEBUG)
         logLevelWeb: '1',
@@ -274,6 +275,19 @@ document.addEventListener('alpine:init', () => {
         // Computed: show USB Mode block (Device 2 is USB)
         get showUsbModeBlock() {
             return this.device2Role === '2';
+        },
+
+        // Computed: show RC Text Format (an SBUS or CRSF RC text output is configured)
+        get showRcTextFormat() {
+            const sbusText = this.device2Role === '5' ||        // D2_USB_SBUS_TEXT
+                             this.device3Role === '5_1' ||      // D3_SBUS_OUT, text
+                             this.device4Role === '3_1' ||      // D4_SBUS_UDP_TX, text
+                             this.device5Role === '2';          // D5_BT_SBUS_TEXT
+            const crsfText = this.isCrsfActive && (
+                             this.device2Role === '7' ||        // D2_USB_CRSF_TEXT
+                             this.device4Role === '5' ||        // D4_CRSF_TEXT
+                             this.device5Role === '3');         // D5_BT_CRSF_TEXT
+            return sbusText || crsfText;
         },
 
         // Computed: show SBUS Timing Keeper (Device 4 is SBUS UDP RX)
@@ -1114,6 +1128,7 @@ document.addEventListener('alpine:init', () => {
                 this.nmeaUsbInputFilter = data.nmeaUsbInputFilter ?? true;
                 this.nmeaTcpInputFilter = data.nmeaTcpInputFilter ?? true;
                 this.sbusTimingKeeper = data.sbusTimingKeeper ?? false;
+                this.rcTextFormat = String(data.rcTextFormat ?? 0);
 
                 // Log levels (convert to string for x-model select compatibility)
                 this.logLevelWeb = String(data.logLevelWeb ?? 1);
@@ -1247,6 +1262,7 @@ document.addEventListener('alpine:init', () => {
                 nmea_usb_filter: this.nmeaUsbInputFilter,
                 nmea_tcp_filter: this.nmeaTcpInputFilter,
                 sbus_timing_keeper: this.sbusTimingKeeper,
+                rc_text_format: parseInt(this.rcTextFormat),
                 udp_batching: this.udpBatching,
 
                 // Log levels

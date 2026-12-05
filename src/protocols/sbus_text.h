@@ -1,15 +1,15 @@
 // SBUS Text Format Conversion
-// Converts binary SBUS frames to text format for Mission Planner RC Override
-// Format: "RC 1500,1500,...\r\n" (16 channels in microseconds)
+// Converts binary SBUS frames to an RC text line (RC override for Mission Planner,
+// RC-Connector, ...) in the ESP-Bridge or R2D2 format, see rc_text_format.h
 #pragma once
 
 #include <stdint.h>
 #include <stddef.h>
-#include <stdio.h>
 #include "sbus_common.h"
+#include "rc_text_format.h"
 
-// Text output buffer size: "RC " + 16 channels * 5 chars max + 15 commas + "\r\n" + null
-static constexpr size_t SBUS_TEXT_BUFFER_SIZE = 3 + 16 * 5 + 15 + 2 + 1;
+// Text output buffer size: fits the longest line of either format
+static constexpr size_t SBUS_TEXT_BUFFER_SIZE = RC_TEXT_BUFFER_SIZE;
 
 // Convert SBUS raw value to microseconds
 // OpenTX/EdgeTX standard: 172 → 988µs, 992 → 1500µs, 1811 → 2012µs
@@ -27,10 +27,10 @@ inline int sbusToUs(int raw) {
     // return 1000 + (int)((raw - 173) * 1000.0f / (1811 - 173));
 }
 
-// Convert binary SBUS frame to text format
+// Convert binary SBUS frame to a text line of the given format (RcTextFormat)
 // Returns length of text string (excluding null terminator)
 // buffer must be at least SBUS_TEXT_BUFFER_SIZE bytes
-inline size_t sbusFrameToText(const uint8_t* frame, char* buffer, size_t bufferSize) {
+inline size_t sbusFrameToText(const uint8_t* frame, uint8_t format, char* buffer, size_t bufferSize) {
     if (bufferSize < SBUS_TEXT_BUFFER_SIZE || frame[0] != SBUS_START_BYTE) {
         return 0;
     }
@@ -39,13 +39,8 @@ inline size_t sbusFrameToText(const uint8_t* frame, char* buffer, size_t bufferS
     uint16_t channels[SBUS_CHANNELS];
     unpackSbusChannels(frame + 1, channels);  // Skip start byte
 
-    // Format: "RC 1500,1500,...\r\n"
-    int len = snprintf(buffer, bufferSize,
-        "RC %d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d,%d\r\n",
-        sbusToUs(channels[0]),  sbusToUs(channels[1]),  sbusToUs(channels[2]),  sbusToUs(channels[3]),
-        sbusToUs(channels[4]),  sbusToUs(channels[5]),  sbusToUs(channels[6]),  sbusToUs(channels[7]),
-        sbusToUs(channels[8]),  sbusToUs(channels[9]),  sbusToUs(channels[10]), sbusToUs(channels[11]),
-        sbusToUs(channels[12]), sbusToUs(channels[13]), sbusToUs(channels[14]), sbusToUs(channels[15]));
+    int us[RC_TEXT_CHANNELS];
+    for (int i = 0; i < RC_TEXT_CHANNELS; i++) us[i] = sbusToUs(channels[i]);
 
-    return (len > 0 && (size_t)len < bufferSize) ? len : 0;
+    return formatRcText(us, format, buffer, bufferSize);
 }

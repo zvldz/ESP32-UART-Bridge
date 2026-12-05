@@ -191,6 +191,26 @@ void test_sbus_stale_measured_from_last_frame() {
     TEST_ASSERT_EQUAL(75, g_udpDatagrams[0].size());
 }
 
+// R2D2 text over UDP at a limited rate: one whole line per datagram, at the
+// configured rate (consumers expect a limited rate - the radio's script floods)
+void test_r2d2_text_rate_limited_one_line_per_datagram() {
+    SbusRouter::getInstance()->allocateConvertBuffer();
+    SbusRouter::getInstance()->setRcTextFormat(RC_TEXT_R2D2);
+    sender->setSbusOutputFormat(SBUS_FMT_TEXT);
+    sender->setSendRate(20);
+    run_sbus(1000, false);
+    SbusRouter::getInstance()->setRcTextFormat(RC_TEXT_ESP_BRIDGE);
+
+    std::string line = "$";
+    for (int i = 0; i < 16; i++) line += "-1024,";
+    for (int i = 0; i < 8; i++) line += "0,";
+    line += "\r\n";
+    TEST_ASSERT_TRUE(g_udpDatagrams.size() >= 18 && g_udpDatagrams.size() <= 21);
+    for (auto& d : g_udpDatagrams) {
+        TEST_ASSERT_EQUAL_STRING(line.c_str(), std::string(d.begin(), d.end()).c_str());
+    }
+}
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_atomic_normal_mode_two_per_datagram);
@@ -202,5 +222,6 @@ int main() {
     RUN_TEST(test_sbus_70hz_batches_with_sender_task_S5_002);
     RUN_TEST(test_sbus_rate_limited_sends_every_frame_S5_001);
     RUN_TEST(test_sbus_stale_measured_from_last_frame);
+    RUN_TEST(test_r2d2_text_rate_limited_one_line_per_datagram);
     return UNITY_END();
 }

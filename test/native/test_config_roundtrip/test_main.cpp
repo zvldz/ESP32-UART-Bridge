@@ -71,6 +71,7 @@ static void setAllNonDefault(Config* c) {
     c->nmeaUsbInputFilter = false;
     c->nmeaTcpInputFilter = false;
     c->sbusTimingKeeper = true;
+    c->rcTextFormat = RC_TEXT_R2D2;
     c->device5_config.role = D5_BT_SBUS_TEXT;
     c->device5_config.btSendRate = 30;
     c->device5_config.crsfFilter = 0x21;
@@ -244,7 +245,9 @@ void test_import_rejects_invalid_values() {
     config_init(&c);
     TEST_ASSERT_TRUE(config_load_from_json(&c,
         "{\"config_version\":10,\"wifi\":{\"tx_power\":264,\"ap_channel\":99,\"mdns_hostname\":\"bad name!\"},"
-        "\"devices\":{\"device2\":42,\"device2_crsf_filter\":255},\"logging\":{\"web\":7}}"));
+        "\"devices\":{\"device2\":42,\"device2_crsf_filter\":255},\"logging\":{\"web\":7},"
+        "\"protocol\":{\"rc_text_format\":9}}"));
+    TEST_ASSERT_EQUAL(RC_TEXT_ESP_BRIDGE, c.rcTextFormat);
     TEST_ASSERT_EQUAL(DEFAULT_WIFI_TX_POWER, c.wifi_tx_power);
     TEST_ASSERT_EQUAL(1, c.wifi_ap_channel);
     TEST_ASSERT_EQUAL_STRING("", c.mdns_hostname.c_str());

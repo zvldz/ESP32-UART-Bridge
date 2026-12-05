@@ -77,6 +77,7 @@ static std::string text_of(uint8_t type, const std::vector<uint8_t>& payload) {
 }
 
 void setUp() {
+    config.rcTextFormat = RC_TEXT_ESP_BRIDGE;
     test_set_millis(10000);
     test_logs_clear();
     buf = new CircularBuffer();
@@ -166,6 +167,50 @@ void test_rc_rate_limit_per_output() {
     }
     TEST_ASSERT_EQUAL(10, text->msgs.size());                     // Unlimited output: all
     TEST_ASSERT_EQUAL(2, slow.msgs.size());                       // 180 ms span at 10 Hz: 2
+}
+
+void test_rc_frame_r2d2_text() {
+    config.rcTextFormat = RC_TEXT_R2D2;
+    std::vector<uint8_t> p = rc_payload(992);                     // 1500 us -> raw 0
+    std::vector<uint8_t> f = frame(CRSF_TYPE_RC_CHANNELS, p);
+    feed(f);
+    drain();
+    TEST_ASSERT_EQUAL(1, text->msgs.size());
+    TEST_ASSERT_EQUAL_STRING("$0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,\r\n", text->msgs[0].c_str());
+    TEST_ASSERT_EQUAL(1, bin->msgs.size());                       // Binary outputs unaffected
+    TEST_ASSERT_EQUAL_MEMORY(f.data(), bin->msgs[0].data(), f.size());
+
+    text->msgs.clear();
+    feed(frame(CRSF_TYPE_RC_CHANNELS, rc_payload(172)));          // 988 us -> raw -1024
+    drain();
+    TEST_ASSERT_EQUAL_STRING("$-1024,-1024,-1024,-1024,-1024,-1024,-1024,-1024,"
+                             "-1024,-1024,-1024,-1024,-1024,-1024,-1024,-1024,"
+                             "0,0,0,0,0,0,0,0,\r\n", text->msgs[0].c_str());
+}
+
+// The radio-side R2D2 script floods; our R2D2 lines must keep the per-output RC rate
+void test_rc_rate_limit_applies_to_r2d2() {
+    config.rcTextFormat = RC_TEXT_R2D2;
+    CaptureSender slow;
+    parser->registerTextOutput(&slow, 10, CRSF_FILTER_RC);       // 10 Hz = 100 ms
+    for (int i = 0; i < 500; i++) {                               // 1 s of ELRS at 500 Hz
+        feed(frame(CRSF_TYPE_RC_CHANNELS, rc_payload(992)));
+        drain();
+        test_advance_millis(2);
+    }
+    TEST_ASSERT_EQUAL(500, text->msgs.size());                    // Unlimited output: all
+    // 10 Hz over 998 ms: sends at 0, 100, ... 900 ms, plus the frame at 998 ms that
+    // is within the limiter's early slack of the 1000 ms slot
+    TEST_ASSERT_TRUE(slow.msgs.size() >= 10 && slow.msgs.size() <= 11);
+    for (auto& m : slow.msgs) TEST_ASSERT_EQUAL('$', m[0]);
+}
+
+// Telemetry lines keep their format in R2D2 mode (only the RC line changes)
+void test_r2d2_mode_keeps_telemetry_lines() {
+    config.rcTextFormat = RC_TEXT_R2D2;
+    std::vector<uint8_t> bat; be16(bat, 168); be16(bat, 25);
+    bat.push_back(0); be16(bat, 1500); bat.push_back(80);
+    TEST_ASSERT_EQUAL_STRING("BAT", text_of(CRSF_TYPE_BATTERY, bat).substr(0, 3).c_str());
 }
 
 // --- Telemetry text formats ---
@@ -265,6 +310,9 @@ int main() {
     RUN_TEST(test_frame_straddling_ring_wrap);
     RUN_TEST(test_filter_bitmask_per_output);
     RUN_TEST(test_rc_rate_limit_per_output);
+    RUN_TEST(test_rc_frame_r2d2_text);
+    RUN_TEST(test_rc_rate_limit_applies_to_r2d2);
+    RUN_TEST(test_r2d2_mode_keeps_telemetry_lines);
     RUN_TEST(test_format_link_stats);
     RUN_TEST(test_format_battery);
     RUN_TEST(test_format_flight_mode);

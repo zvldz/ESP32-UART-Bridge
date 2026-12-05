@@ -145,6 +145,39 @@ test('F-025: MiniKit BLE recognised as MiniKit (Device 3 pins)', async () => {
     assert.equal(h.app.device3PinsText, 'GPIO 16/17');
 });
 
+// ------------------------------------------------------------ RC text format
+test('RC text format R2D2 is loaded and saved as a number', async () => {
+    const h = await loadWithConfig({ device1Role: '1', device2Role: '5', rcTextFormat: 1 });
+    assert.equal(h.app.rcTextFormat, '1');
+    assert.equal(saved(h).rc_text_format, 1);
+    h.app.rcTextFormat = '0';
+    assert.equal(saved(h).rc_text_format, 0);
+});
+
+test('RC text format is shown only with an SBUS or CRSF RC text output', async () => {
+    const show = async cfg => (await loadWithConfig(cfg)).app.showRcTextFormat;
+    // SBUS text outputs
+    assert.equal(await show({ device1Role: '1', device2Role: '5' }), true);                          // D2 USB SBUS text
+    assert.equal(await show({ device1Role: '1', device3Role: '5', device3SbusFormat: 1 }), true);    // D3 SBUS out, text
+    assert.equal(await show({ device1Role: '1', device4Role: '3', device4SbusFormat: 1 }), true);    // D4 SBUS UDP, text
+    assert.equal(await show({ device1Role: '1', device5Role: '2', bleSupported: true }), true);      // D5 BT SBUS text
+    // CRSF text outputs
+    assert.equal(await show({ device1Role: '2', device2Role: '7' }), true);                          // D2 USB CRSF text
+    assert.equal(await show({ device1Role: '2', device4Role: '5' }), true);                          // D4 CRSF text
+    assert.equal(await show({ device1Role: '2', device5Role: '3', bleSupported: true }), true);      // D5 BT CRSF text
+    // Binary outputs only / no RC
+    assert.equal(await show({ device1Role: '1', device3Role: '5', device3SbusFormat: 0 }), false);   // D3 SBUS out, binary
+    assert.equal(await show({ device1Role: '1', device4Role: '3', device4SbusFormat: 0 }), false);   // D4 SBUS UDP, binary
+    assert.equal(await show({ device1Role: '0', device2Role: '2' }), false);                         // plain UART bridge
+});
+
+test('changing the RC text format marks the form dirty', async () => {
+    const h = await loadWithConfig({ device1Role: '1', device2Role: '5' });
+    assert.equal(h.app.isDirty, false);
+    h.app.rcTextFormat = '1';
+    assert.equal(h.app.isDirty, true);
+});
+
 // ----------------------------------------------------- pins reported by firmware
 test('custom board: Device 1/2/3 pin texts come from the firmware pins', async () => {
     const pins = { d1Rx: 27, d1Tx: 22, d2Rx: 40, d2Tx: 41, d3Rx: 35, d3Tx: 26 };

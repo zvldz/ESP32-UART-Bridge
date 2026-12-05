@@ -210,6 +210,9 @@ typedef struct {
     // SBUS settings
     bool sbusTimingKeeper;
 
+    // Line format of every SBUS / CRSF RC text output (RcTextFormat: 0 ESP-Bridge, 1 R2D2)
+    uint8_t rcTextFormat;
+
 #if defined(MINIKIT_BT_ENABLED) || defined(BLE_ENABLED)
     // Device 5 - Bluetooth (Classic SPP or BLE)
     Device5Config device5_config;

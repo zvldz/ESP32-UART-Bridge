@@ -294,6 +294,13 @@
                     - SSP "Just Works" pairing (no PIN)<br>
                     - ⚠️ Classic BT disables WiFi (mutual exclusion on WROOM-32). Use BLE build for BT + WiFi.
                 </div>
+
+                <div class="success" style="margin-top: 15px;">
+                    <strong>📝 RC Text Format</strong> (all SBUS / CRSF text outputs; shown under the device table when one is set)<strong>:</strong><br>
+                    - <strong>ESP-Bridge</strong> (default): <code>RC 1500,...,1500</code> - 16 channels in µs<br>
+                    - <strong>R2D2</strong>: <code>$0,...,0,</code> - 24 EdgeTX raw values, (µs - 1500) × 2, as sent by the EdgeTX R2D2 USB-VCP script. Pick it for readers that expect the radio's R2D2 stream<br>
+                    - RC-Connector and the RC Override plugin read both. The output's send rate (10-70 Hz) applies to both formats
+                </div>
             </div>
         </div>
 

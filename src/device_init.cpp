@@ -692,6 +692,9 @@ void initDevices() {
         // Set UDP source timeout from config
         router->setUdpSourceTimeout(config.device4_config.udpSourceTimeout);
 
+        // Line format of the SBUS text outputs
+        router->setRcTextFormat(config.rcTextFormat);
+
         log_msg(LOG_INFO, "SBUS Router initialization complete");
     }
 }

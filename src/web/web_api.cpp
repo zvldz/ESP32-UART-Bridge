@@ -21,6 +21,7 @@
 #include "protocols/sbus_router.h"
 #include "protocols/sbus_fast_parser.h"
 #include "protocols/rc_channels.h"
+#include "protocols/rc_text_format.h"
 #if defined(MINIKIT_BT_ENABLED)
 #include "../bluetooth/bluetooth_spp.h"
 #endif
@@ -252,6 +253,7 @@ static void populateApiConfig(JsonDocument& doc) {
     doc["nmeaUsbInputFilter"] = config.nmeaUsbInputFilter;
     doc["nmeaTcpInputFilter"] = config.nmeaTcpInputFilter;
     doc["sbusTimingKeeper"] = config.sbusTimingKeeper;
+    doc["rcTextFormat"] = config.rcTextFormat;
 
     // Log display count
     doc["logDisplayCount"] = LOG_DISPLAY_COUNT;
@@ -978,6 +980,19 @@ void handleSaveJson(AsyncWebServerRequest *request) {
             cfg.sbusTimingKeeper = newVal;
             configChanged = true;
             log_msg(LOG_INFO, "SBUS Timing Keeper: %s", newVal ? "enabled" : "disabled");
+        }
+    }
+
+    if (doc.containsKey("rc_text_format")) {
+        int newFormat = doc["rc_text_format"] | -1;
+        if (newFormat < RC_TEXT_ESP_BRIDGE || newFormat > RC_TEXT_FORMAT_MAX) {
+            sendJsonError(request, 400, "Invalid RC text format");
+            return;
+        }
+        if (newFormat != cfg.rcTextFormat) {
+            cfg.rcTextFormat = newFormat;
+            configChanged = true;
+            log_msg(LOG_INFO, "RC text format: %s", newFormat == RC_TEXT_R2D2 ? "R2D2" : "ESP-Bridge");
         }
     }
 

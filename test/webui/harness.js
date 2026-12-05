@@ -166,6 +166,7 @@ function apiConfig(overrides = {}) {
         device2CrsfFilter: 63, device4CrsfFilter: 63, device5CrsfFilter: 63,
         logLevelWeb: 1, logLevelUart: 1, logLevelNetwork: -1,
         protocolOptimization: 0, udpBatchingEnabled: true, mavlinkRouting: false, sbusTimingKeeper: false,
+        rcTextFormat: 0,
         logDisplayCount: 95,
     }, overrides);
 }

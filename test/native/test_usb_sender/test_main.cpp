@@ -7,6 +7,7 @@
 
 #include <unity.h>
 #include <vector>
+#include <string>
 
 #include "protocols/packet_memory_pool.h"
 #include "protocols/sbus_router.h"
@@ -58,6 +59,7 @@ void setUp() {
 }
 
 void tearDown() {
+    SbusRouter::getInstance()->setRcTextFormat(RC_TEXT_ESP_BRIDGE);
     delete sender;
     delete usb;
     sender = nullptr;
@@ -113,11 +115,34 @@ void test_crsf_raw_frame_not_fitting_is_skipped_S5_025() {
     TEST_ASSERT_EQUAL(1, sender->getDroppedCount());
 }
 
+// R2D2 text lines (router format) leave at the output's rate, whole
+void test_r2d2_text_lines_rate_limited() {
+    SbusRouter::getInstance()->allocateConvertBuffer();
+    SbusRouter::getInstance()->setRcTextFormat(RC_TEXT_R2D2);
+    sender->setSbusOutputFormat(SBUS_FMT_TEXT);
+    sender->setSendRate(10);                              // 10 Hz = 100 ms
+    uint8_t f[25];
+    sbus_frame(f);                                        // All channels 0 -> 988 us -> -1024
+    for (int i = 0; i < 70; i++) {                        // 1 s of frames at ~70 Hz
+        sender->sendDirect(f, 25);
+        test_advance_millis(14);
+    }
+    std::string out(usb->out.begin(), usb->out.end());
+    std::string line = "$";
+    for (int i = 0; i < 16; i++) line += "-1024,";
+    for (int i = 0; i < 8; i++) line += "0,";
+    line += "\r\n";
+    TEST_ASSERT_EQUAL(10, usb->writeCalls);               // 980 ms at 10 Hz
+    TEST_ASSERT_EQUAL(10 * line.size(), out.size());
+    TEST_ASSERT_EQUAL_STRING(line.c_str(), out.substr(0, line.size()).c_str());
+}
+
 int main() {
     UNITY_BEGIN();
     RUN_TEST(test_frame_fits_is_written);
     RUN_TEST(test_binary_frame_not_fitting_is_skipped_S5_025);
     RUN_TEST(test_text_line_checked_after_conversion_S5_025);
     RUN_TEST(test_crsf_raw_frame_not_fitting_is_skipped_S5_025);
+    RUN_TEST(test_r2d2_text_lines_rate_limited);
     return UNITY_END();
 }

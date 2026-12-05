@@ -3,6 +3,7 @@
 ## v2.30.0-beta2
 
 ### Changes since beta1
+- **R2D2 RC text format** (Device Configuration → RC Text Format, shown when an SBUS or CRSF text output is set): the RC line can be `$0,...,0,` - 24 EdgeTX raw values, as the EdgeTX R2D2 USB-VCP script sends them from the radio - instead of `RC 1500,...`. One setting for all text outputs; the output's send rate applies to R2D2 lines too; CRSF telemetry lines are unchanged. RC-Connector and the RC Override plugin read both formats
 - **Boards we don't support, with other pins** (same chip as a supported board: ESP32-S3, or ESP32 WROOM-32 like the MiniKit): build your own env from `platformio_local.ini` in the project root (ignored by git) without editing the source - extend the env of your chip, override the Device 1/2/3 UART, RTS/CTS, LED and BOOT button pins with `-D` flags and set a board name for the web UI. Example for the ESP32-2432S028R "Cheap Yellow Display" in `examples/platformio_local.example.ini`, see README → Unsupported Boards. No CI builds, no web flasher images, not tested by us
 - **Web**: Device 1/2/3 pins and the SBUS source names show the pins the firmware is built with (XIAO Device 3 now in RX/TX order like the other devices: `GPIO 44/43 (D7/D6)`)
 - **Build**: an env without its own sdkconfig file stops with an error instead of building with the sdkconfig of the previous build

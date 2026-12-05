@@ -546,6 +546,17 @@ SBUS is a digital RC protocol used by FrSky, Futaba, and compatible receivers. S
 - Device 3: CRSF Bridge (binary frames to FC via UART3)
 - One-directional forwarding; a reverse telemetry channel back to the ELRS receiver is planned (see TODO)
 
+### RC Text Format
+
+The SBUS and CRSF text outputs send the RC channels as one text line per frame, in one of two formats (Device Configuration → RC Text Format, shown when a text output is set; one setting for all text outputs):
+
+| Format | Line | Values |
+|--------|------|--------|
+| **ESP-Bridge** (default) | `RC 1500,1500,...,1500\r\n` | 16 channels in µs |
+| **R2D2** | `$0,0,...,0,\r\n` | 24 fields of EdgeTX raw values, `(µs - 1500) * 2` (-1024..+1024 at 100 %), a comma after the last field; fields 17-24 are 0 |
+
+R2D2 is the line the EdgeTX R2D2 USB-VCP script sends from the radio, so the bridge looks like that radio to R2D2 readers. [RC-Connector](https://github.com/zvldz/RC-Connector) and the RC Override plugin read both formats. The output's send rate (10-70 Hz) applies to R2D2 lines too: the radio script sends as fast as it can, the bridge sends at the configured rate. CRSF telemetry lines (LQ, BAT, GPS ...) keep their format.
+
 ## LED Indicators
 
 **Note**: RGB indicators apply to Zero and SuperMini boards. XIAO and MiniKit have single-color LEDs that show blink patterns only.

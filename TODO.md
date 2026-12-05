@@ -27,7 +27,11 @@ Smaller leftovers from the platform step:
   (a missing sdkconfig now stops the build), `examples/platformio_local.example.ini` (CYD), README "Unsupported
   Boards". The web UI shows the pins from `/api/config` (`pins`) and `CUSTOM_BOARD_NAME`. Checked: `cyd` and
   `zero_production` build, native `test_board_pins`, web UI tests
-- [ ] **R2D2 RC text format** (details: "R2D2 RC text format support" under Advanced Protocol Management)
+- [x] **R2D2 RC text format** (details: "R2D2 RC text format support" under Advanced Protocol Management):
+  `rc_text_format.h` (no snprintf: CRSF formats every RC frame, up to 500 Hz), `config.rcTextFormat`
+  (`protocol.rc_text_format`), SBUS via `SbusRouter::getRcTextFormat()`, web dropdown under the device table.
+  Tests: native byte-for-byte vs the LUA line, rate limit on R2D2 lines (CRSF, USB, UDP), config, web UI.
+  Hardware check still open: SBUS or CRSF input -> text output in R2D2 -> RC-Connector / plugin
 - [ ] **TX line inversion** - only because it can be checked without a test stand: a jumper D1 TX -> D1 RX,
   Terminal mode, RX invert + TX invert on; what is typed comes back intact (two inversions cancel out; a TX
   invert that does nothing returns garbage)
@@ -71,6 +75,9 @@ Smaller leftovers from the platform step:
 #### Advanced Protocol Management
 
 - [ ] **R2D2 RC text format support** — wire-compatibility with EdgeTX LUA scripts (Apachi Team)
+
+  **Implemented in 2.30.0-beta2** (see the beta2 plan at the top); hardware check open. The notes below are the
+  original design.
 
   **Decision (updated 2026-11-29)**: NOT part of 2.30 - the audit release stays fixes-only. Order:
   audit branch -> library/pio version upgrades -> hardware testing -> merge into main -> R2D2 on a

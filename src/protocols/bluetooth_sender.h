@@ -75,7 +75,8 @@ public:
         if (sbusOutputFormat == SBUS_FMT_TEXT && size == SBUS_FRAME_SIZE && data[0] == SBUS_START_BYTE) {
             char* buf = SbusRouter::getInstance()->getConvertBuffer();
             if (!buf) return 0;  // Buffer not allocated - skip
-            sendSize = sbusFrameToText(data, buf, SBUS_OUTPUT_BUFFER_SIZE);
+            sendSize = sbusFrameToText(data, SbusRouter::getInstance()->getRcTextFormat(),
+                                       buf, SBUS_OUTPUT_BUFFER_SIZE);
             if (sendSize == 0) return 0;
             sendData = (const uint8_t*)buf;
         }
