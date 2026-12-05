@@ -20,6 +20,17 @@ Smaller leftovers from the platform step:
 - [ ] Flash-size trade-offs: `SBUS_MAVLINK_SUPPORT` (feature decision, measure its cost); debug envs have only
   130-170 KB margin (zero_ble_debug 91.5 %, minikit_bt_debug 93.3 %)
 
+### 2.30.0-beta2 plan 🟢
+
+- [ ] **Custom pins for non-standard boards, step 1** (details: "Custom UART pin assignment" under UART Improvements):
+  `extra_configs = platformio_local*.ini` (gitignored), `#ifndef`-guarded pin defines, a tracked
+  `platformio_local.example.ini` (CYD example extending the MiniKit env), README "Unsupported boards" note.
+  Check: build the example env locally, pins overridden; normal envs and CI unchanged
+- [ ] **R2D2 RC text format** (details: "R2D2 RC text format support" under Advanced Protocol Management)
+- [ ] **TX line inversion** - only because it can be checked without a test stand: a jumper D1 TX -> D1 RX,
+  Terminal mode, RX invert + TX invert on; what is typed comes back intact (two inversions cancel out; a TX
+  invert that does nothing returns garbage)
+
 ### FUTURE PROTOCOLS & FEATURES 🔵
 
 #### Web Interface Improvements
@@ -177,14 +188,13 @@ Smaller leftovers from the platform step:
     - D4 binary (format=0) also needs rate control — currently only text format (format=1) has it
     - Reuse existing rate selector UI (10-70 Hz)
 
-#### Testing Without Hardware (2.30 cycle, three tiers by ROI)
+#### Testing Without Hardware
 
 Tier 1 and Tier 2 are in place: `pio test -e native` (host unit tests, Unity), `python test/wokwi/run_all.py`
 (MiniKit boot / data scenarios in Wokwi), `node --test test/webui/*.test.js` (web UI store logic).
 
-- [ ] **Tier 3 — QEMU (espressif fork) in GitHub Actions**: automate the Tier-2 boot matrix
-  headlessly; GDB when needed. Not a DMA-timing tool — it emulates registers, not GDMA/FIFO
-  behavior under load.
+- No Tier 3 (QEMU in CI, decided 2026-12-05): it emulates neither WiFi nor BT nor USB, where the bugs are; boot
+  and logic are covered by Wokwi and the native tests.
 - Hardware remains for: USB OTG/Host, BT/BLE, line inversion, DMA/FIFO under load, real races.
 - **Wokwi status (2026-10-29) — tier 2 WORKS for MiniKit**: `python test/wokwi/run_smoke.py
   <scenario.json> --env wokwi_diag [--expect "text"]` builds a LittleFS image with the
@@ -379,6 +389,21 @@ Tier 1 and Tier 2 are in place: `pio test -e native` (host unit tests, Unity), `
     - pin `#define`s `#ifndef`-guarded (option 1 above) so `-D` wins
     - the multi-core `#error` stays, but is skipped with an explicit `-D ALLOW_UNSUPPORTED_BOARD` (so nobody builds for a single-core chip by accident); core numbers in `defines.h` fall back to 0 under `CONFIG_FREERTOS_UNICORE`
     - README: a short "Unsupported boards" note with an example env and the limits (no CI builds, no web flasher images, no testing; single core = lower throughput)
+  - **Step 1 (beta2)**: custom pins only - see "2.30.0-beta2 plan" at the top
+  - [ ] **Step 2 - other chips (single-core, RISC-V: C3 / C6 ...), later**. No support promised: the goal is that
+    someone can experiment without forking. What it takes, from fork `0xD34D` (`576bcbb`, XIAO ESP32-C6 on v2.19.0)
+    and our code:
+    - `#error` for `CONFIG_FREERTOS_UNICORE` skipped only with an explicit `-D ALLOW_UNSUPPORTED_BOARD`
+    - core numbers fall back to 0 on one core: `UART_TASK_CORE`, `UART_DMA_TASK_CORE`, `WEB_TASK_CORE`
+      (`defines.h`), `USB_HOST_TASK_CORE` (`usb_host.h`)
+    - crash log: `crashlog.cpp` reads Xtensa fields of the core dump summary (`ex_info.exc_cause`, the
+      backtrace); RISC-V has `mcause` / `mtval` and no backtrace - needs an `#if` per architecture or the panic
+      details compiled out (otherwise it does not compile). The web page's addr2line hint names Xtensa tools
+    - sdkconfig: the user brings their own `sdkconfig.<env>.defaults` (ours pin NimBLE to core 1, which is invalid
+      on one core)
+    - features the chip lacks: no USB OTG on C3/C6 (D2 USB only through USB-Serial/JTAG, no USB Host), no Classic
+      BT (MiniKit SPP code), fewer UARTs (D3 may be missing), no PSRAM on most - the env must leave those off
+    - README: one core = the web / WiFi tasks preempt the bridge, lower throughput; never tested by us
 
 #### Memory Optimization (MiniKit) 🔵 LOW PRIORITY
 
