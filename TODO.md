@@ -6,7 +6,9 @@
 
 Everything else in 2.30 has been run on hardware; these have not (or only synthetically):
 - [ ] **USB Host** on the `espressif/usb` component: connect, data both ways, re-plug, pipe recovery
-- [ ] **SBUS** inputs / outputs, failover
+- [x] **SBUS**: rate limits, UDP batching, text output after reload (MiniKit, D3 input -> UDP text)
+  - [ ] Failover away from a failsafe source and UDP-input Timing Keeper - Wokwi/native only,
+    on hardware when a second SBUS source is at hand
 - [ ] **Upgrade from 2.20 with the web flasher** (new 4 MB flash layout) and **web OTA**
 - [ ] **WebSocket terminal** under load with several clients; **config import** of a real export
 - [ ] **NMEA with a real GNSS receiver** (so far ArduPilot's NMEA output and a load generator): TCP server, filters,
@@ -31,11 +33,13 @@ Smaller leftovers from the platform step:
   `rc_text_format.h` (no snprintf: CRSF formats every RC frame, up to 500 Hz), `config.rcTextFormat`
   (`protocol.rc_text_format`), SBUS via `SbusRouter::getRcTextFormat()`, web dropdown under the device table.
   Tests: native byte-for-byte vs the LUA line, rate limit on R2D2 lines (CRSF, USB, UDP), config, web UI.
-  Hardware check still open: SBUS or CRSF input -> text output in R2D2 -> RC-Connector / plugin
+  Hardware: SBUS input (MiniKit D3) -> UDP text in R2D2 -> RC-Connector, rates 10/50/70 Hz, switch back to
+  ESP-Bridge. CRSF input -> R2D2 shares the formatter, checked by native tests only. The MP plugin parses
+  only `RC ...` lines so far
 - [x] **TX line inversion** (`uart1InvertTx`, `uart.invert_tx`, one `uart_set_line_inverse()` mask with RX;
-  tests: config round-trip, web load/save). Hardware loopback still open - only because it can be checked without a test stand: a jumper D1 TX -> D1 RX,
-  Terminal mode, RX invert + TX invert on; what is typed comes back intact (two inversions cancel out; a TX
-  invert that does nothing returns garbage)
+  tests: config round-trip, web load/save). Hardware loopback on S3 Zero (jumper D1 TX -> D1 RX, Terminal):
+  no invert -> text back intact; TX invert only -> nothing received (line idles low, framing errors);
+  TX + RX invert -> intact again
 - [ ] **AP mode: connected clients** (preliminary; details: "Show connected clients info in AP mode" under Web
   Interface Improvements): number of stations and their IPs (`esp_wifi_ap_get_sta_list` + the DHCP server's
   leases) in System Status. Check: connect a phone and a laptop to the bridge's AP
@@ -75,9 +79,9 @@ Smaller leftovers from the platform step:
 
 #### Advanced Protocol Management
 
-- [ ] **R2D2 RC text format support** — wire-compatibility with EdgeTX LUA scripts (Apachi Team)
+- [x] **R2D2 RC text format support** — wire-compatibility with EdgeTX LUA scripts (Apachi Team)
 
-  **Implemented in 2.30.0-beta2** (see the beta2 plan at the top); hardware check open. The notes below are the
+  **Implemented in 2.30.0-beta2** (see the beta2 plan at the top), checked on hardware over SBUS. The notes below are the
   original design.
 
   **Decision (updated 2026-11-29)**: NOT part of 2.30 - the audit release stays fixes-only. Order:
@@ -109,13 +113,13 @@ Smaller leftovers from the platform step:
   - 5 hardcoded text-only roles (USB/BT) need no config changes — they just read the global flag
 
   **Implementation outline**:
-  - [ ] New `rc_text_format.h` with two formatters over `us[16]`:
+  - [x] New `rc_text_format.h` with two formatters over `us[16]`:
     - `formatEspBridge(us[16], buf)` → "RC ..." (current behavior)
     - `formatR2D2(us[16], buf)` → "$..." (24 fields, last 8 = 0, trailing comma)
-  - [ ] Switch in `sbus_text.h::sbusFrameToText` and `crsf_parser.h::formatRcChannels` based on global flag
-  - [ ] `Config.rcTextFormat` field + load/save/migration in `config.cpp` (default ESP_BRIDGE)
-  - [ ] Web UI: single dropdown "RC Text Format: ESP-Bridge | R2D2" near Protocol Optimization
-  - [ ] `help.html` — describe both formats and when to pick each
+  - [x] Switch in `sbus_text.h::sbusFrameToText` and `crsf_parser.h::formatRcChannels` based on global flag
+  - [x] `Config.rcTextFormat` field + load/save/migration in `config.cpp` (default ESP_BRIDGE)
+  - [x] Web UI: single dropdown "RC Text Format: ESP-Bridge | R2D2" near Protocol Optimization
+  - [x] `help.html` — describe both formats and when to pick each
 
   **Buffer sizing**: R2D2 line is longer than ESP-Bridge (`$` + 24 fields × up to 6 chars + 24 commas + `\r\n` ≈ 170-180 bytes). `CRSF_TEXT_BUFFER_SIZE = 200` already fits; `SBUS_TEXT_BUFFER_SIZE = 101` (in `sbus_text.h:12`) needs to grow to ~200 (or pick max of both formats).
 
