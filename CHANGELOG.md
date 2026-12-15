@@ -2,6 +2,8 @@
 
 ## v2.30.0-beta2
 
+> **Pre-release for testing.** New since beta1: R2D2 RC text format, Invert TX, own pins for unsupported boards. Tested on hardware: SBUS input -> UDP text in both formats at 10/50/70 Hz, read by RC-Connector (MiniKit BT), Invert TX with a TX-RX loopback (S3 Zero BLE). Still not tested on hardware: CRSF input with R2D2, USB Host, binary SBUS outputs and SBUS failover between two live sources, a real GNSS receiver, the web flasher upgrade from 2.20 and OTA. Please report what works and what does not.
+
 ### Changes since beta1
 - **Invert TX** checkbox next to Invert RX (UART Configuration, Device 1 UART role): hardware inversion of the Device 1 TX line, for devices that expect an inverted UART input
 - **R2D2 RC text format** (Device Configuration → RC Text Format, shown when an SBUS or CRSF text output is set): the RC line can be `$0,...,0,` - 24 EdgeTX raw values, as the EdgeTX R2D2 USB-VCP script sends them from the radio - instead of `RC 1500,...`. One setting for all text outputs; the output's send rate applies to R2D2 lines too; CRSF telemetry lines are unchanged. RC-Connector and the RC Override plugin read both formats

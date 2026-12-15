@@ -34,12 +34,17 @@ Smaller leftovers from the platform step:
   (`protocol.rc_text_format`), SBUS via `SbusRouter::getRcTextFormat()`, web dropdown under the device table.
   Tests: native byte-for-byte vs the LUA line, rate limit on R2D2 lines (CRSF, USB, UDP), config, web UI.
   Hardware: SBUS input (MiniKit D3) -> UDP text in R2D2 -> RC-Connector, rates 10/50/70 Hz, switch back to
-  ESP-Bridge. CRSF input -> R2D2 shares the formatter, checked by native tests only. The MP plugin parses
-  only `RC ...` lines so far
+  ESP-Bridge. CRSF input -> R2D2 shares the formatter, checked by native tests only. The MP
+  plugin (`RcOverride_v2_BLE.cs`) detects both formats, not run with R2D2 from the ESP yet
 - [x] **TX line inversion** (`uart1InvertTx`, `uart.invert_tx`, one `uart_set_line_inverse()` mask with RX;
   tests: config round-trip, web load/save). Hardware loopback on S3 Zero (jumper D1 TX -> D1 RX, Terminal):
   no invert -> text back intact; TX invert only -> nothing received (line idles low, framing errors);
   TX + RX invert -> intact again
+
+### 2.30.0-beta3 plan 🟢
+
+- [ ] **USB Host hardware check** (if the setup is at hand; see the hardware checks above): external 5V, flight
+  controller on USB, jumper D1 TX -> D1 RX returns its data, Device 1/2 counters show both directions
 - [ ] **AP mode: connected clients** (preliminary; details: "Show connected clients info in AP mode" under Web
   Interface Improvements): number of stations and their IPs (`esp_wifi_ap_get_sta_list` + the DHCP server's
   leases) in System Status. Check: connect a phone and a laptop to the bridge's AP
